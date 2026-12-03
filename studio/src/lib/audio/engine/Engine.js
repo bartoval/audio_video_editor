@@ -4,6 +4,7 @@ import { audioContext, resume } from './context';
 import { eqOf, fadesOf, startClip, toFrames, wireClip } from './graph';
 import { loadClipAudio, regionOf } from './sources';
 import { renderOffline } from './renderOffline';
+import { mediaBands } from './media';
 import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
 
 /**
@@ -268,19 +269,40 @@ export class AudioEngine {
   }
 
   /**
-   * A measure of what a clip plays now: the audition's, else the timeline's
-   * @param {string} clipId
-   * @param {'spectrum'} kind - the level after the clip's EQ around each frequency, dB
+   * A clip's spectrum after its EQ, around each frequency, in dB: the audition's, else the
+   * timeline's; null while it does not play
+   * @overload
+   * @param {string} target - a clip
+   * @param {'spectrum'} kind
    * @returns {{ read: (frequencies: number[]) => number[] | null }}
    */
-  tap(clipId, kind) {
+  /**
+   * How loud a media element playing outside the mix is, band by band (the library's player).
+   * From the first tap the element is heard through the app's context.
+   * @overload
+   * @param {HTMLMediaElement} target
+   * @param {'bands'} kind
+   * @returns {import('./media').BandsTap}
+   */
+  /**
+   * The only way to measure what plays: no analyser outside the engine
+   * @param {string | HTMLMediaElement} target
+   * @param {'spectrum' | 'bands'} kind
+   */
+  tap(target, kind) {
+    if (typeof target !== 'string') {
+      if (kind !== 'bands') throw new Error(`A media element has no ${kind} tap`);
+      return mediaBands(target);
+    }
+
+    if (kind !== 'spectrum') throw new Error(`A clip has no ${kind} tap`);
+
     return {
-      read: frequencies => {
-        if (kind !== 'spectrum') return null;
+      read: (/** @type {number[]} */ frequencies) => {
         const nodes =
-          this.#audition?.clipId === clipId
+          this.#audition?.clipId === target
             ? this.#audition.nodes
-            : this.#voices.get(clipId)?.nodes;
+            : this.#voices.get(target)?.nodes;
 
         return nodes ? nodes.eq.spectrum(frequencies) : null;
       }

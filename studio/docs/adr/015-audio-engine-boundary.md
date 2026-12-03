@@ -118,7 +118,7 @@ None of these changes a caller:
 2. The engine on today's nodes (`Buffer`, `Volume`, `Pan`, `eq.js`), moved in area by area, the app working and the goldens identical after each: export (`renderOffline`), timeline playback (`setMix`, transport), Inspector previews, library player, decoding; then the rule's test. No audible change.
 3. Pan law, then fades after a seek (section 6).
 4. Reference-mixer and EQ tests (section 5).
-5. A benchmark (manual), results in `docs/bench/audio-engine.md`.
+5. A benchmark (manual), results in `docs/bench/audio-engine.md`. Done (2026-12-03): memory grows by 92 MB per 4-minute stereo stem and the audio thread falls behind between 40 and 80 clips with an EQ; streaming comes next.
 
 ## Built (2026-12-03)
 
@@ -131,7 +131,7 @@ Steps 1 and 2 of the plan are done; the goldens stayed bit-identical after each 
 - **One context, never suspended.** Pausing stops the clips instead of suspending the context, which would silence the audition and the library's player. So that every clip of a play still starts together, they are scheduled from one time, `currentTime` + 80 ms, where they used to wait for the context to resume. A clip whose audio is ready only after that time does not start late on its own: every clip starts again together from a new start time, where the timeline is then.
 - **Whole frames.** The engine turns seconds into frames once, to the nearest (`toFrames`: round(seconds × rate)): a clip's start, the region it plays (cropped from round(start × rate) to round(end × rate)) and where playback starts. From there it counts in frames: the play's start time is on a frame, its origin is a whole frame, and every time handed to Web Audio is one division of whole frames. A clip plays its whole audio: its length is no longer rounded to 0.01 s, and a region's end found as offset + duration can no longer lose a sample to floating point. A clip no longer starts between two samples.
 - **Changed on purpose:** the Inspector's preview has the timeline's pan law (`PannerNode`); a play started while a clip is being dragged hears it where it was (it used to follow the drag); a clip whose audio arrives after a pause no longer starts.
-- **The library's player** plays its `<audio>` element outside Web Audio. Its spectrum, when it comes, is read through `tap()` (the element as a target); no analyser outside the engine's API. `playFile` waits until the player needs the engine.
+- **The library's player** plays its `<audio>` element; its bars read `tap(element, 'bands')`, which routes the element through the engine's context the first time (`media.js`, internal). `tap()` is the only way to measure what plays: a clip's `'spectrum'`, an element's `'bands'`; no analyser outside the engine's API. `playFile` waits until the player needs more of the engine.
 
 ## Consequences
 

@@ -3,7 +3,7 @@
 import { audioContext, resume } from './context';
 
 /**
- * @typedef {{ bins: number, read: (levels: Uint8Array) => void }} SpectrumTap
+ * @typedef {{ bins: number, read: (levels: Uint8Array) => void }} BandsTap
  *   read fills `levels` (length `bins`, low to high frequencies) with how loud each band is
  *   now, 0 to 255
  */
@@ -15,12 +15,13 @@ const taps = new WeakMap();
 const FFT_SIZE = 256;
 
 /**
- * The spectrum of a media element that plays outside the mix (the library's player), to draw
- * it. From the first call the element is heard through the app's context.
+ * The bands of a media element that plays outside the mix (the library's player), to draw
+ * them; reached through the engine's `tap()`. From the first call the element is heard through
+ * the app's context.
  * @param {HTMLMediaElement} media
- * @returns {SpectrumTap}
+ * @returns {BandsTap}
  */
-export function tapMedia(media) {
+export function mediaBands(media) {
   if (!taps.has(media)) {
     const context = audioContext();
     const analyser = context.createAnalyser();

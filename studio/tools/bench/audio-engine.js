@@ -1,0 +1,203 @@
+/**
+ * Audio engine benchmark page (ADR 015): synthetic projects of N sources × 4 stems, every clip
+ * with a 4-band EQ, played and exported through the real engine. Driven by
+ * run-audio-bench.mjs, which calls `loadBench`, `playBench` and `exportBench` on a fresh page.
+ */
+import { createEngine, decode, PROJECT_RATE } from '../../src/lib/audio/engine';
+import { audioContext } from '../../src/lib/audio/engine/context';
+import BufferCache from '../../src/lib/audio/BufferCache';
+import { mix } from '../../src/project/mix';
+import { createClip, createProject } from '../../src/project';
+import { createEq } from '../../src/project/eq';
+
+const STEMS = ['drums', 'bass', 'other', 'vocals'];
+
+/** A stem's sound: simple synthesis, different for each, never silent */
+const VOICES = {
+  drums: (t, noise) => (t % 0.5 < 0.05 ? noise * 0.8 : noise * 0.05),
+  bass: t => 0.5 * Math.sin(2 * Math.PI * 55 * t),
+  other: t => 0.2 * (Math.sin(2 * Math.PI * 220 * t) + Math.sin(2 * Math.PI * 277 * t)),
+  vocals: t => 0.3 * Math.sin(2 * Math.PI * (440 + 6 * Math.sin(2 * Math.PI * 5 * t)) * t)
+};
+
+/**
+ * A stereo 16-bit WAV of one stem, `seconds` long at the project rate
+ * @param {string} stem
+ * @param {number} seconds
+ */
+function stemWav(stem, seconds) {
+  const frames = seconds * PROJECT_RATE;
+  const bytes = new ArrayBuffer(44 + frames * 4);
+  const view = new DataView(bytes);
+  const text = (/** @type {number} */ at, /** @type {string} */ value) =>
+    [...value].forEach((char, index) => view.setUint8(at + index, char.charCodeAt(0)));
+  text(0, 'RIFF');
+  view.setUint32(4, 36 + frames * 4, true);
+  text(8, 'WAVE');
+  text(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 2, true);
+  view.setUint32(24, PROJECT_RATE, true);
+  view.setUint32(28, PROJECT_RATE * 4, true);
+  view.setUint16(32, 4, true);
+  view.setUint16(34, 16, true);
+  text(36, 'data');
+  view.setUint32(40, frames * 4, true);
+
+  const samples = new Int16Array(bytes, 44);
+  const voice = VOICES[stem];
+  let seed = 1;
+  for (let frame = 0; frame < frames; frame++) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const value = Math.max(-1, Math.min(1, voice(frame / PROJECT_RATE, seed / 2 ** 31 - 1)));
+    samples[frame * 2] = value * 0x7fff;
+    samples[frame * 2 + 1] = value * 0x7fff;
+  }
+
+  return new Blob([bytes], { type: 'audio/wav' });
+}
+
+/**
+ * A project of `sources` × 4 stems, each a clip over the whole source with a 4-band EQ
+ * @param {number} sources
+ * @param {number} seconds
+ */
+function benchProject(sources, seconds) {
+  const project = createProject();
+  const eq = { ...createEq(), bands: createEq().bands.map(band => ({ ...band, gain: 3 })) };
+  const clips = {};
+  const rows = [];
+
+  for (let source = 0; source < sources; source++) {
+    for (const stem of STEMS) {
+      const id = `${source}-${stem}`;
+      rows.push({ id });
+      clips[id] = createClip({
+        id,
+        rowId: id,
+        audioId: `${source}:${stem}`,
+        start: 0,
+        source: { start: 0, end: seconds },
+        gain: 0.1,
+        eq
+      });
+    }
+  }
+
+  return { ...project, rows, clips };
+}
+
+/** Resolves when every clip of the engine is ready (or failed), with the failures */
+const allReady = (engine, ids) =>
+  new Promise(resolve => {
+    const check = status => {
+      const states = ids.map(id => status.clips[id]?.state);
+      if (states.every(state => state === 'ready' || state === 'error')) {
+        unsubscribe();
+        resolve(states.filter(state => state === 'error').length);
+      }
+    };
+    const unsubscribe = engine.status.subscribe(check);
+    check(engine.status.get());
+  });
+
+/** Everything that reaches the speakers also reaches the probe */
+function installProbe(context, probe) {
+  const connect = AudioNode.prototype.connect;
+  AudioNode.prototype.connect = function (target, ...rest) {
+    const result = connect.call(this, target, ...rest);
+    if (target === context.destination && this !== probe) connect.call(this, probe);
+    return result;
+  };
+}
+
+/** JavaScript and DOM memory, if the browser measures it (the page is cross-origin isolated) */
+async function pageMemory() {
+  const measure = performance.measureUserAgentSpecificMemory;
+  if (!measure || !crossOriginIsolated) return null;
+  const timeout = new Promise(resolve => setTimeout(() => resolve(null), 60000));
+  const result = await Promise.race([measure.call(performance), timeout]);
+  return result ? result.bytes : null;
+}
+
+/** The engine and project of the run in progress */
+let run = null;
+
+/** Load: every clip read and decoded */
+window.loadBench = async ({ sources, seconds }) => {
+  const wavs = Object.fromEntries(STEMS.map(stem => [stem, stemWav(stem, seconds)]));
+  // Every source decodes its own copy, as distinct library files would
+  const engine = createEngine({
+    loader: { loadFromCache: async id => decode(wavs[id.split(':')[1]]) }
+  });
+  const project = benchProject(sources, seconds);
+  run = { engine, project, seconds };
+
+  const start = performance.now();
+  engine.setMix(mix(project));
+  const failedClips = await allReady(engine, Object.keys(project.clips));
+
+  return {
+    sources,
+    clips: sources * STEMS.length,
+    failedClips,
+    loadMs: performance.now() - start,
+    decodedBytes: BufferCache.totalBytes,
+    jsMemoryBytes: await pageMemory()
+  };
+};
+
+/** Play: the time to the first sound, then how the audio clock keeps up for playSeconds */
+window.playBench = async playSeconds => {
+  const { engine } = run;
+  const context = audioContext();
+  await context.audioWorklet.addModule(new URL('./probe-worklet.js', import.meta.url));
+  const probe = new AudioWorkletNode(context, 'bench-probe');
+  const silent = context.createGain();
+  silent.gain.value = 0;
+  probe.connect(silent).connect(context.destination);
+  installProbe(context, probe);
+
+  const ticks = [];
+  const firstSound = new Promise(resolve => {
+    probe.port.onmessage = ({ data }) => {
+      if ('firstSound' in data) resolve(data.firstSound);
+      else ticks.push(data);
+    };
+  });
+
+  const start = performance.now();
+  engine.play(0);
+  const heardAt = await firstSound;
+  const stamp = context.getOutputTimestamp();
+  const firstSoundMs =
+    (stamp.performanceTime ?? 0) + (heardAt - (stamp.contextTime ?? 0)) * 1000 - start;
+
+  await new Promise(resolve => setTimeout(resolve, playSeconds * 1000));
+  engine.pause(0);
+
+  // Each second of audio against the wall clock: a second that took over 1.05 s ran late
+  const seconds = ticks.slice(1).map((tick, index) => ({
+    audio: (tick.frame - ticks[index].frame) / context.sampleRate,
+    wall: (tick.wall - ticks[index].wall) / 1000
+  }));
+  const audio = seconds.reduce((sum, second) => sum + second.audio, 0);
+  const wall = seconds.reduce((sum, second) => sum + second.wall, 0);
+
+  return {
+    firstSoundMs,
+    lateSeconds: seconds.filter(second => second.wall > second.audio * 1.05).length,
+    measuredSeconds: seconds.length,
+    behindMs: (wall - audio) * 1000
+  };
+};
+
+/** Export: the whole project, offline */
+window.exportBench = async () => {
+  const { engine, project, seconds } = run;
+  const start = performance.now();
+  await engine.renderOffline(mix(project), { end: seconds });
+
+  return { exportMs: performance.now() - start };
+};

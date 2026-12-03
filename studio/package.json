@@ -26,7 +26,8 @@
     "lint:fix": "oxlint src/ --fix",
     "lint:css": "node scripts/check-css.mjs",
     "visual:baseline": "playwright test --update-snapshots=all",
-    "visual:check": "playwright test"
+    "visual:check": "playwright test",
+    "bench:audio": "node tools/bench/run-audio-bench.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

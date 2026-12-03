@@ -71,7 +71,12 @@ vi.mock('../sources', async importOriginal => {
   };
 });
 
+vi.mock('../media', () => ({
+  mediaBands: vi.fn(media => ({ bins: 128, read: vi.fn(), media }))
+}));
+
 import { AudioEngine } from '../Engine';
+import { mediaBands } from '../media';
 import { mix } from '../../../../project/mix';
 import { clipMix } from '../../../../project/mix';
 import { createClip, createProject } from '../../../../project/model';
@@ -341,6 +346,22 @@ describe('AudioEngine', () => {
       engine.setMix(mixOf());
 
       expect(fake.wired[0].release).toHaveBeenCalled();
+    });
+  });
+
+  describe('tap', () => {
+    it('reads the bands of a media element playing outside the mix', () => {
+      const media = { tagName: 'AUDIO' };
+
+      const tap = engine.tap(media, 'bands');
+
+      expect(mediaBands).toHaveBeenCalledWith(media);
+      expect(tap).toMatchObject({ bins: 128, media });
+    });
+
+    it('refuses a measure its target does not have', () => {
+      expect(() => engine.tap({}, 'spectrum')).toThrow('A media element has no spectrum tap');
+      expect(() => engine.tap('a', 'bands')).toThrow('A clip has no bands tap');
     });
   });
 

@@ -24,9 +24,9 @@ const fake = vi.hoisted(() => {
 
 vi.mock('../context', () => ({ audioContext: () => fake.context, resume: fake.resume }));
 
-import { tapMedia } from '../media';
+import { mediaBands } from '../media';
 
-describe('tapMedia', () => {
+describe('mediaBands', () => {
   beforeEach(() => {
     fake.connections.length = 0;
     vi.clearAllMocks();
@@ -34,7 +34,7 @@ describe('tapMedia', () => {
 
   it('hears the element through the app context, and reads its spectrum', () => {
     const media = {};
-    const tap = tapMedia(media);
+    const tap = mediaBands(media);
 
     expect(fake.connections).toEqual([
       ['media', 'analyser'],
@@ -49,9 +49,9 @@ describe('tapMedia', () => {
 
   it('routes an element only once: a second tap is the same', () => {
     const media = {};
-    const first = tapMedia(media);
+    const first = mediaBands(media);
 
-    expect(tapMedia(media)).toBe(first);
+    expect(mediaBands(media)).toBe(first);
     expect(fake.context.createMediaElementSource).toHaveBeenCalledTimes(1);
     // Each play may follow a pause of the context: it is asked to run again
     expect(fake.resume).toHaveBeenCalledTimes(2);
