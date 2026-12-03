@@ -97,7 +97,7 @@ A unit test scans `src/` (except `src/lib/audio/` and the tests) for `new AudioC
 
 The move changes nothing audible. Two faults found while mapping are fixed after it, each as its own change with its tests:
 
-- **Pan law.** Playback and export use a `PannerNode` at (x, 0, 1−|x|), whose pan is atan(x / (1 − |x|)) / (π/2), not x; the Inspector's preview used a `StereoPannerNode`. In the move the preview follows the timeline. Then `StereoPannerNode` everywhere, with `migrateProject` (a new project version) converting saved values by that formula, so existing projects sound the same; a test renders both against each other.
+- **Pan law.** Playback and export use a `PannerNode` at (x, 0, 1−|x|), whose pan is atan(x / (1 − |x|)) / (π/2), not x; the Inspector's preview used a `StereoPannerNode`. In the move the preview follows the timeline. Then `StereoPannerNode` everywhere, with `migrateProject` (a new project version) converting saved values by that formula, so existing projects sound the same; a test renders both against each other. Done (2026-12-03): project version 3; migrated, every golden clip stays within 1e-7 of its render before (`PanMigration.integration.test.js` checks mono and stereo sources).
 - **Fades after a seek.** `Volume.setGain` filters the curve's points with a timeline time against clip times, schedules the rest with the original start and length, and a start in the past is clamped to now: playing from inside a fade is wrong. The fix starts with a reference-mixer test that plays from inside a fade-in and a fade-out, for each curve.
 
 ### 7. Later, behind the same interface

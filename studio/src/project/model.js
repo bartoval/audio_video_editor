@@ -40,7 +40,7 @@ import { DEFAULT_FADE_CURVE, FADE_CURVES } from './fades';
 
 /**
  * @typedef {Object} Project
- * @property {2} version
+ * @property {3} version - 3: pan is a StereoPannerNode position (ADR 015)
  * @property {{ duration: number, displayAspectRatio: string } | null} video - facts of the
  *   video file, read from it when the project opens (not saved)
  * @property {number} bpm
@@ -49,7 +49,7 @@ import { DEFAULT_FADE_CURVE, FADE_CURVES } from './fades';
  * @property {Marker[]} markers - by time
  */
 
-export const PROJECT_VERSION = 2;
+export const PROJECT_VERSION = 3;
 
 export const LIMITS = {
   MIN_STRETCH: TRACKS.MIN_STRETCH_FACTOR,

@@ -2,12 +2,20 @@
 
 /**
  * Saved projects to the current model (ADR 008). Version 1 is the flat list of
- * timeline clips the app saved until now (`tracks`), with `markers`.
+ * timeline clips the app saved until now (`tracks`), with `markers`; version 2 is the project
+ * document with pan played by a PannerNode, version 3 by a StereoPannerNode (ADR 015).
  * @typedef {import('./model').Project} Project
  * @typedef {import('./model').Clip} Clip
  */
 import { DEFAULT_FADE_CURVE, fadesFromVolumeData, fitFades } from './fades';
 import { createProject, fitStretch, newId, PROJECT_VERSION } from './model';
+
+/**
+ * A pan saved before version 3, which a PannerNode played at the position (x, 0, 1 − |x|):
+ * the StereoPannerNode position that sounds the same, atan(x / (1 − |x|)) / (π / 2)
+ * @param {number} pan - -1 to 1
+ */
+export const pannerToStereoPan = pan => Math.atan(pan / (1 - Math.abs(pan))) / (Math.PI / 2);
 
 /**
  * A clip's fades as saved. Clips saved before fades existed carry only the volume data
@@ -82,28 +90,35 @@ const savedMarkers = (markers = []) =>
     .sort((a, b) => a.time - b.time);
 
 /**
- * @param {Record<string, any>} saved - the project as saved: version 1 or 2
+ * @param {Record<string, any>} saved - the project as saved: version 1, 2 or 3
  * @param {{ video?: Project['video'] }} [facts] - what the loader knows about the video
  * @returns {{ project: Project }} - stored renders of version 1 (derivedId) are not kept:
  *   renders are a cache under ids of their own, made again when first played
  */
 export function migrateProject(saved = {}, { video } = {}) {
   // Saved with the project document (the saved state keeps it under `project`)
-  const document = saved.project ?? (saved.version === PROJECT_VERSION ? saved : null);
+  const document = saved.project ?? (saved.version >= 2 ? saved : null);
 
-  if (document?.version === PROJECT_VERSION) {
+  if (document?.version >= 2) {
     // Saved while markers were still kept beside the document
     const markers = document.markers?.length ? document.markers : savedMarkers(saved.markers);
 
-    // Clips saved before clips had an EQ (ADR 014) have none
+    // Clips saved before clips had an EQ (ADR 014) have none; before version 3 their pan
+    // was played by a PannerNode
     const clips = Object.fromEntries(
-      Object.entries(document.clips ?? {}).map(([id, clip]) => [id, { eq: null, ...clip }])
+      Object.entries(document.clips ?? {}).map(([id, clip]) => [
+        id,
+        document.version < 3
+          ? { eq: null, ...clip, pan: pannerToStereoPan(clip.pan ?? 0) }
+          : { eq: null, ...clip }
+      ])
     );
 
     return {
       project: {
         ...createProject(),
         ...document,
+        version: PROJECT_VERSION,
         clips,
         markers,
         ...(video !== undefined && { video })
@@ -140,7 +155,7 @@ export function migrateProject(saved = {}, { video } = {}) {
       stretch,
       pitch: flat.pitch ?? 0,
       gain: flat.gain ?? 1,
-      pan: flat.panValue ?? 0,
+      pan: pannerToStereoPan(flat.panValue ?? 0),
       muted: Boolean(flat.muted),
       ...savedFades(flat, duration),
       eq: null

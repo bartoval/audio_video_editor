@@ -1,7 +1,6 @@
 export default class Pan {
   constructor(config = {}) {
     this.node = null;
-    this.type = config.type || 'equalpower';
     this.maxValue = config.maxValue || 1;
     this.minValue = config.minValue || -1;
     this.value = config.panValue || 0;
@@ -26,21 +25,17 @@ export default class Pan {
     return this.value;
   }
 
-  /** Update node position */
+  /** Update the node's position: -1 left, 1 right */
   setNodeValue() {
-    let x = this.value,
-      y = 0,
-      z = 1 - Math.abs(x);
-    this.node.setPosition(x, y, z);
+    this.node.pan.value = this.value;
   }
 
   /**
-   * Create panner node
+   * Create panner node: equal-power stereo panning (StereoPannerNode, ADR 015)
    * @param {BaseAudioContext} context - the export renders offline, playback in the app's context
    */
   createNode(context) {
-    this.node = context.createPanner();
-    this.node.panningModel = this.type;
+    this.node = context.createStereoPanner();
   }
 
   /** Remove panner node */
