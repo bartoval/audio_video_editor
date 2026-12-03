@@ -21,95 +21,39 @@ vi.mock('../../../../../project', () => ({
 }));
 const sent = () => project.execute.mock.calls.map(([command]) => command);
 
-// Web Audio is not in happy-dom: a context whose clock the tests move
-class MockBufferSource {
-  buffer = null;
-  onended = null;
-  start = vi.fn();
-  stop = vi.fn();
-  connect() {
-    return this;
+// The engine's audition: each one records where it started, and its clock is moved by the test
+const engine = vi.hoisted(() => ({ auditions: [], gate: null }));
+vi.mock('../../../../../services/audioEngine', () => ({
+  default: {
+    audition: vi.fn(async (clipId, { from = 0, onEnded } = {}) => {
+      await engine.gate;
+      const audition = { clipId, from, time: from, onEnded, stop: vi.fn() };
+      audition.currentTime = () => audition.time;
+      engine.auditions.push(audition);
+      return audition;
+    })
   }
-  disconnect() {}
-}
-
-class MockAudioContext {
-  static last = null;
-  state = 'running';
-  currentTime = 0;
-  destination = {};
-  sources = [];
-
-  constructor() {
-    MockAudioContext.last = this;
-  }
-
-  createBufferSource() {
-    const source = new MockBufferSource();
-    this.sources.push(source);
-    return source;
-  }
-
-  // The clip's EQ, volume and pan: gains, filters, a panner and the analyser of its spectrum
-  createGain() {
-    return { gain: { value: 1, setTargetAtTime() {} }, connect() {}, disconnect() {} };
-  }
-
-  createStereoPanner() {
-    this.panner = { pan: { value: 0, setTargetAtTime() {} }, connect() {}, disconnect() {} };
-    return this.panner;
-  }
-
-  createAnalyser() {
-    return {
-      frequencyBinCount: 1024,
-      getFloatFrequencyData() {},
-      connect() {},
-      disconnect() {}
-    };
-  }
-
-  createBiquadFilter() {
-    const param = () => ({ value: 0, setTargetAtTime() {} });
-    return { frequency: param(), gain: param(), Q: param(), connect() {}, disconnect() {} };
-  }
-
-  resume() {
-    return Promise.resolve();
-  }
-
-  close() {
-    return Promise.resolve();
-  }
-}
-
-globalThis.AudioContext = MockAudioContext;
+}));
 
 describe('Inspector', () => {
   let $container;
   let inspector;
 
-  // Mock zone whose blob is the clip's audio: a decoded buffer and its waveform
+  // Mock zone with the clip's audio in the engine: its waveform and its state
   const createMockZone = (overrides = {}) => {
-    const clipBuffer = { duration: overrides.bufferDuration ?? 20 };
-    const decoded = overrides.decoded ?? Promise.resolve(clipBuffer);
+    const audio = {
+      waveform: {
+        duration: overrides.bufferDuration ?? 20,
+        read: ({ columns }) => new Float32Array(columns * 2)
+      },
+      status: () => ({ state: 'ready', version: 1 })
+    };
 
     return {
       getId: () => 'clip-1',
       preview: vi.fn(),
       revert: vi.fn(),
-      blob: {
-        idTrack: 'track-123',
-        clipBuffer,
-        buffer: { get: () => decoded },
-        waveformSource: vi.fn(() => ({
-          duration: clipBuffer.duration,
-          read: ({ columns }) => new Float32Array(columns * 2)
-        })),
-        getDerivedId: vi.fn().mockReturnValue(overrides.derivedId ?? null),
-        getStartTime: vi.fn().mockReturnValue(overrides.startTime ?? 10),
-        getEndTime: vi.fn().mockReturnValue(overrides.endTime ?? 30)
-      },
+      getAudio: vi.fn(() => audio),
       getStart: vi.fn().mockReturnValue(overrides.timelineStart ?? 0),
       getEnd: vi.fn().mockReturnValue(overrides.timelineEnd ?? 60),
       getDuration: vi.fn().mockReturnValue(overrides.duration ?? 20),
@@ -125,7 +69,8 @@ describe('Inspector', () => {
   };
 
   beforeEach(() => {
-    MockAudioContext.last = null;
+    engine.auditions.length = 0;
+    engine.gate = null;
     $container = document.createElement('div');
     document.body.appendChild($container);
   });
@@ -480,13 +425,13 @@ describe('Inspector', () => {
     let zone;
     const $playBtn = () => document.querySelector('[data-ref="playBtn"]');
     const $waveform = () => document.querySelector('.inspector-waveform-container .waveform');
-    const sources = () => MockAudioContext.last?.sources ?? [];
     const iconOf = () => $playBtn().querySelector('i').className;
     const play = async () => {
-      const count = sources().length;
+      const count = engine.auditions.length;
       fireEvent.click($playBtn());
-      await vi.waitFor(() => expect(sources().length).toBe(count + 1));
-      return sources().at(-1);
+      await vi.waitFor(() => expect(engine.auditions.length).toBe(count + 1));
+      await vi.waitFor(() => expect(iconOf()).toContain('pause'));
+      return engine.auditions.at(-1);
     };
 
     beforeEach(() => {
@@ -496,27 +441,23 @@ describe('Inspector', () => {
       inspector.set({ getSelected: () => zone });
     });
 
-    it("plays the clip's own audio from its start", async () => {
-      const source = await play();
+    it('plays the selected clip alone, from its start', async () => {
+      const audition = await play();
 
-      expect(source.buffer).toBe(zone.blob.clipBuffer);
-      expect(source.start).toHaveBeenCalledWith(0, 0);
+      expect(audition).toMatchObject({ clipId: 'clip-1', from: 0 });
       expect(iconOf()).toContain('pause');
     });
 
-    it("plays at the clip's pan, the draft's over the project's", async () => {
-      zone.getPan = () => -0.3;
-      inspector.set({ getSelected: () => zone });
+    it('hears a change of the draft while it plays: the clip is heard with it', async () => {
       await play();
-      expect(MockAudioContext.last.panner.pan.value).toBe(-0.3);
 
-      const setTarget = vi.spyOn(MockAudioContext.last.panner.pan, 'setTargetAtTime');
       fireEvent.input(document.querySelector('[data-ref="pan"]'), { target: { value: '50' } });
-      expect(setTarget.mock.lastCall[0]).toBe(0.5);
+
+      expect(zone.preview).toHaveBeenLastCalledWith({ pan: 0.5 });
     });
 
     it("draws the clip's audio as a seekable waveform", () => {
-      expect(zone.blob.waveformSource).toHaveBeenCalled();
+      expect(zone.getAudio).toHaveBeenCalled();
       expect($waveform().getAttribute('role')).toBe('slider');
     });
 
@@ -533,14 +474,14 @@ describe('Inspector', () => {
 
     it('pausing keeps the position and playing resumes from it', async () => {
       const first = await play();
-      MockAudioContext.last.currentTime = 4;
+      first.time = 4;
 
       fireEvent.click($playBtn());
       expect(first.stop).toHaveBeenCalled();
       expect(iconOf()).toContain('play');
 
       const second = await play();
-      expect(second.start).toHaveBeenCalledWith(0, 4);
+      expect(second.from).toBe(4);
     });
 
     it('seeking on the waveform moves the preview position', async () => {
@@ -548,68 +489,70 @@ describe('Inspector', () => {
       fireEvent.keyDown($waveform(), { key: 'ArrowRight' });
       expect($waveform().getAttribute('aria-valuenow')).toBe('1');
 
-      const source = await play();
-      expect(source.start).toHaveBeenCalledWith(0, 1);
+      const audition = await play();
+      expect(audition.from).toBe(1);
     });
 
     it('returns to the start when the clip ends', async () => {
       const first = await play();
-      MockAudioContext.last.currentTime = 20;
-      first.onended();
+      first.time = 20;
+      first.onEnded();
 
       expect(iconOf()).toContain('play');
 
       const second = await play();
-      expect(second.start).toHaveBeenCalledWith(0, 0);
+      expect(second.from).toBe(0);
     });
 
     it('stops when another clip is selected', async () => {
-      const source = await play();
+      const audition = await play();
 
       inspector.set({ getSelected: () => createMockZone({ label: 'Other' }) });
 
-      expect(source.stop).toHaveBeenCalled();
+      expect(audition.stop).toHaveBeenCalled();
       expect(iconOf()).toContain('play');
     });
 
     it('stops on close', async () => {
-      const source = await play();
+      const audition = await play();
 
       inspector.close();
 
-      expect(source.stop).toHaveBeenCalled();
+      expect(audition.stop).toHaveBeenCalled();
     });
 
     it('stops when a speed change re-renders the audio', async () => {
-      const source = await play();
+      const audition = await play();
       const $speed = document.querySelector('[data-ref="speed"]');
 
       fireEvent.change($speed, { target: { value: '120' } });
 
-      expect(source.stop).toHaveBeenCalled();
+      expect(audition.stop).toHaveBeenCalled();
       expect(iconOf()).toContain('play');
     });
 
-    it('never starts a clip deselected while its audio was decoding', async () => {
+    it('never plays a clip deselected while its audio was loading', async () => {
       let resolve;
-      const slow = createMockZone({ decoded: new Promise(done => (resolve = done)) });
+      engine.gate = new Promise(done => (resolve = done));
+      const slow = createMockZone({ getId: () => 'slow' });
       inspector.set({ getSelected: () => slow });
 
       fireEvent.click($playBtn());
       inspector.set({ getSelected: () => zone });
-      resolve(slow.blob.clipBuffer);
-      await new Promise(done => setTimeout(done, 0));
+      resolve();
+      await vi.waitFor(() => expect(engine.auditions).toHaveLength(1));
 
-      expect(sources()).toHaveLength(0);
+      expect(engine.auditions[0].stop).toHaveBeenCalled();
+      expect(iconOf()).toContain('play');
     });
   });
 
   describe('edge cases', () => {
-    it('handles zone without blob', () => {
+    it('handles a zone without audio', () => {
       inspector = new Inspector($container);
 
       const mockZone = createMockZone();
-      mockZone.blob = null;
+      mockZone.getAudio = undefined;
       inspector.set({ getSelected: () => mockZone });
 
       const $playBtn = document.querySelector('[data-ref="playBtn"]');

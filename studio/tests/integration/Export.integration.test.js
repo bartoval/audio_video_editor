@@ -114,7 +114,8 @@ describe('Export', () => {
         },
         { id: 'muted', audioId: 'level.wav', start: 0, source: { start: 0, end: 1 }, muted: true }
       ]),
-      4);
+      4
+    );
 
     expect(mix.sampleRate).toBe(RATE);
     expect(mix.numberOfChannels).toBe(2);
@@ -129,7 +130,8 @@ describe('Export', () => {
   it('pans a clip like playback does', async () => {
     const mix = await renderMix(
       project([{ id: 'a', audioId: 'level.wav', start: 0, source: { start: 0, end: 1 }, pan: 1 }]),
-      1);
+      1
+    );
 
     expect(Math.abs(at(mix, 0.5, 0))).toBeLessThan(0.01);
     expect(at(mix, 0.5, 1)).toBeGreaterThan(0.8);
@@ -139,7 +141,8 @@ describe('Export', () => {
     const video = await makeVideo();
     const mix = await renderMix(
       project([{ id: 'a', audioId: 'level.wav', start: 0, source: { start: 0, end: 1 } }]),
-      2);
+      2
+    );
     const file = memoryFile();
 
     await muxVideo(video, mix, file.stream);
@@ -169,9 +172,7 @@ describe('Export', () => {
     const clip = { id: 'a', audioId: 'level.wav', start: 0, source: { start: 0, end: 1 } };
 
     const mix = await renderMix(project([{ ...clip, eq }]), 1);
-    const bypassed = await renderMix(
-      project([{ ...clip, eq: { ...eq, on: false } }]),
-      1);
+    const bypassed = await renderMix(project([{ ...clip, eq: { ...eq, on: false } }]), 1);
 
     // A constant level is all low end: the shelf takes 12 dB off it
     expect(at(mix, 0.5)).toBeCloseTo(0.8 * 10 ** (-12 / 20), 2);

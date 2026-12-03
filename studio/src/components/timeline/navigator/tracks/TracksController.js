@@ -11,6 +11,8 @@ import * as CutService from '../../../../services/CutService';
 import { icon } from '../../../../ui';
 import { project, selectors } from '../../../../project';
 import { newId } from '../../../../project/model';
+import { mix } from '../../../../project/mix';
+import audioEngine from '../../../../services/audioEngine';
 
 /**
  * TracksController - Manages audio tracks in the timeline
@@ -77,6 +79,9 @@ export default class TracksController {
     if (!controller) {
       return;
     }
+
+    // The engine first: new clips find their audio there
+    audioEngine.setMix(mix(current));
 
     // Clips no longer in the project
     const gone = controller.getAllChildren().filter(zone => !current.clips[zone.getId()]);

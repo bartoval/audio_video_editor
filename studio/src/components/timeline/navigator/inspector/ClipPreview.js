@@ -1,36 +1,22 @@
 // @ts-check
 
-import { createEqChain } from '../../../../lib/audio/eq';
 import { signal } from '../../../../lib/signal';
+import audioEngine from '../../../../services/audioEngine';
 
 /**
- * Plays a clip's own decoded audio (crop, stretch and pitch included), so the
- * Inspector previews what the timeline plays: through the clip's EQ, at its volume and pan
- * (its fades are not played). Times are seconds from the clip start. It has its own
- * AudioContext: the timeline suspends the shared one.
+ * Plays the selected clip alone, as it is heard (the Inspector's draft included; not its
+ * fades), through the engine's audition. Times are seconds from the clip start.
  */
 export default class ClipPreview {
   /** Whether it plays now */
   playing = signal(false);
-  /** @type {AudioContext | null} */
-  #context = null;
-  /** @type {{ gain: GainNode, pan: StereoPannerNode } | null} */
-  #mixNodes = null;
-  #mix = { gain: 1, pan: 0 };
-  /** @type {AudioBufferSourceNode | null} */
-  #node = null;
-  /** @type {import('../../../../project/eq').Eq | null} */
-  #eq = null;
-  /** @type {import('../../../../lib/audio/eq').EqChain | null} */
-  #eqChain = null;
-  /** @type {import('../../../../project/eq').EqBand | null} */
-  #soloBand = null;
-  /** @type {{ buffer: { get(): Promise<AudioBuffer> } | null } | null} */
-  #audio = null;
+  /** @type {string | null} */
+  #clipId = null;
+  /** @type {{ currentTime: () => number, stop: () => void } | null} */
+  #handle = null;
   #offset = 0;
-  #startedAt = 0;
   #frame = 0;
-  /** Id of the latest play request: a slow decode never starts a stale one */
+  /** Id of the latest play request: a slow load never starts a stale one */
   #request = 0;
   #onTime;
   #onEnd;
@@ -43,112 +29,51 @@ export default class ClipPreview {
     this.#onEnd = onEnd;
   }
 
-  /** @param {{ buffer: { get(): Promise<AudioBuffer> } | null } | null} audio */
-  setAudio(audio) {
+  /** @param {string | null} clipId */
+  setClip(clipId) {
     this.stop();
-    this.#audio = audio;
-  }
-
-  /**
-   * The EQ to hear the clip through: at once if it plays
-   * @param {import('../../../../project/eq').Eq | null} eq
-   */
-  setEq(eq) {
-    this.#eq = eq;
-    this.#eqChain?.set(eq, { smooth: true });
-  }
-
-  /**
-   * The clip's volume (0-1) and pan (-1 to 1): at once if it plays
-   * @param {{ gain: number, pan: number }} mix
-   */
-  setMix(mix) {
-    this.#mix = mix;
-    if (!this.#mixNodes || !this.#context) return;
-    this.#mixNodes.gain.gain.setTargetAtTime(mix.gain, this.#context.currentTime, 0.01);
-    this.#mixNodes.pan.pan.setTargetAtTime(mix.pan, this.#context.currentTime, 0.01);
-  }
-
-  /**
-   * Hear only the frequencies around a band of the EQ, or everything again (null)
-   * @param {import('../../../../project/eq').EqBand | null} band
-   */
-  listen(band) {
-    this.#soloBand = band;
-    this.#eqChain?.listen(band);
-  }
-
-  /**
-   * The level of what plays at each frequency, after the EQ; null when it does not play
-   * @param {number[]} frequencies - Hz
-   * @returns {number[] | null} dB
-   */
-  spectrum(frequencies) {
-    return this.#node && this.#eqChain ? this.#eqChain.spectrum(frequencies) : null;
+    this.#clipId = clipId;
   }
 
   isPlaying() {
-    return this.#node !== null;
+    return this.#handle !== null;
   }
 
   currentTime() {
-    return this.#node && this.#context ? this.#context.currentTime - this.#startedAt : this.#offset;
+    return this.#handle ? this.#handle.currentTime() : this.#offset;
   }
 
   /** @returns {Promise<boolean>} whether it started */
   async play() {
-    const audio = this.#audio;
+    const clipId = this.#clipId;
 
-    if (!audio?.buffer || this.#node) {
+    if (!clipId || this.#handle) {
       return false;
     }
 
     const request = ++this.#request;
-    const buffer = await audio.buffer.get();
-    this.#context ??= new AudioContext();
+    const handle = await audioEngine.audition(clipId, {
+      from: this.#offset,
+      onEnded: () => {
+        this.#release();
+        this.#offset = 0;
+        this.#onTime?.(0);
+        this.#onEnd?.();
+      }
+    });
 
-    // source → EQ → volume → pan → output
-    if (!this.#eqChain || !this.#mixNodes) {
-      this.#eqChain = createEqChain(this.#context);
-      this.#mixNodes = {
-        gain: this.#context.createGain(),
-        pan: this.#context.createStereoPanner()
-      };
-      this.#eqChain.output.connect(this.#mixNodes.gain);
-      this.#mixNodes.gain.connect(this.#mixNodes.pan);
-      this.#mixNodes.pan.connect(this.#context.destination);
-    }
-    this.#mixNodes.gain.gain.value = this.#mix.gain;
-    this.#mixNodes.pan.pan.value = this.#mix.pan;
-    this.#eqChain.set(this.#eq);
-    this.#eqChain.listen(this.#soloBand);
-
-    if (this.#context.state === 'suspended') {
-      await this.#context.resume();
-    }
-
-    if (request !== this.#request || audio !== this.#audio) {
+    if (!handle) {
       return false;
     }
 
-    if (this.#offset >= buffer.duration) {
-      this.#offset = 0;
+    if (request !== this.#request || clipId !== this.#clipId) {
+      handle.stop();
+      return false;
     }
 
-    const node = this.#context.createBufferSource();
-    node.buffer = buffer;
-    node.connect(this.#eqChain.input);
-    node.onended = () => {
-      this.#release();
-      this.#offset = 0;
-      this.#onTime?.(0);
-      this.#onEnd?.();
-    };
-    node.start(0, this.#offset);
-
-    this.#node = node;
+    this.#offset = handle.from;
+    this.#handle = handle;
     this.playing.set(true);
-    this.#startedAt = this.#context.currentTime - this.#offset;
     this.#tick();
 
     return true;
@@ -181,18 +106,11 @@ export default class ClipPreview {
 
   destroy() {
     this.stop();
-    this.#eqChain?.disconnect();
-    this.#eqChain = null;
-    this.#mixNodes?.gain.disconnect();
-    this.#mixNodes?.pan.disconnect();
-    this.#mixNodes = null;
-    this.#context?.close();
-    this.#context = null;
-    this.#audio = null;
+    this.#clipId = null;
   }
 
   #tick = () => {
-    if (this.#node) {
+    if (this.#handle) {
       this.#onTime?.(this.currentTime());
       this.#frame = requestAnimationFrame(this.#tick);
     }
@@ -201,14 +119,9 @@ export default class ClipPreview {
   #release() {
     cancelAnimationFrame(this.#frame);
 
-    const node = this.#node;
-    this.#node = null;
+    const handle = this.#handle;
+    this.#handle = null;
     this.playing.set(false);
-
-    if (node) {
-      node.onended = null;
-      node.stop();
-      node.disconnect();
-    }
+    handle?.stop();
   }
 }

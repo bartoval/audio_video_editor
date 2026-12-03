@@ -1,6 +1,5 @@
 // @ts-check
 
-import { Audio } from '../../../../lib';
 import { ZonePresenter } from '../../../core/zones';
 import TrackView from './TrackView';
 import CutZoneController from './controllers/CutZoneController';
@@ -9,16 +8,13 @@ import SuperZoomController from './controllers/SuperZoomController';
 import MoveHandle from './views/MoveHandle';
 import ResizeHandles from './views/ResizeHandles';
 import FadeHandles from './views/FadeHandles';
-import { fadesToVolumeData } from '../../../../project/fades';
 import DragCoordinator, { MoveDragStrategy, ResizeDragStrategy } from './DragStrategy';
 import { createWaveform } from '../../../../ui';
 import * as EventService from '../../../../services/EventService';
-import BufferLoader from '../../../../services/local/BufferLoader';
+import audioEngine from '../../../../services/audioEngine';
 import { EVENT } from '../../../../config/constants';
 import { project, selectors } from '../../../../project';
-
-/** Clips read their audio from this device */
-const audioLoader = new BufferLoader();
+import { clipMix } from '../../../../project/mix';
 
 /** @typedef {import('../../../../project/model').Clip} Clip */
 
@@ -46,6 +42,14 @@ export default class TrackPresenter extends ZonePresenter {
   #preview = {};
   /** @type {Clip} the clip as it is shown and heard: the project's, with the preview over it */
   #shown;
+  /** Whether the engine hears the clip as shown, not as the project has it */
+  #heard = false;
+  /** The clip's audio in the engine: what it plays, for drawing */
+  #audio;
+  /** @type {import('../../../../lib/audio/engine/Engine').ClipStatus | null} */
+  #audioStatus = null;
+  /** @type {() => void} */
+  #unsubscribeAudio;
 
   /**
    * @param {Clip} clip
@@ -64,26 +68,15 @@ export default class TrackPresenter extends ZonePresenter {
     this.#clip = clip;
     this.#shown = clip;
 
-    this.blob = new Audio({
-      id: clip.id,
-      idTrack: clip.audioId,
-      sourceStart: clip.source.start,
-      sourceEnd: clip.source.end,
-      stretchFactor: clip.stretch,
-      pitch: clip.pitch,
-      startTime: clip.start,
-      panValue: clip.pan,
-      volumeData: fadesToVolumeData(fadesOf(clip), clipDuration(clip)),
-      eq: clip.eq ?? null,
-      loader: audioLoader
-    });
-    this.blob.setGain(clip.muted ? 0 : clip.gain);
+    this.#audio = audioEngine.source(clip.id);
+    this.#audioStatus = this.#audio.status();
+    this.#unsubscribeAudio = audioEngine.status.subscribe(() => this.#followAudio());
 
     const $content = this.view.getContent();
     const controllerConfig = { id: clip.id, panValue: clip.pan };
 
     // The clip's audio, redrawn by the component on zoom and resize
-    this.waveform = createWaveform({ source: this.blob.waveformSource() });
+    this.waveform = createWaveform({ source: this.#audio.waveform });
     this.view.getRoot().append(this.waveform.el);
     this.resizeHandles = new ResizeHandles(controllerConfig, $content);
     this.moveHandle = new MoveHandle(controllerConfig, $content);
@@ -101,7 +94,7 @@ export default class TrackPresenter extends ZonePresenter {
       $content
     );
 
-    this.superZoomController = new SuperZoomController($content, this.blob, () => ({
+    this.superZoomController = new SuperZoomController($content, this.#audio.waveform, () => ({
       startTime: this.getStart(),
       duration: this.getDuration()
     }));
@@ -140,7 +133,8 @@ export default class TrackPresenter extends ZonePresenter {
    * @param {import('../../../../project/eq').Eq | null} eq
    */
   hearEq(eq) {
-    this.blob.setEq(eq);
+    audioEngine.setPreview(this.#clip.id, clipMix({ ...this.#shown, eq }));
+    this.#heard = true;
   }
 
   /**
@@ -148,7 +142,7 @@ export default class TrackPresenter extends ZonePresenter {
    * @param {import('../../../../project/eq').EqBand | null} band
    */
   listen(band) {
-    this.blob.listen(band);
+    audioEngine.listen(this.#clip.id, band);
   }
 
   /**
@@ -156,7 +150,12 @@ export default class TrackPresenter extends ZonePresenter {
    * @param {number[]} frequencies - Hz
    */
   spectrum(frequencies) {
-    return this.blob.spectrum(frequencies);
+    return audioEngine.tap(this.#clip.id, 'spectrum').read(frequencies);
+  }
+
+  /** The clip's audio, for the Inspector: its waveform and its state */
+  getAudio() {
+    return this.#audio;
   }
 
   /**
@@ -190,32 +189,26 @@ export default class TrackPresenter extends ZonePresenter {
     this.set('groupId', clip.rowId);
     this.setStart(clip.start);
     this.setDuration(duration);
-    this.blob.resize(clip.start, duration);
 
     if (clip.label !== previous.label) {
       this.set('label', clip.label);
     }
 
-    if (clip.muted !== previous.muted || clip.gain !== previous.gain || force) {
-      this.blob.setGain(clip.muted ? 0 : clip.gain);
+    if (clip.muted !== previous.muted || force) {
       this.view.setMuted?.(clip.muted);
-    }
-
-    if (clip.pan !== previous.pan || force) {
-      this.blob.setPanValue(clip.pan);
-    }
-
-    if (clip.eq !== previous.eq || force) {
-      this.blob.setEq(clip.eq ?? null);
     }
 
     this.fadeHandles?.setFadeIn(clip.fadeIn);
     this.fadeHandles?.setFadeOut(clip.fadeOut);
     this.fadeHandles?.setCurves(clip.fadeInCurve, clip.fadeOutCurve);
-    this.blob.setVolumeData(fadesToVolumeData(fadesOf(clip), duration));
 
-    if (clip.stretch !== previous.stretch || clip.pitch !== previous.pitch) {
-      this.#render();
+    // The project's clip reaches the engine through the mix; a preview is laid over it
+    if (clip !== this.#clip) {
+      audioEngine.setPreview(this.#clip.id, clipMix(clip));
+      this.#heard = true;
+    } else if (this.#heard) {
+      audioEngine.setPreview(this.#clip.id, null);
+      this.#heard = false;
     }
 
     this.zoom();
@@ -223,27 +216,31 @@ export default class TrackPresenter extends ZonePresenter {
     EventService.emitLocal(EVENT.CLIP_AUDIO_CHANGED, { clip: this });
   }
 
-  /** The audio at the shown stretch and pitch: a stored render, or a new one */
-  #render() {
-    const { stretch, pitch } = this.#shown;
+  /** The engine's state of the clip's audio changed: a skeleton while it is rendered again */
+  #followAudio() {
+    const status = this.#audio.status();
+    const before = this.#audioStatus;
 
-    this.setWaveformLoading(true);
-    this.blob
-      .stretchBuffer(stretch, pitch)
-      .then(applied => {
-        // A newer stretch is on its way: let that one update the clip
-        if (applied === false || !this.blob) {
-          return;
-        }
+    if (!status || status === before) {
+      return;
+    }
 
-        this.blob.setDuration(this.getDuration());
-        this.refreshWaveform();
-        EventService.emitLocal(EVENT.CLIP_AUDIO_CHANGED, { clip: this });
-      })
-      .catch(error => {
-        console.error('[Track] Stretch error:', error);
-        this.setWaveformLoading(false);
-      });
+    this.#audioStatus = status;
+
+    // The first audio is drawn as it loads; a new one (stretch, pitch) shows a skeleton
+    if (status.state === 'loading' && status.version > 0) {
+      this.setWaveformLoading(true);
+    } else if (
+      status.state === 'ready' &&
+      before &&
+      before.version > 0 &&
+      status.version !== before.version
+    ) {
+      this.refreshWaveform();
+      EventService.emitLocal(EVENT.CLIP_AUDIO_CHANGED, { clip: this });
+    } else if (status.state !== 'loading') {
+      this.setWaveformLoading(false);
+    }
   }
 
   /**
@@ -407,23 +404,17 @@ export default class TrackPresenter extends ZonePresenter {
   }
 
   clean() {
-    if (!this.blob) {
-      return Promise.resolve(true);
-    }
+    this.#unsubscribeAudio?.();
+    this.resizeHandles = null;
+    this.moveHandle = null;
+    this.cutZone = null;
+    this.fadeHandles?.destroy();
+    this.fadeHandles = null;
+    this.waveform?.destroy();
+    this.waveform = null;
+    this.superZoomController?.destroy();
+    this.superZoomController = null;
 
-    return this.blob.releaseResources().then(() => {
-      this.blob = null;
-      this.resizeHandles = null;
-      this.moveHandle = null;
-      this.cutZone = null;
-      this.fadeHandles?.destroy();
-      this.fadeHandles = null;
-      this.waveform?.destroy();
-      this.waveform = null;
-      this.superZoomController?.destroy();
-      this.superZoomController = null;
-
-      return true;
-    });
+    return Promise.resolve(true);
   }
 }

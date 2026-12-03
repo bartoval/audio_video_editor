@@ -19,12 +19,12 @@ export default class SuperZoomController {
 
   /**
    * @param {HTMLElement} $target - Element to attach mouse listeners (zone-content)
-   * @param {import('@types').AudioInstance} blob - the clip's audio
+   * @param {import('../../../../../ui/waveform/Waveform').WaveformSource} source - the clip's audio
    * @param {Function} getTrackInfo - Returns { startTime, duration }
    */
-  constructor($target, blob, getTrackInfo) {
+  constructor($target, source, getTrackInfo) {
     this.#$target = $target;
-    this.#source = blob.waveformSource();
+    this.#source = source;
     this.#getTrackInfo = getTrackInfo;
 
     this.#$target.addEventListener('mouseenter', this.#handleMouseEnter);

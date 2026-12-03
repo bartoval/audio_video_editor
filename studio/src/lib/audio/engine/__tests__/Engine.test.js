@@ -1,0 +1,331 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+/** One context whose clock the tests move */
+const fake = vi.hoisted(() => ({
+  context: { currentTime: 10, destination: { name: 'speakers' } },
+  /** Every clip wired, in order */
+  wired: [],
+  /** Every audio loaded, in order */
+  loaded: []
+}));
+
+vi.mock('../context', () => ({
+  audioContext: () => fake.context,
+  resume: vi.fn(async () => {})
+}));
+
+vi.mock('../graph', async importOriginal => {
+  const { eqOf, fadesOf } = await importOriginal();
+
+  return {
+    eqOf,
+    fadesOf,
+    wireClip: vi.fn((context, destination, options) => {
+      const nodes = {
+        options,
+        destination,
+        volume: {
+          setMasterGain: vi.fn(),
+          setVolumeData: vi.fn(),
+          master: { gain: { setTargetAtTime: vi.fn() } }
+        },
+        pan: { setValue: vi.fn() },
+        eq: { set: vi.fn(), listen: vi.fn(), spectrum: vi.fn(() => [-20]) },
+        source: { onended: null },
+        start: vi.fn(),
+        release: vi.fn()
+      };
+      fake.wired.push(nodes);
+      return nodes;
+    }),
+    startClip: vi.fn((nodes, timing) => {
+      nodes.timing = timing;
+    })
+  };
+});
+
+/** A clip's audio: resolves when the test says, a stretch of it too */
+vi.mock('../sources', async importOriginal => {
+  const { regionOf } = await importOriginal();
+
+  return {
+    regionOf,
+    loadClipAudio: vi.fn((source, clip) => {
+      let ready;
+      const audio = { duration: clip.duration, sampleRate: 48000 };
+      const loading = new Promise(resolve => (ready = () => resolve(audio)));
+      const buffer = {
+        source,
+        audio,
+        duration: clip.duration,
+        ready,
+        get: () => loading,
+        stretch: vi.fn(async () => true),
+        release: vi.fn(),
+        getPeaks: async () => null
+      };
+      fake.loaded.push(buffer);
+      return buffer;
+    })
+  };
+});
+
+import { AudioEngine } from '../Engine';
+import { mix } from '../../../../project/mix';
+import { clipMix } from '../../../../project/mix';
+import { createClip, createProject } from '../../../../project/model';
+import { createEq } from '../../../../project/eq';
+
+const clip = (id, fields = {}) =>
+  createClip({
+    id,
+    rowId: 'r',
+    audioId: 'song.wav',
+    start: 0,
+    source: { start: 0, end: 10 },
+    ...fields
+  });
+
+const mixOf = (...clips) =>
+  mix({
+    ...createProject(),
+    rows: [{ id: 'r' }],
+    clips: Object.fromEntries(clips.map(item => [item.id, item]))
+  });
+
+/** Let resolved audio reach the engine */
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+describe('AudioEngine', () => {
+  let engine;
+
+  /** An engine following a mix, every clip's audio loaded */
+  const engineWith = async (...clips) => {
+    engine.setMix(mixOf(...clips));
+    fake.loaded.forEach(buffer => buffer.ready());
+    await settle();
+  };
+
+  beforeEach(() => {
+    fake.context.currentTime = 10;
+    fake.wired.length = 0;
+    fake.loaded.length = 0;
+    engine = new AudioEngine({ loader: { loadFromCache: async () => null } });
+  });
+
+  describe('the mix', () => {
+    it('loads each clip, reporting it loading then ready', async () => {
+      const seen = [];
+      engine.status.subscribe(status => seen.push(status.clips.a?.state));
+
+      engine.setMix(mixOf(clip('a', { source: { start: 2, end: 6 } })));
+      expect(fake.loaded[0].source).toMatchObject({ audioId: 'song.wav', region: null });
+      fake.loaded[0].ready();
+      await settle();
+
+      expect(seen).toEqual(['loading', 'ready']);
+      expect(engine.status.get().clips.a).toEqual({ state: 'ready', version: 1 });
+    });
+
+    it('drops a clip that left the mix, and its audio', async () => {
+      await engineWith(clip('a'), clip('b'));
+
+      engine.setMix(mixOf(clip('b')));
+
+      expect(fake.loaded[0].release).toHaveBeenCalled();
+      expect(engine.status.get().clips.a).toBeUndefined();
+    });
+
+    it('renders the same region again at a new stretch, and reads another region anew', async () => {
+      const a = clip('a');
+      await engineWith(a);
+
+      engine.setMix(mixOf({ ...a, stretch: 1.5 }));
+      expect(fake.loaded[0].stretch).toHaveBeenCalledWith(1.5, 0);
+      await settle();
+      expect(engine.status.get().clips.a).toEqual({ state: 'ready', version: 2 });
+
+      engine.setMix(mixOf({ ...a, stretch: 1.5, source: { start: 5, end: 10 } }));
+      expect(fake.loaded).toHaveLength(2);
+      expect(fake.loaded[0].release).toHaveBeenCalled();
+      expect(engine.status.get().clips.a.state).toBe('loading');
+    });
+  });
+
+  describe('transport', () => {
+    it('starts every clip from one start time, skipping those already over', async () => {
+      await engineWith(
+        clip('a'),
+        clip('b', { start: 20 }),
+        clip('over', { source: { start: 0, end: 2 } })
+      );
+
+      engine.play(5);
+      await settle();
+
+      expect(fake.wired).toHaveLength(2);
+      const origin = 10 + 0.02 - 5;
+      fake.wired.forEach(nodes => expect(nodes.timing.origin).toBeCloseTo(origin, 9));
+      expect(fake.wired.map(nodes => nodes.timing.start)).toEqual([0, 20]);
+      expect(fake.wired[0].timing).toMatchObject({ from: 5, duration: 10 });
+    });
+
+    it('plays a muted clip silent, through its EQ, pan and fades', async () => {
+      const eq = createEq();
+      await engineWith(clip('a', { muted: true, gain: 0.7, pan: 0.25, eq, fadeIn: 1 }));
+
+      engine.play(0);
+      await settle();
+
+      const { options } = fake.wired[0];
+      expect(options).toMatchObject({ gain: 0, pan: 0.25, eq, solo: null });
+      expect(options.fades).toHaveLength(1);
+    });
+
+    it('stops every clip on pause, and a clip whose audio arrives later never starts', async () => {
+      engine.setMix(mixOf(clip('a')));
+      engine.play(0);
+      engine.pause(3);
+      fake.loaded[0].ready();
+      await settle();
+
+      expect(fake.wired).toHaveLength(0);
+
+      engine.play();
+      await settle();
+      expect(fake.wired[0].timing.from).toBe(3);
+
+      engine.pause(4);
+      expect(fake.wired[0].release).toHaveBeenCalled();
+    });
+
+    it('follows changes while it plays: gain, pan and EQ in place, the fades scheduled again', async () => {
+      const a = clip('a', { gain: 0.5 });
+      await engineWith(a);
+      engine.play(0);
+      await settle();
+      const nodes = fake.wired[0];
+      const eq = createEq();
+
+      engine.setMix(mixOf({ ...a, gain: 0.9, pan: -1, eq }));
+
+      expect(nodes.volume.setMasterGain).toHaveBeenCalledWith(0.9);
+      expect(nodes.pan.setValue).toHaveBeenCalledWith(-1);
+      expect(nodes.eq.set).toHaveBeenCalledWith(eq, { smooth: true });
+      expect(nodes.volume.setVolumeData).toHaveBeenCalled();
+    });
+  });
+
+  describe('previews', () => {
+    it('hears a clip as previewed until the preview is dropped', async () => {
+      const a = clip('a', { gain: 0.5 });
+      await engineWith(a);
+      engine.play(0);
+      await settle();
+      const nodes = fake.wired[0];
+
+      engine.setPreview('a', clipMix({ ...a, gain: 0.2 }));
+      expect(nodes.volume.setMasterGain).toHaveBeenLastCalledWith(0.2);
+
+      // The project changes under the preview: still heard as previewed
+      engine.setMix(mixOf({ ...a, gain: 0.8 }));
+      expect(nodes.volume.setMasterGain).toHaveBeenLastCalledWith(0.2);
+
+      engine.setPreview('a', null);
+      expect(nodes.volume.setMasterGain).toHaveBeenLastCalledWith(0.8);
+    });
+
+    it('hears one band alone, now and on later plays', async () => {
+      await engineWith(clip('a'));
+      engine.play(0);
+      await settle();
+      const band = createEq().bands[1];
+
+      engine.listen('a', band);
+      expect(fake.wired[0].eq.listen).toHaveBeenCalledWith(band);
+
+      engine.pause(0);
+      engine.play(0);
+      await settle();
+      expect(fake.wired[1].options.solo).toBe(band);
+    });
+  });
+
+  describe('audition', () => {
+    it('plays one clip alone, at its gain even when muted, without fades', async () => {
+      await engineWith(clip('a', { muted: true, gain: 0.6, fadeIn: 1 }));
+
+      const audition = await engine.audition('a', { from: 2 });
+
+      expect(fake.wired[0].options).toMatchObject({ gain: 0.6, fades: [] });
+      expect(fake.wired[0].start).toHaveBeenCalledWith(0, 2);
+      fake.context.currentTime = 13;
+      expect(audition.currentTime()).toBe(5);
+    });
+
+    it('starts again from the start past the end, and tells when it ends', async () => {
+      await engineWith(clip('a'));
+      const onEnded = vi.fn();
+
+      const audition = await engine.audition('a', { from: 12, onEnded });
+      expect(audition.from).toBe(0);
+
+      fake.wired[0].source.onended();
+      expect(onEnded).toHaveBeenCalled();
+      expect(fake.wired[0].release).toHaveBeenCalled();
+    });
+
+    it('follows the preview while it plays, and is measured before the timeline', async () => {
+      const a = clip('a');
+      await engineWith(a);
+      engine.play(0);
+      await settle();
+      await engine.audition('a');
+      const [timeline, audition] = fake.wired;
+      audition.eq.spectrum.mockReturnValue([-6]);
+
+      engine.setPreview('a', clipMix({ ...a, gain: 0.4, pan: 0.5 }));
+
+      expect(audition.volume.master.gain.setTargetAtTime).toHaveBeenCalledWith(0.4, 10, 0.01);
+      expect(audition.pan.setValue).toHaveBeenCalledWith(0.5);
+      expect(engine.tap('a', 'spectrum').read([100])).toEqual([-6]);
+
+      await engine.audition('b');
+      expect(audition.release).toHaveBeenCalled();
+      expect(engine.tap('a', 'spectrum').read([100])).toEqual(timeline.eq.spectrum());
+    });
+
+    it('stops when its clip leaves the mix', async () => {
+      await engineWith(clip('a'));
+      await engine.audition('a');
+
+      engine.setMix(mixOf());
+
+      expect(fake.wired[0].release).toHaveBeenCalled();
+    });
+  });
+
+  describe('source', () => {
+    it("draws a clip's audio from its samples, nothing before it exists", async () => {
+      const { waveform } = engine.source('a');
+      expect(await waveform.read({ start: 0, end: 1, columns: 4 })).toEqual(new Float32Array(8));
+
+      engine.setMix(mixOf(clip('a')));
+      expect(engine.source('a').status()).toEqual({ state: 'loading', version: 0 });
+      const audio = fake.loaded[0].audio;
+      Object.assign(audio, {
+        duration: 4 / 48000,
+        length: 4,
+        numberOfChannels: 1,
+        getChannelData: () => new Float32Array([0.5, -0.5, 1, -1])
+      });
+      fake.loaded[0].ready();
+
+      expect(waveform.duration).toBe(10);
+      // Two columns of two samples each: max, then min
+      expect(await waveform.read({ start: 0, end: 4 / 48000, columns: 2 })).toEqual(
+        new Float32Array([0.5, -0.5, 1, -1])
+      );
+    });
+  });
+});

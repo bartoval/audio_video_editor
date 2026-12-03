@@ -1,13 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { blobToAudioBuffer, audioBufferToWavBlob } from '../AudioBufferSerializer';
-import * as BufferUtils from '../BufferUtils';
+import { decode } from '../../engine/decode';
 
-// Mock BufferUtils
-vi.mock('../BufferUtils', () => ({
-  extractChannels: vi.fn(),
-  createFromChannels: vi.fn(),
-  decode: vi.fn()
-}));
+vi.mock('../../engine/decode', () => ({ decode: vi.fn() }));
 
 describe('AudioBufferSerializer', () => {
   beforeEach(() => {
@@ -30,7 +25,7 @@ describe('AudioBufferSerializer', () => {
     it('should decode blob to AudioBuffer', async () => {
       const mockBuffer = { duration: 1 };
       const mockArrayBuffer = new ArrayBuffer(10);
-      BufferUtils.decode.mockResolvedValue(mockBuffer);
+      decode.mockResolvedValue(mockBuffer);
 
       const mockBlob = {
         arrayBuffer: vi.fn().mockResolvedValue(mockArrayBuffer)
@@ -39,7 +34,7 @@ describe('AudioBufferSerializer', () => {
       const result = await blobToAudioBuffer(mockBlob);
 
       expect(mockBlob.arrayBuffer).toHaveBeenCalled();
-      expect(BufferUtils.decode).toHaveBeenCalledWith(mockArrayBuffer);
+      expect(decode).toHaveBeenCalledWith(mockArrayBuffer);
       expect(result).toBe(mockBuffer);
     });
   });

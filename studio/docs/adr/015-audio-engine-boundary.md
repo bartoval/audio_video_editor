@@ -120,6 +120,18 @@ None of these changes a caller:
 4. Reference-mixer and EQ tests (section 5).
 5. A benchmark (manual), results in `docs/bench/audio-engine.md`.
 
+## Built (2026-12-03)
+
+Steps 1 and 2 of the plan are done; the goldens stayed bit-identical after each area.
+
+- **Goldens per clip.** The browser sums three or more clips in an order that changes between renders (1 ulp apart), so each clip is kept alone, bit for bit, and the whole mix is checked against the sum of its clips within 1e-6 (`tests/integration/MixGoldens.integration.test.js`).
+- **The module:** `lib/audio/engine/` (`Engine.js`, `graph.js`: `wireClip` and `startClip` for playback, export and audition; `renderOffline.js`, `decode.js`, `context.js`), one instance in `services/audioEngine.js`. `Audio`, `Ctx` and `renderMix` are gone; `TracksController` sends `mix(project)`, `TrackPresenter` sends its preview (`setPreview(clipId, clipMix(clip))`), `ClipPreview` uses `audition`, `PlaybackCommands` drives the transport.
+- **`source(clipId)`** returns `{ waveform, status }`; `status` is per clip (`loading`, `ready`, `error`, with a version that counts new audio). Underruns come with the benchmark's probe.
+- **One context, never suspended.** Pausing stops the clips instead of suspending the context, which would silence the audition and the library's player. So that every clip of a play still starts together, they are scheduled from one time, `currentTime` + 20 ms, where they used to wait for the context to resume.
+- **Kept as they were**, for the null tests and the fixes of section 6: a clip plays its length rounded to 0.01 s; any change to a playing clip schedules its fades again, from `currentTime` and not from the play's start (part of the fade fix); a clip whose audio arrives late starts late.
+- **Changed on purpose:** the Inspector's preview has the timeline's pan law (`PannerNode`); a play started while a clip is being dragged hears it where it was (it used to follow the drag); a clip whose audio arrives after a pause no longer starts.
+- **The library's player** plays its `<audio>` element through the engine's context only for its spectrum (`tapMedia`), in place of `playFile`.
+
 ## Consequences
 
 - One place knows Web Audio: an AudioWorklet, WASM or streaming engine replaces it without touching presenters, the Inspector or the export.

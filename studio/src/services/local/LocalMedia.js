@@ -3,6 +3,7 @@ import * as WaveformPeaks from './WaveformPeaks';
 import * as VideoThumbs from './VideoThumbs';
 import { getUuid } from '../workspace';
 import { formatDuration } from '../../lib/utils/format';
+import { decode } from '../../lib/audio/engine';
 import { LABEL } from '../../config/constants';
 
 const urls = new Map();
@@ -109,15 +110,12 @@ export async function importAudio(file, uuid = getUuid(), onStage = () => {}, fa
   } catch {
     // Preserve support for files Web Audio can decode but the media element cannot inspect.
     onStage('decoding');
-    const context = new AudioContext();
     try {
-      const buffer = await context.decodeAudioData(await file.arrayBuffer());
+      const buffer = await decode(file);
       duration = buffer.duration;
       details = { channels: buffer.numberOfChannels, sampleRate: buffer.sampleRate };
     } catch {
       throw new Error(`The browser cannot decode "${file.name}". Import a supported audio format.`);
-    } finally {
-      await context.close();
     }
   }
   const extension = file.name.split('.').pop().toLowerCase();

@@ -1,28 +1,40 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-/** The clip's audio: records how it was asked to play */
 vi.mock('../../../../../lib', async importOriginal => ({
   ...(await importOriginal()),
   // 10 px a second
-  getTimeFromPosX: posX => posX / 10,
-  Audio: class {
-    constructor(config) {
-      this.config = config;
-    }
-    getBuffer = () => Promise.resolve({ duration: 15 });
-    setGain = vi.fn();
-    setPanValue = vi.fn();
-    getPanValue = () => this.config.panValue;
-    setVolumeData = vi.fn();
-    setEq = vi.fn();
-    resize = vi.fn();
-    moveTo = vi.fn();
-    setDuration = vi.fn();
-    stretchBuffer = vi.fn().mockResolvedValue(true);
-    waveformSource = () => ({ duration: 0, read: async () => new Float32Array(2) });
-    releaseResources = vi.fn().mockResolvedValue(true);
-  }
+  getTimeFromPosX: posX => posX / 10
 }));
+
+/** The audio engine: records what the clip asks of it, and reports a status set by the test */
+vi.mock('../../../../../services/audioEngine', () => {
+  let status = { clips: {} };
+  const listeners = new Set();
+
+  return {
+    default: {
+      setPreview: vi.fn(),
+      listen: vi.fn(),
+      tap: vi.fn(() => ({ read: () => [-30] })),
+      source: vi.fn(clipId => ({
+        waveform: { duration: 0, read: async () => new Float32Array(2) },
+        status: () => status.clips[clipId] ?? null
+      })),
+      status: {
+        get: () => status,
+        subscribe: listener => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        }
+      },
+      /** Test helper: the engine reports a clip's audio */
+      report(clipId, clipStatus) {
+        status = { clips: { ...status.clips, [clipId]: clipStatus } };
+        listeners.forEach(listener => listener(status));
+      }
+    }
+  };
+});
 
 vi.mock('../../../../../ui', async importOriginal => ({
   ...(await importOriginal()),
@@ -38,6 +50,9 @@ vi.mock('../../../../../ui', async importOriginal => ({
 vi.mock('../../../../../services/EventService', () => ({ emitLocal: vi.fn() }));
 
 import TrackPresenter from '../TrackPresenter';
+import audioEngine from '../../../../../services/audioEngine';
+import * as EventService from '../../../../../services/EventService';
+import { clipMix } from '../../../../../project/mix';
 import { ResizeDragStrategy } from '../DragStrategy';
 import { createClip, createProject, project } from '../../../../../project';
 import { createEq } from '../../../../../project/eq';
@@ -78,29 +93,14 @@ describe('TrackPresenter', () => {
   };
 
   beforeEach(() => {
+    vi.clearAllMocks();
     document.body.innerHTML = '';
     clip = createClipOnTimeline();
   });
 
-  it('plays through its EQ, and follows a new one', () => {
-    expect(clip.blob.config.eq).toBeNull();
-
-    project.execute({ type: 'clip.setEq', clipId: CLIP.id, eq: createEq() });
-
-    expect(clip.blob.setEq).toHaveBeenLastCalledWith(createEq());
-  });
-
-  it('plays the region of the library audio at the clip stretch, pitch, volume and pan', () => {
-    expect(clip.blob.config).toMatchObject({
-      idTrack: 'song.wav',
-      sourceStart: 10,
-      sourceEnd: 20,
-      stretchFactor: 1.5,
-      pitch: 2,
-      startTime: 5,
-      panValue: -0.5
-    });
-    expect(clip.blob.setGain).toHaveBeenLastCalledWith(0.8);
+  it('draws the audio the engine plays for it', () => {
+    expect(audioEngine.source).toHaveBeenCalledWith(CLIP.id);
+    expect(clip.getAudio().waveform).toBeDefined();
     expect(clip.getDuration()).toBe(15);
   });
 
@@ -113,45 +113,72 @@ describe('TrackPresenter', () => {
     expect($label().textContent.trim()).toBe('Chorus');
   });
 
-  it('starts silent when the clip is muted', () => {
-    clip = createClipOnTimeline({ muted: true });
+  it('leaves changes of the project to the mix: no preview for them', () => {
+    project.execute({ type: 'clip.setStretch', clipId: CLIP.id, stretch: 1.2 });
+    project.execute({ type: 'clip.setEq', clipId: CLIP.id, eq: createEq() });
 
-    expect(clip.blob.setGain).toHaveBeenLastCalledWith(0);
+    expect(clip.getDuration()).toBeCloseTo(12);
+    expect(audioEngine.setPreview).not.toHaveBeenCalled();
+  });
+
+  it('shows a muted clip as muted', () => {
+    project.execute({ type: 'clip.setMuted', clipId: CLIP.id, muted: true });
+
     expect(clip.isMuted()).toBe(true);
   });
 
-  it('follows the project: length from the new stretch, audio rendered again', () => {
-    project.execute({ type: 'clip.setStretch', clipId: CLIP.id, stretch: 1.2 });
-
-    expect(clip.getDuration()).toBeCloseTo(12);
-    expect(clip.getSpeed()).toBe(1.2);
-    expect(clip.blob.stretchBuffer).toHaveBeenCalledWith(1.2, 2);
-  });
-
-  it('keeps a muted clip silent when its volume changes, and plays it on unmute', () => {
-    project.execute({ type: 'clip.setMuted', clipId: CLIP.id, muted: true });
-    project.execute({ type: 'clip.setGain', clipId: CLIP.id, gain: 0.5 });
-
-    expect(clip.blob.setGain).toHaveBeenLastCalledWith(0);
-
-    project.execute({ type: 'clip.setMuted', clipId: CLIP.id, muted: false });
-    expect(clip.blob.setGain).toHaveBeenLastCalledWith(0.5);
-  });
-
-  it('shows and plays a preview over the project, kept through project changes, until reverted', () => {
+  it('has a preview heard over the project, kept through project changes, until reverted', () => {
     clip.preview({ gain: 0.3, pitch: 5 });
 
-    expect(clip.blob.setGain).toHaveBeenLastCalledWith(0.3);
-    expect(clip.blob.stretchBuffer).toHaveBeenLastCalledWith(1.5, 5);
+    const heard = () => audioEngine.setPreview.mock.lastCall[1];
+    expect(audioEngine.setPreview).toHaveBeenLastCalledWith(CLIP.id, expect.anything());
+    expect(heard().clip.gain).toBe(0.3);
+    expect(heard().source).toMatchObject({ audioId: 'song.wav', stretch: 1.5, pitch: 5 });
     expect(project.getProject().clips[CLIP.id]).toMatchObject({ gain: 0.8, pitch: 2 });
 
     // The project changes under the preview: the preview stays on top
     project.execute({ type: 'clip.setPan', clipId: CLIP.id, pan: 0.5 });
-    expect(clip.blob.setGain).toHaveBeenLastCalledWith(0.3);
+    expect(heard().clip).toMatchObject({ gain: 0.3, pan: 0.5 });
 
     clip.revert();
-    expect(clip.blob.setGain).toHaveBeenLastCalledWith(0.8);
-    expect(clip.blob.stretchBuffer).toHaveBeenLastCalledWith(1.5, 2);
+    expect(audioEngine.setPreview).toHaveBeenLastCalledWith(CLIP.id, null);
+  });
+
+  it('hears an EQ being dragged until the draft or the project gives it another', () => {
+    const eq = createEq();
+    clip.hearEq(eq);
+
+    expect(audioEngine.setPreview).toHaveBeenLastCalledWith(
+      CLIP.id,
+      clipMix({ ...project.getProject().clips[CLIP.id], eq })
+    );
+
+    project.execute({ type: 'clip.setEq', clipId: CLIP.id, eq });
+    expect(audioEngine.setPreview).toHaveBeenLastCalledWith(CLIP.id, null);
+  });
+
+  it('asks the engine for a band heard alone and for the spectrum', () => {
+    const band = createEq().bands[1];
+    clip.listen(band);
+
+    expect(audioEngine.listen).toHaveBeenCalledWith(CLIP.id, band);
+    expect(clip.spectrum([100])).toEqual([-30]);
+    expect(audioEngine.tap).toHaveBeenCalledWith(CLIP.id, 'spectrum');
+  });
+
+  it('shows a skeleton while new audio is rendered, then draws it and tells the Inspector', () => {
+    audioEngine.report(CLIP.id, { state: 'loading', version: 0 });
+    audioEngine.report(CLIP.id, { state: 'ready', version: 1 });
+    expect(clip.waveform.setLoading).not.toHaveBeenCalledWith(true);
+    expect(EventService.emitLocal).not.toHaveBeenCalledWith(expect.anything(), { clip });
+
+    audioEngine.report(CLIP.id, { state: 'loading', version: 1 });
+    expect(clip.waveform.setLoading).toHaveBeenLastCalledWith(true);
+
+    audioEngine.report(CLIP.id, { state: 'ready', version: 2 });
+    expect(clip.waveform.refresh).toHaveBeenCalled();
+    expect(clip.waveform.setLoading).toHaveBeenLastCalledWith(false);
+    expect(EventService.emitLocal).toHaveBeenCalledWith(expect.anything(), { clip });
   });
 
   it('commits the stretch of an edge drag and the new start of the left edge in one step', () => {

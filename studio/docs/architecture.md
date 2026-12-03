@@ -14,10 +14,10 @@ Where state lives and how the parts talk. Why: [adr/](adr/).
 ## Flow
 
 - **Open**: `App` → `api.load()` (drops renders the saved project does not use) → `Mediator.open(saved)` loads the project store; the timeline and player draw from it.
-- **Edit**: view → presenter → command → project store → `TracksController`, `MarkerController`, Inspector and each clip's `Audio` follow the store.
-- **Play**: player or timeline → `PlaybackController` → `MasterClock` drives video and Web Audio → `playbackStore` → views.
-- **Audio**: one `Audio` per clip (`lib/audio/`) plays a region of a library file; stretch and pitch render in a worker (rubberband WASM), cached by `renderId`.
-- **Export**: Preview → `HeaderActionsService` → `services/local/LocalExport.js`: `lib/export/renderMix` plays the clips through the playback nodes in an `OfflineAudioContext`, then a WAV, or an MP4 with the video copied (`lib/export/muxVideo`, mediabunny), written to OPFS.
+- **Edit**: view → presenter → command → project store → `TracksController` (which sends the mix to the audio engine), `MarkerController` and the Inspector follow the store.
+- **Play**: player or timeline → `PlaybackController` → `MasterClock` drives the video and the audio engine → `playbackStore` → views.
+- **Audio** (ADR 015): `project/mix.js` turns the project into a mix (plain data); the engine (`lib/audio/engine`, one instance in `services/audioEngine.js`) plays it in the app's one `AudioContext` at 48 kHz, renders it offline for the export and plays the Inspector's draft as a preview over it. Outside `lib/audio/` nothing touches Web Audio (a test checks). Stretch and pitch render in a worker (rubberband WASM), cached by `renderId`.
+- **Export**: Preview → `HeaderActionsService` → `services/local/LocalExport.js`: the engine's `renderOffline` plays the mix through the nodes playback uses, in an `OfflineAudioContext`, then a WAV, or an MP4 with the video copied (`lib/export/muxVideo`, mediabunny), written to OPFS.
 - **Scenes**: video menu → `VideoPresenter` → `lib/video/detectScenes` (frames converted on workers) → `EVENT.SCENE_DETECTION_READY` → `MarkerController` → `marker.setScenes`; the thumbnail strip starts a tile at each scene marker.
 - **Agent**: MCP → Go server → `services/agentBridge.js` → the same commands (ADR 009).
 

@@ -6,6 +6,7 @@
  * library as float32 WAV files at the track's rate. Both engines give the same stems.
  */
 import { ASSETS } from '../config/routes';
+import { decode } from '../lib/audio/engine';
 import { LABEL } from '../config/constants';
 import { SCNET_LARGE, isModelStored, loadModel } from '../lib/stems/model';
 import { STEMS } from '../lib/stems/separate';
@@ -63,9 +64,7 @@ async function decodeAtOwnRate(blob) {
   } finally {
     input.dispose();
   }
-  const fallbackRate = globalThis.window?.audioContextInstance?.sampleRate ?? 44100;
-  const context = new OfflineAudioContext(1, 1, sampleRate || fallbackRate);
-  const buffer = await context.decodeAudioData(await blob.arrayBuffer());
+  const buffer = await decode(blob, sampleRate ? { sampleRate } : {});
   // The model takes one or two channels; more are reduced to the first two
   const channels = Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, index) =>
     buffer.getChannelData(index)

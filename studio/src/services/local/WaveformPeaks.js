@@ -11,6 +11,7 @@
 
 import IndexedDB, { STORES } from './IndexedDB';
 import { computePeaksFromBuffer } from '../../lib/audio/peaks';
+import { decode } from '../../lib/audio/engine';
 
 /** @typedef {import('../../lib/audio/peaks').Peaks} Peaks */
 
@@ -68,17 +69,6 @@ async function persist(uuid, id, peaks) {
   }
 
   return peaks;
-}
-
-/**
- * @param {Blob} blob
- * @returns {Promise<AudioBuffer>}
- */
-async function decode(blob) {
-  const sampleRate = window.audioContextInstance?.sampleRate || 48000;
-  const context = new OfflineAudioContext(1, 1, sampleRate);
-
-  return context.decodeAudioData(await blob.arrayBuffer());
 }
 
 /**

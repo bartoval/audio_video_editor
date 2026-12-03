@@ -6,7 +6,7 @@ import InspectorView from './InspectorView';
 import { project } from '../../../../project';
 import ClipPreview from './ClipPreview';
 import { EqPresenter } from '../eq';
-import { batch, computed, effect, fromStore, signal } from '../../../../lib/signal';
+import { batch, computed, fromStore, signal } from '../../../../lib/signal';
 import { playbackStore } from '../../../../store';
 import { audioRecord } from '../../../../services/local/LocalMedia';
 import { getUuid } from '../../../../services/workspace';
@@ -52,14 +52,12 @@ export default class InspectorPresenter {
   #shownClipId = signal(/** @type {string | null} */ (null));
   /** @type {import('../../../../lib/signal').Signal<import('../../../../project/eq').Eq | null>} */
   #shownEq = signal(/** @type {import('../../../../project/eq').Eq | null} */ (null));
-  /** @type {Array<() => void>} */
-  #disposers = [];
   /** File names of library audio, by id: read once, for the clip's source */
   /** @type {Map<string, string>} */
   #fileNames = new Map();
   #unsubscribeTab = null;
   #unsubscribeClipAudio = null;
-  /** The clip audio the waveform shows (its buffer promise, replaced on every edit) */
+  /** Which audio of the clip the waveform shows: its version in the engine */
   #shownAudio = null;
   #preview = new ClipPreview({
     onTime: time => this.#view?.setWaveformProgress(time),
@@ -87,22 +85,14 @@ export default class InspectorPresenter {
       clipId: this.#shownClipId,
       eq: this.#shownEq,
       playing: computed(() => this.#preview.playing.get() || timelinePlaying.get()),
-      // A band being dragged is heard at once; letting go puts the EQ in the draft
-      onHear: eq => {
-        this.#selectedZone?.hearEq?.(eq);
-        this.#preview.setEq(eq);
-      },
+      // A band being dragged is heard at once, on the timeline and in the preview; letting
+      // go puts the EQ in the draft
+      onHear: eq => this.#selectedZone?.hearEq?.(eq),
       onChange: eq => this.#change({ eq }),
-      onListen: band => {
-        this.#selectedZone?.listen?.(band);
-        this.#preview.listen(band);
-      },
+      onListen: band => this.#selectedZone?.listen?.(band),
       // What plays now: the preview, else the clip on the timeline
-      readSpectrum: frequencies =>
-        this.#preview.spectrum(frequencies) ?? this.#selectedZone?.spectrum?.(frequencies) ?? null
+      readSpectrum: frequencies => this.#selectedZone?.spectrum?.(frequencies) ?? null
     });
-    // The preview plays the EQ the Inspector shows
-    this.#disposers.push(effect(() => this.#preview.setEq(this.#shownEq.get())));
     // The clip changed (a command, undo) or its new audio is ready (pitch, speed)
     this.#unsubscribeClipAudio = EventService.on(EVENT.CLIP_AUDIO_CHANGED, ({ clip }) => {
       if (clip === this.#selectedZone) {
@@ -162,16 +152,15 @@ export default class InspectorPresenter {
     if (previousZone !== this.#selectedZone) {
       // A band heard alone on the clip left: it plays whole again
       previousZone?.listen?.(null);
-      this.#preview.setAudio(this.#selectedZone?.blob ?? null);
+      this.#preview.setClip(this.#selectedZone?.getId?.() ?? null);
       this.#view?.setPlayState(false);
-      this.#view?.setWaveformSource(this.#selectedZone?.blob?.waveformSource?.() ?? null);
+      this.#view?.setWaveformSource(this.#selectedZone?.getAudio?.()?.waveform ?? null);
     }
 
     this.#updateView();
   }
 
   destroy() {
-    this.#disposers.forEach(dispose => dispose());
     this.#eq?.destroy();
     this.#eq = null;
     this.#unsubscribeTab?.();
@@ -357,13 +346,8 @@ export default class InspectorPresenter {
       this.#shownClipId.set(zone.getId?.() ?? null);
       this.#shownEq.set('eq' in draft ? (draft.eq ?? null) : (zone.getClip?.()?.eq ?? null));
     });
-    this.#preview.setMix({
-      gain: draft.gain ?? zone.getGain?.() ?? 1,
-      pan: draft.pan ?? zone.getPan?.() ?? 0
-    });
-
     // A stretch or pitch replaces the clip's audio: draw the new one
-    const audio = zone.blob?.buffer?.get?.() ?? null;
+    const audio = zone.getAudio?.()?.status()?.version ?? null;
 
     if (audio !== this.#shownAudio) {
       this.#shownAudio = audio;

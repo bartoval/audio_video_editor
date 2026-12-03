@@ -36,9 +36,9 @@ export default class Pan {
 
   /**
    * Create panner node
-   * @param {BaseAudioContext} [context] - the export renders offline, playback in the app's context
+   * @param {BaseAudioContext} context - the export renders offline, playback in the app's context
    */
-  createNode(context = window.audioContextInstance) {
+  createNode(context) {
     this.node = context.createPanner();
     this.node.panningModel = this.type;
   }

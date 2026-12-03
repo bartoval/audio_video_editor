@@ -119,8 +119,8 @@ export default class Volume {
     return this._masterGain;
   }
 
-  /** @param {BaseAudioContext} [context] - the export renders offline, playback in the app's context */
-  createNode(context = window.audioContextInstance) {
+  /** @param {BaseAudioContext} context - the export renders offline, playback in the app's context */
+  createNode(context) {
     this.node = context.createGain();
     this.master = context.createGain();
     this.master.gain.value = this._masterGain;

@@ -2,9 +2,10 @@
  * PlaybackCommands - playback actions (play/pause/seek/skip)
  *
  * Time and playing state belong to MasterClock: the commands drive it, the audio
- * scheduler and the video together. playbackStore mirrors the clock for the UI.
+ * engine and the video together. playbackStore mirrors the clock for the UI.
  */
-import { Ctx as Scheduler, MasterClock } from '../../lib';
+import { MasterClock } from '../../lib';
+import audioEngine from '../audioEngine';
 import { playbackStore } from '../../store';
 
 class PlaybackCommands {
@@ -36,7 +37,7 @@ class PlaybackCommands {
 
     if (!state.isPlaying) {
       setTimeout(() => {
-        Scheduler.play();
+        audioEngine.play();
         MasterClock.play();
       }, 0);
     }
@@ -48,7 +49,7 @@ class PlaybackCommands {
     const time = MasterClock.getTime();
 
     MasterClock.pause();
-    Scheduler.pause(time);
+    audioEngine.pause(time);
 
     if (this.#video) {
       this.#video.stop(time);
@@ -69,7 +70,7 @@ class PlaybackCommands {
 
     MasterClock.pause();
     MasterClock.seekTo(seekTime);
-    Scheduler.pause(seekTime);
+    audioEngine.pause(seekTime);
 
     if (this.#video?.hasVideo?.()) {
       this.#video.stop(seekTime);
@@ -84,7 +85,7 @@ class PlaybackCommands {
 
   stop() {
     MasterClock.stop();
-    Scheduler.stop();
+    audioEngine.stop();
   }
 
   // Seek Operations
@@ -120,7 +121,7 @@ class PlaybackCommands {
   #seekToTime(time) {
     MasterClock.pause();
     MasterClock.seekTo(time);
-    Scheduler.pause(time);
+    audioEngine.pause(time);
 
     if (this.#video) {
       this.#video.stop(time);
@@ -142,7 +143,7 @@ class PlaybackCommands {
 
     MasterClock.pause();
     MasterClock.seekTo(time);
-    Scheduler.pause(time);
+    audioEngine.pause(time);
 
     if (this.#video) {
       this.#video.stop(time);
@@ -154,7 +155,7 @@ class PlaybackCommands {
   moveFromNavigator(time) {
     MasterClock.pause();
     MasterClock.seekTo(time);
-    Scheduler.pause(time);
+    audioEngine.pause(time);
 
     if (this.#video) {
       this.#video.stop(time);
@@ -172,8 +173,8 @@ class PlaybackCommands {
     const crossedEndBoundary = this.#prevTime <= end && time > end;
 
     if (state.isLoopEnabled && crossedEndBoundary && time < state.duration - 0.2) {
-      Scheduler.pause(start);
-      Scheduler.play();
+      audioEngine.pause(start);
+      audioEngine.play();
 
       MasterClock.seekTo(start);
 

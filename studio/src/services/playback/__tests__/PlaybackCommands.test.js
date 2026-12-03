@@ -1,12 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Mock dependencies
-vi.mock('../../../lib', () => ({
-  Ctx: {
+vi.mock('../../audioEngine', () => ({
+  default: {
     play: vi.fn(),
     pause: vi.fn(),
     stop: vi.fn()
-  },
+  }
+}));
+
+vi.mock('../../../lib', () => ({
   MasterClock: {
     play: vi.fn(),
     pause: vi.fn(),
@@ -33,7 +36,7 @@ vi.mock('../../../store', () => ({
 
 describe('PlaybackCommands', () => {
   let PlaybackCommands;
-  let Scheduler;
+  let audioEngine;
   let MasterClock;
   let playbackStore;
   let mockVideo, mockNavigator;
@@ -47,7 +50,7 @@ describe('PlaybackCommands', () => {
     vi.resetModules();
 
     const libModule = await import('../../../lib');
-    Scheduler = libModule.Ctx;
+    audioEngine = (await import('../../audioEngine')).default;
     MasterClock = libModule.MasterClock;
 
     const storeModule = await import('../../../store');
@@ -109,13 +112,13 @@ describe('PlaybackCommands', () => {
       expect(mockVideo.play).not.toHaveBeenCalled();
     });
 
-    it('calls Scheduler.play() after timeout when not playing', () => {
+    it('calls audioEngine.play() after timeout when not playing', () => {
       PlaybackCommands.registerVideo(mockVideo);
       PlaybackCommands.play();
 
       vi.runAllTimers();
 
-      expect(Scheduler.play).toHaveBeenCalled();
+      expect(audioEngine.play).toHaveBeenCalled();
     });
 
     it('calls MasterClock.play() after timeout when not playing', () => {
@@ -127,14 +130,14 @@ describe('PlaybackCommands', () => {
       expect(MasterClock.play).toHaveBeenCalled();
     });
 
-    it('does not call Scheduler.play() when already playing', () => {
+    it('does not call audioEngine.play() when already playing', () => {
       playbackStore.getState.mockReturnValue({ isPlaying: true });
       PlaybackCommands.registerVideo(mockVideo);
       PlaybackCommands.play();
 
       vi.runAllTimers();
 
-      expect(Scheduler.play).not.toHaveBeenCalled();
+      expect(audioEngine.play).not.toHaveBeenCalled();
     });
 
     it('returns true when video is registered', () => {
@@ -152,11 +155,11 @@ describe('PlaybackCommands', () => {
       expect(MasterClock.pause).toHaveBeenCalled();
     });
 
-    it('calls Scheduler.pause() with current time', () => {
+    it('calls audioEngine.pause() with current time', () => {
       MasterClock.getTime.mockReturnValue(42);
       PlaybackCommands.pause();
 
-      expect(Scheduler.pause).toHaveBeenCalledWith(42);
+      expect(audioEngine.pause).toHaveBeenCalledWith(42);
     });
 
     it('calls video.stop() with current time when registered', () => {
@@ -249,10 +252,10 @@ describe('PlaybackCommands', () => {
       expect(MasterClock.stop).toHaveBeenCalled();
     });
 
-    it('calls Scheduler.stop()', () => {
+    it('calls audioEngine.stop()', () => {
       PlaybackCommands.stop();
 
-      expect(Scheduler.stop).toHaveBeenCalled();
+      expect(audioEngine.stop).toHaveBeenCalled();
     });
   });
 
@@ -372,10 +375,10 @@ describe('PlaybackCommands', () => {
       expect(MasterClock.pause).toHaveBeenCalled();
     });
 
-    it('calls Scheduler.pause() with time', () => {
+    it('calls audioEngine.pause() with time', () => {
       PlaybackCommands.moveFromPlayer(30);
 
-      expect(Scheduler.pause).toHaveBeenCalledWith(30);
+      expect(audioEngine.pause).toHaveBeenCalledWith(30);
     });
 
     it('calls video.stop() when registered', () => {
@@ -403,10 +406,10 @@ describe('PlaybackCommands', () => {
       expect(MasterClock.pause).toHaveBeenCalled();
     });
 
-    it('calls Scheduler.pause() with time', () => {
+    it('calls audioEngine.pause() with time', () => {
       PlaybackCommands.moveFromNavigator(40);
 
-      expect(Scheduler.pause).toHaveBeenCalledWith(40);
+      expect(audioEngine.pause).toHaveBeenCalledWith(40);
     });
 
     it('calls video.stop() when registered', () => {
@@ -471,7 +474,7 @@ describe('PlaybackCommands', () => {
       PlaybackCommands.cleanup();
 
       expect(MasterClock.stop).toHaveBeenCalled();
-      expect(Scheduler.stop).toHaveBeenCalled();
+      expect(audioEngine.stop).toHaveBeenCalled();
     });
 
     it('stops the clock at the start, with no length', () => {
@@ -520,13 +523,13 @@ describe('PlaybackCommands', () => {
       vi.runAllTimers();
 
       expect(mockVideo.play).toHaveBeenCalled();
-      expect(Scheduler.play).toHaveBeenCalled();
+      expect(audioEngine.play).toHaveBeenCalled();
 
       PlaybackCommands.pause();
       expect(mockVideo.stop).toHaveBeenCalled();
 
       PlaybackCommands.stop();
-      expect(Scheduler.stop).toHaveBeenCalled();
+      expect(audioEngine.stop).toHaveBeenCalled();
     });
 
     it('handles seek and update flow', () => {

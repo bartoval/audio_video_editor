@@ -1,8 +1,10 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Volume from '../Volume.js';
 
 describe('Volume', () => {
   let volume;
+  /** The context the nodes are made in */
+  let context;
   /** Envelope node (created first) */
   let mockGainNode;
   /** Clip gain node, after the envelope */
@@ -23,15 +25,11 @@ describe('Volume', () => {
     masterNode = makeGain();
     const nodes = [mockGainNode, masterNode];
 
-    window.audioContextInstance = {
+    context = {
       createGain: vi.fn(() => nodes.shift() || makeGain())
     };
 
     volume = new Volume();
-  });
-
-  afterEach(() => {
-    delete window.audioContextInstance;
   });
 
   describe('initialization', () => {
@@ -65,26 +63,26 @@ describe('Volume', () => {
 
   describe('node management', () => {
     it('creates gain node', () => {
-      const result = volume.createNode();
+      const result = volume.createNode(context);
       expect(result).toBe(true);
-      expect(window.audioContextInstance.createGain).toHaveBeenCalled();
+      expect(context.createGain).toHaveBeenCalled();
       expect(volume.getNode()).toBe(mockGainNode);
     });
 
     it('removes gain node', () => {
-      volume.createNode();
+      volume.createNode(context);
       const result = volume.removeNode();
       expect(result).toBe(true);
       expect(volume.getNode()).toBe(null);
     });
 
     it('chains the envelope into the clip gain', () => {
-      volume.createNode();
+      volume.createNode(context);
       expect(mockGainNode.connect).toHaveBeenCalledWith(masterNode);
     });
 
     it('connects the clip gain to the destination', () => {
-      volume.createNode();
+      volume.createNode(context);
       const destination = {};
       const result = volume.connectNode(destination);
       expect(result).toBe(true);
@@ -92,7 +90,7 @@ describe('Volume', () => {
     });
 
     it('disconnects from destination', () => {
-      volume.createNode();
+      volume.createNode(context);
       const result = volume.disconnectNode('dest');
       expect(result).toBe(true);
       expect(masterNode.disconnect).toHaveBeenCalledWith('dest');
@@ -114,7 +112,7 @@ describe('Volume', () => {
     });
 
     it('applies gain when node exists', () => {
-      volume.createNode();
+      volume.createNode(context);
       const volumeData = [
         { startTime: 0, durationTime: 1, data: { values: [1, 0.5], times: [0, 0.5] } }
       ];
@@ -130,20 +128,20 @@ describe('Volume', () => {
     });
 
     it('updates the clip gain node when it exists', () => {
-      volume.createNode();
+      volume.createNode(context);
       volume.setMasterGain(1.5);
       expect(masterNode.gain.value).toBe(1.5);
     });
 
     it('applies a gain set before playback when the nodes are created (mute)', () => {
       volume.setMasterGain(0);
-      volume.createNode();
+      volume.createNode(context);
       expect(masterNode.gain.value).toBe(0);
     });
 
     it('is not overwritten when playback starts the envelope', () => {
       volume.setMasterGain(0);
-      volume.createNode();
+      volume.createNode(context);
       volume.setGain(0, 0);
       expect(mockGainNode.gain.value).toBe(1);
       expect(masterNode.gain.value).toBe(0);
@@ -152,7 +150,7 @@ describe('Volume', () => {
 
   describe('setGain', () => {
     beforeEach(() => {
-      volume.createNode();
+      volume.createNode(context);
     });
 
     it('returns true', () => {

@@ -86,7 +86,7 @@ export class AudioEngine {
    * @param {Mix} mix
    */
   setMix(mix) {
-    for (const id of [...this.#voices.keys()]) {
+    for (const id of this.#voices.keys()) {
       if (!mix.clips[id]) this.#remove(id);
     }
 

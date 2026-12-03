@@ -32,7 +32,6 @@ export class MoveDragStrategy extends DragStrategy {
 
   onDrag(posX) {
     this.presenter.moveTo(posX);
-    this.presenter.blob.moveTo(this.presenter.getStart());
   }
 }
 

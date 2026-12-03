@@ -27,10 +27,14 @@ describe('SuperZoomController', () => {
     vi.clearAllMocks();
     $content = document.createElement('div');
     document.body.appendChild($content);
-    controller = new SuperZoomController($content, { waveformSource: () => ({}) }, () => ({
-      startTime: 0,
-      duration: 10
-    }));
+    controller = new SuperZoomController(
+      $content,
+      { duration: 0, read: async () => new Float32Array(2) },
+      () => ({
+        startTime: 0,
+        duration: 10
+      })
+    );
     controller.setTimeCalculator(clientX => clientX / 10);
     SuperZoomService.enable();
   });

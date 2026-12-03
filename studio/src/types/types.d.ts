@@ -101,28 +101,6 @@ export interface VolumeConfig {
   gain?: number;
 }
 
-export interface AudioConfig {
-  id: string | number;
-  /** Library audio the clip plays from */
-  idTrack: string | number;
-  startTime?: number;
-  /** Seconds in the library audio where the clip's region starts */
-  sourceStart?: number;
-  /** Seconds in the library audio where it ends */
-  sourceEnd?: number;
-  /** Output length / region length */
-  stretchFactor?: number;
-  /** Semitones */
-  pitch?: number;
-  /** -1 to 1 */
-  panValue?: number;
-  volumeData?: VolumeEnvelope;
-  /** Its EQ (ADR 014), null for none */
-  eq?: import('../project/eq').Eq | null;
-  /** Where the audio is read from and its renders stored */
-  loader: import('../lib/audio/nodes/Buffer').AudioLoader;
-}
-
 /** -1 (left) to 1 (right), 0 center */
 export type PanValue = number;
 
@@ -187,8 +165,3 @@ export interface PersistOptions {
 // ============================================================================
 // Utils Types
 // ============================================================================
-
-// ============================================================================
-// Internal Instances
-// ============================================================================
-export type AudioInstance = import('../lib/audio/Audio').default;
