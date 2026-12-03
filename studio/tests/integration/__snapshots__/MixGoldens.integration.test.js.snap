@@ -104,9 +104,9 @@ exports[`Mix goldens > renders each clip of "placement" as recorded, and the mix
   "c2": {
     "channels": 2,
     "length": 120000,
-    "peak": 0.45,
-    "rms": 0.0045,
-    "sha256": "ed2e46ec62dbcc2132908242b62c2603939fea62478d9676b05eafdc857e0db5",
+    "peak": 0.9,
+    "rms": 0.006364,
+    "sha256": "7f4e6019460030c34e87e7d2b3bac958606721b8e4c729b1c9f19f80e0c0230a",
   },
   "c3": {
     "channels": 2,

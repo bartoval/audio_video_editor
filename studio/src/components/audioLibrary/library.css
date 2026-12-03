@@ -199,10 +199,9 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The row's frequency bars: the slot has the size, the bars fill it */
 .library-wave-col {
-  display: flex;
-  justify-content: center;
-  align-items: center;
+  height: 24px;
 }
 
 .library-time-col {
@@ -221,14 +220,6 @@
 
 /* Level meter: drawn while the item plays, a quiet track otherwise */
 /* The whole file at a glance, from its stored peaks: nothing while there are none */
-.library-item__waveform {
-  --waveform-color: var(--waveform-strong);
-
-  width: 72px;
-  height: 24px;
-  flex-shrink: 0;
-}
-
 /* ----------------------------------------------------------------------------
  * Row controls
  * ---------------------------------------------------------------------------- */

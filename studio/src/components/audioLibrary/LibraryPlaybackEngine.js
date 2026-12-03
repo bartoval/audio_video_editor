@@ -1,5 +1,6 @@
 import ErrorHandler from '../../services/ErrorHandler';
 import { audioUrl } from '../../services/local/LocalMedia';
+import { tapMedia } from '../../lib/audio/engine';
 
 /**
  * LibraryPlaybackEngine - plays a library file from this device through an <audio> element
@@ -49,6 +50,11 @@ export default class LibraryPlaybackEngine {
     if (this.#$audio) {
       this.#$audio.currentTime = Math.max(0, Math.min(time, this.#$audio.duration || 0));
     }
+  }
+
+  /** How loud the file playing is, band by band: the row's frequency bars */
+  spectrum() {
+    return tapMedia(this.#$audio);
   }
 
   getDuration() {

@@ -25,10 +25,6 @@ import * as JobTrackerService from '../../services/JobTrackerService';
 import * as StemsService from '../../services/StemsService';
 import { uiStore } from '../../store';
 import { ConfirmModal, Modal } from '../core';
-import * as WaveformPeaks from '../../services/local/WaveformPeaks';
-import { audioRecord } from '../../services/local/LocalMedia';
-import { getUuid } from '../../services/workspace';
-import { peaksSource } from '../../ui';
 
 export default class LibraryPresenter {
   #model = null;
@@ -144,14 +140,6 @@ export default class LibraryPresenter {
       onInfo: item => this.#showInfo(item),
       onDownload: (item, format) => this.#handleDownload(item, format),
       onGetStemsProgress: id => JobTrackerService.find('stems', id)?.progress ?? null,
-      // Stored peaks; missing ones (an import still at work, an older file) are made once, one
-      // file at a time, and kept
-      onGetWaveformSource: id => {
-        const uuid = getUuid();
-        return WaveformPeaks.ensure(uuid, id, async () => (await audioRecord(uuid, id))?.blob)
-          .then(peaks => (peaks ? peaksSource(peaks) : null))
-          .catch(() => null);
-      },
       onMiniPlayerPause: () => this.#playback.togglePlayPause(),
       onMiniPlayerGoTo: () => this.#playback.goToCurrentTrack(),
       onMiniPlayerSeek: time => this.#playback.seek(time)
@@ -163,7 +151,7 @@ export default class LibraryPresenter {
 
     this.#view.initVirtualScroll(
       (data, index) => rows.render(data, index, this.#model.isSelected(data.id)),
-      rows.release
+      rows
     );
   }
 

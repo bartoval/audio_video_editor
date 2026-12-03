@@ -42,6 +42,7 @@ export default class LibraryPlayback {
     if (currentId) {
       this.#player.stop();
       this.#view?.setPlayButtonState(currentId, false);
+      this.#view?.hideSpectrum();
     }
 
     this.#currentPlayingId = id;
@@ -49,6 +50,7 @@ export default class LibraryPlayback {
     this.#player.play(id, {
       onReady: async duration => {
         this.#view?.setPlayButtonState(id, true);
+        this.#view?.showSpectrum(id, this.#player.spectrum());
         this.#view?.showMiniPlayer(item?.name || 'Unknown');
         this.#view?.updateMiniPlayerState(true);
 
@@ -72,6 +74,7 @@ export default class LibraryPlayback {
       },
       onEnded: () => {
         this.#view?.setPlayButtonState(id, false);
+        this.#view?.hideSpectrum();
         this.#view?.hideMiniPlayer();
         this.#view?.clearMiniPlayerWaveform();
         this.#currentPlayingId = null;
@@ -94,6 +97,7 @@ export default class LibraryPlayback {
 
   stop() {
     this.#player.stop();
+    this.#view?.hideSpectrum();
     this.#view?.hideMiniPlayer();
     this.#currentPlayingId = null;
   }

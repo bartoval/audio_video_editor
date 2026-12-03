@@ -22,6 +22,7 @@
 @import '../ui/progress/progress.css' layer(ui);
 @import '../ui/tabs/tabs.css' layer(ui);
 @import '../ui/waveform/waveform.css' layer(ui);
+@import '../ui/spectrum/spectrum.css' layer(ui);
 @import '../ui/floating/floating.css' layer(ui);
 @import '../ui/popover/popover.css' layer(ui);
 @import '../ui/tooltip/tooltip.css' layer(ui);

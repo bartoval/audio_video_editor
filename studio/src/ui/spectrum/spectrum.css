@@ -1,0 +1,10 @@
+/* Spectrum bars: how loud a player sounds, band by band, on a canvas. Like the waveform it
+   fills the place it is given. Colour: set --spectrum-color (accent by default). */
+.spectrum {
+  --spectrum-color: var(--accent-hover);
+
+  display: block;
+  width: 100%;
+  height: 100%;
+  color: var(--spectrum-color);
+}

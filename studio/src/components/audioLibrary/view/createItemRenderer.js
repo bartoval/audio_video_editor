@@ -2,7 +2,7 @@ import { buildMetaString, escapeHtml } from '../../../lib';
 import { LABEL } from '../../../config/constants';
 import { CSS_CLASS } from '../../../config/ui';
 import { ContextMenu } from '../../common/ContextMenu';
-import { createWaveform, icon } from '../../../ui';
+import { createSpectrumBars, icon } from '../../../ui';
 
 const DOWNLOADS = [
   { id: 'original', label: 'Download original', icon: 'download' },
@@ -40,20 +40,29 @@ export function setStemsProgress($item, progress) {
 }
 
 /**
- * Library rows: `render` makes one, with a mini waveform of its file; `release` lets go of what
- * a row holds once the list drops it
- * @param {Record<string, Function>} handlers - onGetWaveformSource(id) gives the file's
- *   waveform source, or null when its peaks are not stored
+ * Library rows: `render` makes one, with frequency bars that rest until its file plays;
+ * `release` lets go of what a row holds once the list drops it; `play` and `rest` move the bars
+ * @param {Record<string, Function>} handlers
  */
 export function createItemRenderer(handlers) {
-  /** @type {WeakMap<HTMLElement, ReturnType<typeof createWaveform>>} */
-  const waveforms = new WeakMap();
+  /** @type {WeakMap<Element, ReturnType<typeof createSpectrumBars>>} */
+  const bars = new WeakMap();
 
-  /** @param {HTMLElement} $li */
+  /** @param {Element} $li */
   const release = $li => {
-    waveforms.get($li)?.destroy();
-    waveforms.delete($li);
+    bars.get($li)?.destroy();
+    bars.delete($li);
   };
+
+  /**
+   * The row's bars follow the file playing
+   * @param {Element} $li
+   * @param {import('../../../ui/spectrum/SpectrumBars').SpectrumSource} spectrum
+   */
+  const play = ($li, spectrum) => bars.get($li)?.start(spectrum);
+
+  /** @param {Element} $li */
+  const rest = $li => bars.get($li)?.stop();
 
   const render = function renderItem(data, index, isSelected) {
     const { id, name, duration, durationFormatted } = data;
@@ -101,13 +110,9 @@ export function createItemRenderer(handlers) {
 
     setStemsProgress($li, handlers.onGetStemsProgress?.(id) ?? null);
 
-    // The whole file at a glance: drawn from its stored peaks, nothing while there are none
-    const waveform = createWaveform({ className: 'library-item__waveform' });
-    $li.querySelector('.library-wave-col').append(waveform.el);
-    waveforms.set($li, waveform);
-    Promise.resolve(handlers.onGetWaveformSource?.(id)).then(source => {
-      if (source && waveforms.get($li) === waveform) waveform.setSource(source);
-    });
+    const rowBars = createSpectrumBars();
+    $li.querySelector('.library-wave-col').append(rowBars.el);
+    bars.set($li, rowBars);
 
     $li.addEventListener('dragstart', event => {
       event.dataTransfer.effectAllowed = 'copy';
@@ -165,5 +170,5 @@ export function createItemRenderer(handlers) {
     return $li;
   };
 
-  return { render, release };
+  return { render, release, play, rest };
 }

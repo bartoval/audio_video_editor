@@ -4,6 +4,7 @@ export { startDrag } from './drag/startDrag';
 export { createTabs } from './tabs/Tabs';
 export { createDialog } from './dialog/Dialog';
 export { createWaveform } from './waveform/Waveform';
+export { createSpectrumBars } from './spectrum/SpectrumBars';
 export { peaksSource } from './waveform/sources';
 export { createPopover } from './popover/Popover';
 export { installTooltips } from './tooltip/Tooltip';

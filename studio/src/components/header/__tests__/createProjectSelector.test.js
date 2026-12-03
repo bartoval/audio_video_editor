@@ -9,7 +9,6 @@ describe('createProjectSelector', () => {
     { uuid: WORKSPACE.DEFAULT_UUID, title: 'Default', hasLocalState: true },
     { uuid: 'song', title: 'Song', hasLocalState: true }
   ];
-  const menuItems = () => [...document.querySelectorAll('[role="menuitem"]')];
 
   const open = currentUuid => {
     const $parent = document.createElement('div');
@@ -26,29 +25,23 @@ describe('createProjectSelector', () => {
     document.body.innerHTML = '';
   });
 
-  it('offers New project, and keeps Delete behind the options menu', () => {
+  it('offers New project and Delete for the open project', () => {
     const { $parent, onDelete } = open('song');
+    const $delete = $parent.querySelector('[data-action="delete"]');
 
     expect($parent.querySelector('[data-action="add"]').textContent).toContain(LABEL.NEW_PROJECT);
-    expect($parent.textContent).not.toContain(LABEL.DELETE);
+    expect($delete.textContent).toContain(LABEL.DELETE);
+    expect($delete.disabled).toBe(false);
 
-    $parent.querySelector('[data-action="options"]').click();
-    const [remove] = menuItems();
-    expect(remove.textContent).toContain(LABEL.DELETE_PROJECT);
-
-    remove.click();
+    $delete.click();
     expect(onDelete).toHaveBeenCalledWith('song');
   });
 
   it('does not delete the default project', () => {
-    const { $parent, onDelete } = open(WORKSPACE.DEFAULT_UUID);
+    const { $parent } = open(WORKSPACE.DEFAULT_UUID);
+    const $delete = $parent.querySelector('[data-action="delete"]');
 
-    $parent.querySelector('[data-action="options"]').click();
-    const [remove] = menuItems();
-    expect(remove.textContent).toContain(LABEL.DELETE_PROJECT_DEFAULT);
-    expect(remove.disabled).toBe(true);
-
-    remove.click();
-    expect(onDelete).not.toHaveBeenCalled();
+    expect($delete.disabled).toBe(true);
+    expect($delete.dataset.tooltip).toBe(LABEL.DELETE_PROJECT_DEFAULT);
   });
 });

@@ -19,6 +19,13 @@ export default class LibraryView extends View {
   #listHeader = null;
   #uploadPanel = null;
   #miniPlayer = null;
+  /** @type {{ play: Function, rest: Function } | null} the rows' bars */
+  #rows = null;
+  /**
+   * @type {{ id: string, spectrum: import('../../ui/spectrum/SpectrumBars').SpectrumSource } | null}
+   *   the file playing, whose row's bars move
+   */
+  #playing = null;
   #$listContainer = null;
   #$fileInput = null;
   #$folderInput = null;
@@ -99,15 +106,46 @@ export default class LibraryView extends View {
 
   /**
    * @param {(data: any, index: number) => HTMLElement} renderItem
-   * @param {($item: HTMLElement) => void} releaseItem - a row leaves the list
+   * @param {{ release: ($item: Element) => void, play: Function, rest: Function }} rows - release:
+   *   a row leaves the list; play, rest: move a row's bars
    */
-  initVirtualScroll(renderItem, releaseItem) {
+  initVirtualScroll(renderItem, rows) {
+    this.#rows = rows;
     this.#virtualScroll = new VirtualScroll(this.#$listContainer, {
       itemHeight: 68,
       bufferSize: 5,
-      renderItem,
-      onRemoveItem: releaseItem
+      // A row drawn again while its file plays: its bars follow the sound at once
+      renderItem: (data, index) => {
+        const $item = renderItem(data, index);
+        if (data.id === this.#playing?.id) rows.play($item, this.#playing.spectrum);
+        return $item;
+      },
+      onRemoveItem: rows.release
     });
+  }
+
+  /**
+   * The bars of the playing file's row follow its sound
+   * @param {string} id
+   * @param {import('../../ui/spectrum/SpectrumBars').SpectrumSource} spectrum
+   */
+  showSpectrum(id, spectrum) {
+    this.hideSpectrum();
+    this.#playing = { id, spectrum };
+    const $item = this.#row(id);
+    if ($item) this.#rows?.play($item, spectrum);
+  }
+
+  /** The playing row's bars back to rest */
+  hideSpectrum() {
+    const $item = this.#playing && this.#row(this.#playing.id);
+    if ($item) this.#rows?.rest($item);
+    this.#playing = null;
+  }
+
+  /** @param {string} id */
+  #row(id) {
+    return this.getItemsContainer()?.querySelector(`.library-item[data-id="${CSS.escape(id)}"]`);
   }
 
   setItems(items) {

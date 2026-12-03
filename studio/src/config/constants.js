@@ -119,7 +119,6 @@ export const LABEL = {
   DOWNLOAD: 'Download',
   CLOSE: 'Close',
   DEFAULT_FILENAME: 'export.mp4',
-  PROJECT_OPTIONS: 'Project options',
   DELETE: 'Delete',
   DELETE_PROJECT: 'Delete project',
   DELETE_PROJECT_DEFAULT: 'The default project cannot be deleted',

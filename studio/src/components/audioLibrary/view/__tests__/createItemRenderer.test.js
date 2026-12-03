@@ -88,29 +88,34 @@ describe('stems progress on a library item', () => {
   });
 });
 
-describe('library item waveform', () => {
+describe('library item bars', () => {
   const item = { id: 'song.wav', name: 'Song', duration: 3000, durationFormatted: '00:03' };
 
-  it("draws the file's stored peaks, asked for by its id", async () => {
-    const source = { duration: 3, read: vi.fn(() => new Float32Array(2)) };
-    const onGetWaveformSource = vi.fn(async () => source);
-    const $item = createItemRenderer({ onGetWaveformSource }).render(item, 0, false);
+  it('rests until its file plays, follows the sound while it does, and rests again', () => {
+    const rows = createItemRenderer({});
+    const $item = rows.render(item, 0, false);
+    const spectrum = { bins: 128, read: vi.fn() };
 
-    expect(onGetWaveformSource).toHaveBeenCalledWith('song.wav');
-    expect($item.querySelector('.library-wave-col .waveform')).not.toBeNull();
+    expect($item.querySelector('.library-wave-col .spectrum')).not.toBeNull();
+    expect(spectrum.read).not.toHaveBeenCalled();
+
+    rows.play($item, spectrum);
+    expect(spectrum.read).toHaveBeenCalled();
+
+    const reads = spectrum.read.mock.calls.length;
+    rows.rest($item);
+    rows.play($item, { bins: 128, read: vi.fn() });
+    rows.rest($item);
+    expect(spectrum.read).toHaveBeenCalledTimes(reads);
   });
 
-  it('lets go of the waveform when the list drops the row, even before its peaks arrive', async () => {
-    let arrive;
-    const rows = createItemRenderer({
-      onGetWaveformSource: () => new Promise(resolve => (arrive = resolve))
-    });
+  it('lets go of the bars when the list drops the row', () => {
+    const rows = createItemRenderer({});
     const $item = rows.render(item, 0, false);
 
     rows.release($item);
-    arrive({ duration: 3, read: vi.fn() });
-    await Promise.resolve();
 
-    expect(() => rows.release($item)).not.toThrow();
+    expect($item.querySelector('.spectrum')).toBeNull();
+    expect(() => rows.play($item, { bins: 128, read: vi.fn() })).not.toThrow();
   });
 });
