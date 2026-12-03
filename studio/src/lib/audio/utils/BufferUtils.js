@@ -1,12 +1,12 @@
-/** Crop buffer to time range */
+/** Crop buffer to time range, on the nearest frames */
 export const crop = (buffer, start, end) => {
   if (start <= -1 || end <= -1) {
     return buffer;
   }
 
   const { sampleRate, numberOfChannels, length } = buffer;
-  const startSample = ~~(start * sampleRate);
-  const endSample = Math.min(~~(end * sampleRate), length);
+  const startSample = Math.round(start * sampleRate);
+  const endSample = Math.min(Math.round(end * sampleRate), length);
   const newLength = endSample - startSample;
 
   const cropped = new AudioBuffer({ numberOfChannels, length: newLength, sampleRate });

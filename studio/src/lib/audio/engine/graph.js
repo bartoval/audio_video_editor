@@ -108,20 +108,36 @@ export function wireClip(context, destination, { buffer, gain, pan, eq, solo = n
 }
 
 /**
- * Start a clip's nodes on the timeline. `origin` is the context time at which timeline time 0
- * would play; playback starts at timeline time `from`. A clip already under `from` starts at
- * once, inside its audio; a later one waits for its start. The fades are scheduled with it.
+ * A time in frames of a rate: the engine turns seconds into frames here, once, and counts in
+ * whole frames from there
+ * @param {number} seconds
+ * @param {number} sampleRate
+ */
+export const toFrames = (seconds, sampleRate) => Math.round(seconds * sampleRate);
+
+/**
+ * Start a clip's nodes on the timeline, on whole frames. `originFrame` is the context frame at
+ * which timeline time 0 would play; playback starts at timeline time `from`. A clip already
+ * under `from` starts at once, inside its audio; a later one waits for its start. It plays its
+ * whole audio; the fades are scheduled with it. Each time is one division of whole frames, so
+ * the same frame is always the same time.
  * @param {ClipNodes} nodes
  * @param {Object} timing
- * @param {number} timing.origin
+ * @param {number} timing.originFrame
  * @param {number} timing.from
  * @param {number} timing.start - the clip's timeline start
- * @param {number} [timing.duration] - how long to play; to the end of its audio when absent
+ * @param {number} timing.sampleRate
  */
-export function startClip(nodes, { origin, from, start, duration }) {
-  const delay = from > start ? from - start : 0;
-  const when = from >= start ? origin + from : origin + start;
+export function startClip(nodes, { originFrame, from, start, sampleRate }) {
+  const startFrame = toFrames(start, sampleRate);
+  const fromFrame = toFrames(from, sampleRate);
 
-  nodes.volume.setGain(origin + start, from - start);
-  nodes.start(when, delay, duration);
+  nodes.volume.setGain(
+    (originFrame + startFrame) / sampleRate,
+    (fromFrame - startFrame) / sampleRate
+  );
+  nodes.start(
+    (originFrame + Math.max(fromFrame, startFrame)) / sampleRate,
+    Math.max(0, fromFrame - startFrame) / sampleRate
+  );
 }

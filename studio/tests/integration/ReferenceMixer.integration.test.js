@@ -77,7 +77,7 @@ const compare = async (fixture, range) => {
 const CURVES = ['linear', 'log', 's'];
 
 describe('engine against the reference mixer', () => {
-  it('places clips at their start, inside their file, between two samples too', async () => {
+  it('places clips on the nearest frame, inside their file, also from half a frame', async () => {
     const fixture = project([
       { audioId: 'sine.wav', start: 0.1, source: { start: 0.3, end: 1.2 } },
       { audioId: 'noise.wav', start: 0.5, source: { start: 0.25, end: 1 } },
@@ -89,21 +89,20 @@ describe('engine against the reference mixer', () => {
 
   it('applies gain and equal-power pan, on one channel and on two', async () => {
     const pans = [-1, -0.8, -0.3, 0, 0.25, 0.7, 1];
-    // Starts exact in binary: a start a rounding error past a sample is a matter of its own
     const fixture = project(
       pans.flatMap((pan, index) => [
         {
           audioId: 'sine.wav',
-          start: index * 0.25,
+          start: index * 0.2,
           source: { start: 0, end: 0.2 },
           pan,
           gain: 0.7
         },
-        { audioId: 'noise.wav', start: index * 0.25, source: { start: 0, end: 0.2 }, pan }
+        { audioId: 'noise.wav', start: index * 0.2, source: { start: 0, end: 0.2 }, pan }
       ])
     );
 
-    expect(await compare(fixture, { to: 1.8 })).toBeLessThan(1e-6);
+    expect(await compare(fixture, { to: 1.5 })).toBeLessThan(1e-6);
   });
 
   it('fades in and out with every curve', async () => {

@@ -1,7 +1,7 @@
 // @ts-check
 
 import { audioContext, resume } from './context';
-import { eqOf, fadesOf, startClip, wireClip } from './graph';
+import { eqOf, fadesOf, startClip, toFrames, wireClip } from './graph';
 import { loadClipAudio, regionOf } from './sources';
 import { renderOffline } from './renderOffline';
 import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
@@ -49,9 +49,6 @@ const RAMP = 0.01;
 /** Regions closer than this are the same audio, s */
 const SAME_REGION = 1e-9;
 
-/** How long the timeline plays a clip: its length to the hundredth, as it always did */
-const playLength = (/** @type {number} */ duration) => Math.round(duration * 100) / 100;
-
 /** @param {ClipMix} clip */
 const heardGain = clip => (clip.muted ? 0 : clip.gain);
 
@@ -67,8 +64,8 @@ export class AudioEngine {
   #playing = false;
   /** Timeline time playback starts from, or stood still at */
   #position = 0;
-  /** Context time at which timeline time 0 plays */
-  #origin = 0;
+  /** Context frame at which timeline time 0 plays */
+  #originFrame = 0;
   /** Id of the latest scheduling: an older one, still loading audio, gives up */
   #schedule = 0;
   /** @type {{ clipId: string, nodes: ClipNodes } | null} */
@@ -143,10 +140,12 @@ export class AudioEngine {
   play(time = this.#position) {
     if (this.#playing) return;
 
+    const { currentTime, sampleRate } = audioContext();
     resume();
     this.#playing = true;
     this.#position = time;
-    this.#origin = audioContext().currentTime + LOOKAHEAD - time;
+    const startsAt = Math.ceil((currentTime + LOOKAHEAD) * sampleRate);
+    this.#originFrame = startsAt - toFrames(time, sampleRate);
     this.#scheduleFrom(time);
   }
 
@@ -447,11 +446,11 @@ export class AudioEngine {
   #scheduleFrom(from) {
     const context = audioContext();
     const schedule = ++this.#schedule;
-    const startsAt = this.#origin + from;
+    const startsAt = (this.#originFrame + toFrames(from, context.sampleRate)) / context.sampleRate;
     let late = false;
     const voices = [...this.#voices.values()].filter(voice => {
       const { clip } = this.#heard(voice);
-      return from < clip.start + playLength(clip.duration);
+      return from < clip.start + clip.duration;
     });
 
     const starting = voices.map(voice => {
@@ -473,7 +472,9 @@ export class AudioEngine {
     Promise.all(starting).then(() => {
       if (!late || schedule !== this.#schedule || !this.#playing) return;
       voices.forEach(voice => this.#stopVoice(voice));
-      this.#scheduleFrom(context.currentTime + LOOKAHEAD - this.#origin);
+      const { currentTime, sampleRate } = context;
+      const now = Math.ceil((currentTime + LOOKAHEAD) * sampleRate);
+      this.#scheduleFrom((now - this.#originFrame) / sampleRate);
     });
   }
 
@@ -493,12 +494,13 @@ export class AudioEngine {
       solo: voice.solo,
       fades: fadesOf(clip)
     });
-    voice.clipZero = this.#origin + clip.start;
+    voice.clipZero =
+      (this.#originFrame + toFrames(clip.start, context.sampleRate)) / context.sampleRate;
     startClip(voice.nodes, {
-      origin: this.#origin,
+      originFrame: this.#originFrame,
       from,
       start: clip.start,
-      duration: playLength(clip.duration)
+      sampleRate: context.sampleRate
     });
   }
 

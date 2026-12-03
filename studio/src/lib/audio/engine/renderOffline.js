@@ -1,7 +1,7 @@
 // @ts-check
 
 import { PROJECT_RATE } from './context';
-import { eqOf, fadesOf, startClip, wireClip } from './graph';
+import { eqOf, fadesOf, startClip, toFrames, wireClip } from './graph';
 import { loadClipAudio } from './sources';
 
 /**
@@ -21,9 +21,10 @@ import { loadClipAudio } from './sources';
  * @returns {Promise<AudioBuffer>}
  */
 export async function renderOffline(mix, { start = 0, end, sampleRate = PROJECT_RATE, loader }) {
+  const first = toFrames(start, sampleRate);
   const context = new OfflineAudioContext({
     numberOfChannels: 2,
-    length: Math.max(1, Math.ceil((end - start) * sampleRate)),
+    length: Math.max(1, toFrames(end, sampleRate) - first),
     sampleRate
   });
   const clips = Object.values(mix.clips).filter(
@@ -41,7 +42,7 @@ export async function renderOffline(mix, { start = 0, end, sampleRate = PROJECT_
         eq: eqOf(clip),
         fades: fadesOf(clip)
       });
-      startClip(nodes, { origin: -start, from: start, start: clip.start });
+      startClip(nodes, { originFrame: -first, from: start, start: clip.start, sampleRate });
     });
 
     return await context.startRendering();

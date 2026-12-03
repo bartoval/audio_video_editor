@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /** One context whose clock the tests move */
 const fake = vi.hoisted(() => ({
-  context: { currentTime: 10, destination: { name: 'speakers' } },
+  context: { currentTime: 10, sampleRate: 48000, destination: { name: 'speakers' } },
   /** Every clip wired, in order */
   wired: [],
   /** Every audio loaded, in order */
@@ -15,11 +15,12 @@ vi.mock('../context', () => ({
 }));
 
 vi.mock('../graph', async importOriginal => {
-  const { eqOf, fadesOf } = await importOriginal();
+  const { eqOf, fadesOf, toFrames } = await importOriginal();
 
   return {
     eqOf,
     fadesOf,
+    toFrames,
     wireClip: vi.fn((context, destination, options) => {
       const nodes = {
         options,
@@ -164,10 +165,10 @@ describe('AudioEngine', () => {
       await settle();
 
       expect(fake.wired).toHaveLength(2);
-      const origin = 10 + 0.08 - 5;
-      fake.wired.forEach(nodes => expect(nodes.timing.origin).toBeCloseTo(origin, 9));
+      // Timeline time 5 plays 80 ms ahead, on a frame: 10.08 s × 48 kHz
+      fake.wired.forEach(nodes => expect(nodes.timing.originFrame).toBe(483840 - 5 * 48000));
       expect(fake.wired.map(nodes => nodes.timing.start)).toEqual([0, 20]);
-      expect(fake.wired[0].timing).toMatchObject({ from: 5, duration: 10 });
+      expect(fake.wired[0].timing).toMatchObject({ from: 5, sampleRate: 48000 });
     });
 
     it('starts every clip again together when one is ready only after the start', async () => {
@@ -185,9 +186,9 @@ describe('AudioEngine', () => {
       expect(fake.wired[0].release).toHaveBeenCalled();
       const [, a, b] = fake.wired;
       [a, b].forEach(nodes => {
-        expect(nodes.timing.origin).toBeCloseTo(10.08 - 2, 9);
-        // Where the timeline is at the new start: 10.58 s of context time
-        expect(nodes.timing.from).toBeCloseTo(10.58 - (10.08 - 2), 9);
+        expect(nodes.timing.originFrame).toBe(483840 - 2 * 48000);
+        // Where the timeline is at the new start, 10.58 s of context time: 2.5 s
+        expect(nodes.timing.from).toBe((507840 - (483840 - 2 * 48000)) / 48000);
       });
     });
 

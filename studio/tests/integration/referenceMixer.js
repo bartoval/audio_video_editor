@@ -2,22 +2,16 @@
  * A mixer in plain sample math (ADR 015, section 5): what the engine's render must be, written
  * from the definitions and not from Web Audio. For clips without stretch, pitch or EQ.
  *
- * - The clip's audio is its region of the file, from sample floor(start × rate).
- * - It starts at `clip.start`, between two samples if it falls there: a sample of the output
- *   reads the audio at its own time minus the start, interpolated linearly.
+ * - Times become frames once, to the nearest: frame = round(seconds × rate).
+ * - The clip's audio is its region of the file, from frame round(start × rate) to
+ *   round(end × rate); it starts at frame round(clip.start × rate).
  * - Its gain is the clip's gain times its fades: the points of `fadesToVolumeData`, joined by
  *   straight lines, held after the last.
  * - Pan is equal-power, as a StereoPannerNode defines it, for one or two channels.
  */
 import { fadesToVolumeData } from '../../src/project/fades';
 
-/** The audio at a fractional position, linearly interpolated; silence outside it */
-const sampleAt = (data, position) => {
-  const index = Math.floor(position);
-  if (index < 0 || index >= data.length) return 0;
-  const next = index + 1 < data.length ? data[index + 1] : 0;
-  return data[index] + (next - data[index]) * (position - index);
-};
+const toFrames = (seconds, sampleRate) => Math.round(seconds * sampleRate);
 
 /** The fades' gain at a time of the clip, seconds from its start */
 const envelope = (curves, time) => {
@@ -59,30 +53,32 @@ const panFrame = (left, right, channels, pan) => {
  * @returns {[Float32Array, Float32Array]}
  */
 export function referenceMix(project, library, { from = 0, to, sampleRate }) {
-  const length = Math.ceil((to - from) * sampleRate);
+  const fromFrame = toFrames(from, sampleRate);
+  const length = toFrames(to, sampleRate) - fromFrame;
   const out = [new Float64Array(length), new Float64Array(length)];
 
   for (const clip of Object.values(project.clips)) {
     if (clip.muted) continue;
 
     const file = library[clip.audioId];
-    const first = Math.floor(clip.source.start * file.sampleRate);
-    const last = Math.min(Math.floor(clip.source.end * file.sampleRate), file.length);
+    const first = toFrames(clip.source.start, file.sampleRate);
+    const last = Math.min(toFrames(clip.source.end, file.sampleRate), file.length);
     const channels = Array.from({ length: file.numberOfChannels }, (_, channel) =>
       file.getChannelData(channel).subarray(first, last)
     );
     const duration = (clip.source.end - clip.source.start) * clip.stretch;
     const curves = fadesToVolumeData(clip, duration);
 
+    const startFrame = toFrames(clip.start, sampleRate);
+
     for (let frame = 0; frame < length; frame++) {
-      const time = from + frame / sampleRate - clip.start;
-      if (time < 0) continue;
-      const position = time * file.sampleRate;
+      const position = fromFrame + frame - startFrame;
+      if (position < 0) continue;
       if (position >= channels[0].length) break;
 
-      const gain = clip.gain * envelope(curves, time);
-      const left = sampleAt(channels[0], position) * gain;
-      const right = channels.length > 1 ? sampleAt(channels[1], position) * gain : left;
+      const gain = clip.gain * envelope(curves, position / sampleRate);
+      const left = channels[0][position] * gain;
+      const right = channels.length > 1 ? channels[1][position] * gain : left;
       const [l, r] = panFrame(left, right, channels.length, clip.pan);
       out[0][frame] += l;
       out[1][frame] += r;
