@@ -13,6 +13,8 @@ describe('Volume', () => {
   const makeGain = () => ({
     gain: {
       value: 1,
+      setValueAtTime: vi.fn(),
+      linearRampToValueAtTime: vi.fn(),
       setValueCurveAtTime: vi.fn(),
       cancelScheduledValues: vi.fn()
     },
@@ -149,30 +151,64 @@ describe('Volume', () => {
   });
 
   describe('setGain', () => {
-    beforeEach(() => {
+    /** A fade-in over the clip's first second: 0, 0.5, 1 */
+    const fadeIn = {
+      startTime: 0,
+      durationTime: 1,
+      data: { values: new Float32Array([0, 0.5, 1]) }
+    };
+
+    /** The envelope's gain param, of a volume holding these fades */
+    const withFades = (...volumeData) => {
+      volume = new Volume({ volumeData });
       volume.createNode(context);
-    });
+      return mockGainNode.gain;
+    };
 
     it('returns true', () => {
-      const result = volume.setGain(0, 0);
-      expect(result).toBe(true);
+      withFades();
+      expect(volume.setGain(0, 0)).toBe(true);
     });
 
-    it('sets default value when no volume data', () => {
-      volume.setGain(0, 0);
-      expect(mockGainNode.gain.value).toBe(1.0);
+    it('holds the clip at full gain without fades', () => {
+      const param = withFades();
+      volume.setGain(10, 0);
+
+      expect(param.setValueAtTime).toHaveBeenCalledWith(1, 10);
+      expect(param.setValueCurveAtTime).not.toHaveBeenCalled();
     });
 
-    it('applies volume curve when data exists', () => {
-      const volumeData = [
-        {
-          startTime: 0,
-          durationTime: 1,
-          data: { values: new Float32Array([1, 0.5, 0.8]), times: [0, 0.5, 1] }
-        }
-      ];
-      volume.setVolumeData(volumeData, 0, 0);
-      expect(mockGainNode.gain.setValueCurveAtTime).toHaveBeenCalled();
+    it('schedules a curve still to come whole, at its time', () => {
+      const param = withFades({ ...fadeIn, startTime: 1 });
+      volume.setGain(10, 0);
+
+      expect(param.setValueAtTime).toHaveBeenCalledWith(1, 10);
+      expect(param.setValueCurveAtTime).toHaveBeenCalledWith(fadeIn.data.values, 11, 1);
+    });
+
+    it('goes on with a curve under way from its value there, along the same line', () => {
+      const param = withFades(fadeIn);
+      volume.setGain(10, 0.25);
+
+      expect(param.setValueAtTime).toHaveBeenCalledWith(0.25, 10.25);
+      expect(param.linearRampToValueAtTime).toHaveBeenCalledWith(0.5, 10.5);
+      expect(param.setValueCurveAtTime).toHaveBeenCalledWith(new Float32Array([0.5, 1]), 10.5, 0.5);
+    });
+
+    it('holds the last value of a curve already over', () => {
+      const param = withFades({ ...fadeIn, data: { values: new Float32Array([1, 0.5, 0.25]) } });
+      volume.setGain(10, 1.5);
+
+      expect(param.setValueAtTime).toHaveBeenCalledWith(0.25, 11.5);
+      expect(param.setValueCurveAtTime).not.toHaveBeenCalled();
+    });
+
+    it('schedules again from a time when the data changes while it plays', () => {
+      const param = withFades();
+      volume.setVolumeData([fadeIn], 10, 0.25);
+
+      expect(param.cancelScheduledValues).toHaveBeenCalledWith(0);
+      expect(param.setValueAtTime).toHaveBeenCalledWith(0.25, 10.25);
     });
   });
 });

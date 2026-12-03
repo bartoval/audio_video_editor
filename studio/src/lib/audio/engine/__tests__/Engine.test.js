@@ -235,6 +235,23 @@ describe('AudioEngine', () => {
       expect(nodes.eq.set).toHaveBeenCalledWith(eq, { smooth: true });
       expect(nodes.volume.setVolumeData).toHaveBeenCalled();
     });
+
+    it('schedules the fades of a playing clip again from where it is now', async () => {
+      const a = clip('a', { start: 1, fadeOut: 2 });
+      await engineWith(a);
+      engine.play(0);
+      await settle();
+      const nodes = fake.wired[0];
+
+      // 3 s later the fade-out gets longer: its clip started at 10.08 + 1 s of context time
+      fake.context.currentTime = 13;
+      engine.setMix(mixOf({ ...a, fadeOut: 4 }));
+
+      const [fades, clipZero, from] = nodes.volume.setVolumeData.mock.lastCall;
+      expect(fades.at(-1).durationTime).toBe(4);
+      expect(clipZero).toBeCloseTo(11.08, 9);
+      expect(from).toBeCloseTo(13 - 11.08, 9);
+    });
   });
 
   describe('previews', () => {

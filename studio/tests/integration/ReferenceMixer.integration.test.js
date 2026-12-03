@@ -122,6 +122,26 @@ describe('engine against the reference mixer', () => {
     expect(await compare(fixture, { to: 2.2 })).toBeLessThan(1e-6);
   });
 
+  for (const curve of CURVES) {
+    // Playing from a time starts the clips there, as playback does after a seek
+    it(`plays from inside a fade-in and inside a fade-out, ${curve}`, async () => {
+      const fixture = project([
+        {
+          audioId: 'noise.wav',
+          start: 0.5,
+          source: { start: 0, end: 1.5 },
+          fadeIn: 0.4,
+          fadeOut: 0.5,
+          fadeInCurve: curve,
+          fadeOutCurve: curve
+        }
+      ]);
+
+      expect(await compare(fixture, { from: 0.65, to: 2.2 })).toBeLessThan(1e-6);
+      expect(await compare(fixture, { from: 1.75, to: 2.2 })).toBeLessThan(1e-6);
+    });
+  }
+
   it('leaves a muted clip out', async () => {
     const fixture = project([
       { audioId: 'noise.wav', start: 0, source: { start: 0, end: 1 }, muted: true }

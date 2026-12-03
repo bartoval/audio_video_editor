@@ -35,6 +35,7 @@ import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
  * @property {string} audioId
  * @property {Buffer} buffer
  * @property {ClipNodes | null} nodes - while it plays on the timeline
+ * @property {number} clipZero - while it plays: the context time its time 0 plays at
  * @property {EqBand | null} solo
  * @property {number} token - a newer play or stop drops a pending one
  */
@@ -322,6 +323,7 @@ export class AudioEngine {
       audioId: entry.source.audioId,
       buffer: loadClipAudio(entry.source, entry.clip, this.#loader),
       nodes: null,
+      clipZero: 0,
       solo: null,
       token: 0
     };
@@ -361,11 +363,11 @@ export class AudioEngine {
       if (heardGain(clip) !== heardGain(before)) nodes.volume.setMasterGain(heardGain(clip));
       if (clip.pan !== before.pan) nodes.pan.setValue(clip.pan);
       if (eqOf(clip) !== eqOf(before)) nodes.eq.set(eqOf(clip), { smooth: true });
-      // The fades are scheduled again on every change, as they always were
+      // The fades again, from where the clip is now
       nodes.volume.setVolumeData(
         fadesOf(clip),
-        audioContext().currentTime - this.#position + clip.start,
-        this.#position
+        voice.clipZero,
+        audioContext().currentTime - voice.clipZero
       );
     }
 
@@ -491,6 +493,7 @@ export class AudioEngine {
       solo: voice.solo,
       fades: fadesOf(clip)
     });
+    voice.clipZero = this.#origin + clip.start;
     startClip(voice.nodes, {
       origin: this.#origin,
       from,

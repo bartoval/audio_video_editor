@@ -34,69 +34,92 @@ export default class Volume {
     return this.node;
   }
 
-  setGain(currentTime, pausedAt) {
-    let length = this._volumeData.length,
-      lastVolumeValue = this.defaultValue,
-      isPaddingZone = true;
+  /**
+   * Schedule the envelope. The clip's time 0 plays at context time `clipZero`; playback starts
+   * `from` seconds into the clip (0 or less: at its start). A curve under way there goes on from
+   * the value it has: along the same line to its next point, then the rest of it.
+   * @param {number} clipZero - context seconds
+   * @param {number} [from] - seconds into the clip
+   */
+  setGain(clipZero, from = 0) {
+    const param = this.node.gain;
+    const at = Math.max(0, from);
 
-    for (let i = 0; i < length; i++) {
-      let curve = this._volumeData[i],
-        curveData = curve.data,
-        curveStartTime = currentTime + curve.startTime,
-        curveDurationTime = curve.durationTime,
-        curvePoints = curveData.values.filter((point, index) => {
-          return curve.data.times[index] >= pausedAt;
-        });
-      curvePoints.length > 1 &&
-        this.node.gain.setValueCurveAtTime(curvePoints, curveStartTime, curveDurationTime);
-      if (
-        isPaddingZone === true &&
-        curve.startTime <= pausedAt &&
-        curve.startTime + curveDurationTime >= pausedAt
-      ) {
-        isPaddingZone = false;
+    param.setValueAtTime(this.#valueAt(at), clipZero + at);
+
+    for (const { startTime, durationTime, data } of this._volumeData) {
+      const end = startTime + durationTime;
+      const { values } = data;
+
+      if (end <= at) {
+        continue;
       }
-      if (
-        pausedAt > 0 &&
-        isPaddingZone === true &&
-        curve.startTime + curveDurationTime < pausedAt
-      ) {
-        lastVolumeValue = curveData.values[curveData.values.length - 1];
+
+      if (startTime >= at) {
+        param.setValueCurveAtTime(values, clipZero + startTime, durationTime);
+        continue;
+      }
+
+      const step = durationTime / (values.length - 1);
+      const next = Math.floor((at - startTime) / step) + 1;
+      const nextTime = startTime + next * step;
+      param.linearRampToValueAtTime(values[next], clipZero + nextTime);
+
+      if (next < values.length - 1) {
+        param.setValueCurveAtTime(values.slice(next), clipZero + nextTime, end - nextTime);
       }
     }
 
-    if (isPaddingZone === true) {
-      this.node.gain.value = lastVolumeValue;
-    }
     return true;
   }
 
   /**
-   * Set volume envelope data
-   *
-   * @param {VolumeEnvelope} sampleArrayInput - Volume curve samples
-   * @param {number} [currentTime=0] - Current audio context time
-   * @param {number} [pausedAt=0] - Time where playback was paused
-   * @returns {boolean}
+   * The envelope's gain at a time of the clip: 1 before any curve, a curve's line inside it,
+   * its last value after it
+   * @param {number} time - seconds into the clip
    */
-  setVolumeData(sampleArrayInput, currentTime = 0, pausedAt = 0) {
-    let length = sampleArrayInput.length,
-      sampleArrayOutput = [];
+  #valueAt(time) {
+    let gain = this.defaultValue;
 
-    for (let i = 0; i < length; i++) {
-      let sample = sampleArrayInput[i];
-      sampleArrayOutput.push({
-        startTime: sample.startTime,
-        durationTime: sample.durationTime,
-        data: sample.data
-      });
+    for (const { startTime, durationTime, data } of this._volumeData) {
+      const { values } = data;
+
+      if (time < startTime) {
+        break;
+      }
+
+      if (time >= startTime + durationTime) {
+        gain = values[values.length - 1];
+        continue;
+      }
+
+      const position = ((time - startTime) / durationTime) * (values.length - 1);
+      const index = Math.floor(position);
+
+      return values[index] + (values[index + 1] - values[index]) * (position - index);
     }
 
-    this._volumeData = sampleArrayOutput;
+    return gain;
+  }
+
+  /**
+   * Set volume envelope data; scheduled again at once if the node plays
+   *
+   * @param {VolumeEnvelope} sampleArrayInput - Volume curve samples
+   * @param {number} [clipZero=0] - context time at which the clip's time 0 plays
+   * @param {number} [from=0] - seconds into the clip to schedule from
+   * @returns {boolean}
+   */
+  setVolumeData(sampleArrayInput, clipZero = 0, from = 0) {
+    this._volumeData = sampleArrayInput.map(({ startTime, durationTime, data }) => ({
+      startTime,
+      durationTime,
+      data
+    }));
 
     if (this.node !== null) {
       this.node.gain.cancelScheduledValues(0);
-      this.setGain(currentTime, pausedAt);
+      this.setGain(clipZero, from);
     }
 
     return true;

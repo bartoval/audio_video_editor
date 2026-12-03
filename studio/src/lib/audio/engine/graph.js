@@ -122,6 +122,6 @@ export function startClip(nodes, { origin, from, start, duration }) {
   const delay = from > start ? from - start : 0;
   const when = from >= start ? origin + from : origin + start;
 
-  nodes.volume.setGain(origin + start, from);
+  nodes.volume.setGain(origin + start, from - start);
   nodes.start(when, delay, duration);
 }
