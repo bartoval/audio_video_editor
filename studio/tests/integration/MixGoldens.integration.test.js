@@ -57,7 +57,7 @@ const LIBRARY = {
 const engine = createEngine({ loader: { loadFromCache: async id => LIBRARY[id] ?? null } });
 
 const project = clips => ({
-  version: 2,
+  version: 3,
   video: null,
   bpm: 120,
   rows: [{ id: 'r' }],
