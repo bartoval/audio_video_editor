@@ -1,0 +1,126 @@
+/* Fields: native inputs and selects as inset pills, with fixed type tokens (the root size
+   follows the window width). Size: --sm. A .field is the pill around an .input that has an
+   icon before it or a unit after it. */
+.input,
+.select,
+.field {
+  height: 34px;
+  font-family: inherit;
+  font-size: var(--font-size-3);
+  color: var(--text-default);
+  background-color: var(--surface-inset);
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.input,
+.select {
+  min-width: 0;
+  padding: 0 var(--space-3);
+  line-height: 1.5;
+}
+
+.input {
+  width: 100%;
+}
+
+.input::placeholder {
+  color: var(--text-faint);
+}
+
+/* Numbers without spin buttons: arrow keys and typing still change them */
+.input[type='number'] {
+  appearance: textfield;
+}
+
+.input::-webkit-inner-spin-button,
+.input::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+.select {
+  max-width: 100%;
+  padding-right: 30px;
+  cursor: pointer;
+  appearance: none;
+  /* The caret: two triangles in a text colour, so it follows the theme without an image */
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--text-subtle) 50%),
+    linear-gradient(135deg, var(--text-subtle) 50%, transparent 50%);
+  background-position:
+    calc(100% - 17px) 50%,
+    calc(100% - 12px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+
+.input:focus,
+.select:focus,
+.field:focus-within {
+  outline: none;
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.input:disabled,
+.select:disabled,
+.field:has(:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.select--sm,
+.field--sm {
+  height: 28px;
+  font-size: var(--font-size-2);
+}
+
+.select--sm {
+  padding-left: var(--space-2);
+  background-position:
+    calc(100% - 15px) 50%,
+    calc(100% - 10px) 50%;
+}
+
+/* Field: the pill holds the input, an icon before it, a unit after it */
+.field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+}
+
+.field--sm {
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+}
+
+.field .input {
+  flex: 1;
+  height: 100%;
+  padding: 0;
+  font-size: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* The pill shows focus and disabled for the whole field */
+.field .input:focus {
+  box-shadow: none;
+}
+
+.field .input:disabled {
+  opacity: 1;
+}
+
+.field > .icon,
+.field__unit {
+  flex: none;
+  color: var(--text-faint);
+}

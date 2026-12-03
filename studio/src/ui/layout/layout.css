@@ -1,0 +1,52 @@
+/* Layouts: how children are placed, never how they look. The layout owns the spacing (gap),
+   children carry no margins. Gap 12px by default; .stack--gap-xs/sm/lg, .split--gap-sm.
+   - Stack: one under the other
+   - Split: in a row; the .split__fill child takes the room left
+   - Level: in a row, pushed to the two ends
+   - Bullseye: one child, centred both ways */
+.stack,
+.split,
+.level {
+  --layout-gap: var(--space-3);
+
+  display: flex;
+  gap: var(--layout-gap);
+  min-width: 0;
+}
+
+.stack {
+  flex-direction: column;
+}
+
+.split,
+.level {
+  align-items: center;
+}
+
+.level {
+  justify-content: space-between;
+}
+
+.split__fill {
+  flex: 1;
+  min-width: 0;
+}
+
+.bullseye {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stack--gap-xs {
+  --layout-gap: var(--space-1);
+}
+
+.stack--gap-sm,
+.split--gap-sm {
+  --layout-gap: var(--space-2);
+}
+
+.stack--gap-lg {
+  --layout-gap: var(--space-4);
+}

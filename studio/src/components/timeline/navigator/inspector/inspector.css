@@ -1,0 +1,267 @@
+/* ============================================================================
+ * Inspector Panel
+ *
+ * Two placements: docked in the side panel (.inspector-panel--docked, default
+ * in the app) or floating and draggable (fallback when there is no side panel).
+ * ============================================================================ */
+/* A column: the clip on top and the actions at the bottom stay, the rest scrolls between */
+.inspector-panel {
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  width: 320px;
+  max-height: 90vh;
+  overflow: hidden;
+  z-index: 1040;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-4);
+  box-shadow: var(--elevation-3);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.2s ease,
+    visibility 0.2s ease,
+    transform 0.2s ease;
+  transform: translateY(10px);
+}
+
+.inspector-panel.open {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+/* Docked: a normal block inside its tab; the tab is the header */
+.inspector-panel--docked {
+  position: static;
+  width: auto;
+  max-height: none;
+  height: 100%;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: none;
+}
+
+.inspector-panel--docked .inspector-header {
+  display: none;
+}
+
+.inspector-panel--docked .inspector-body {
+  padding: var(--space-4) var(--space-1);
+}
+
+.inspector-panel--docked .inspector-clip,
+.inspector-panel--docked .inspector-actions {
+  padding-inline: var(--space-1);
+}
+
+.inspector-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  cursor: move;
+  user-select: none;
+}
+
+.inspector-title {
+  font-weight: 600;
+  color: var(--text-default);
+}
+
+.inspector-close {
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-full);
+  color: var(--text-subtle);
+  cursor: pointer;
+  font-size: var(--font-size-3);
+  transition: background-color 0.15s ease;
+}
+
+.inspector-close:hover {
+  background: var(--surface-hover);
+  color: var(--text-default);
+}
+
+.inspector-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+/* Which clip the Inspector edits: its name, and the part of the library file it plays */
+.inspector-clip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.inspector-clip__name {
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.inspector-clip__source {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--font-size-1);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.inspector-section {
+  margin-bottom: var(--space-4);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.inspector-section:last-child {
+  border-bottom: none;
+}
+
+.inspector-player {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* ui primary icon button: geometry only */
+.inspector-play-btn {
+  flex-shrink: 0;
+  border: 0;
+  font-size: 18px;
+}
+
+.inspector-play-btn:disabled {
+  opacity: 0.38;
+}
+
+.inspector-waveform-container {
+  flex-grow: 1;
+  min-width: 0;
+  max-width: 100%;
+  height: 44px;
+  border-radius: var(--radius-2);
+  background: var(--surface-inset);
+  overflow: hidden;
+}
+
+.inspector-waveform-container .waveform {
+  --waveform-line-width: 2px;
+}
+
+/* A draft: keep the changes, or drop them */
+.inspector-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.inspector-row-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.inspector-row-inline:last-child {
+  margin-bottom: 0;
+}
+
+.inspector-label-inline {
+  min-width: 60px;
+  color: var(--text-subtle);
+  font-size: var(--font-size-3);
+  margin: 0;
+}
+
+.inspector-range {
+  flex-grow: 1;
+}
+
+.inspector-value {
+  min-width: 44px;
+  color: var(--text-default);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2);
+  text-align: right;
+}
+
+/* Fade length (seconds) and curve */
+.inspector-seconds {
+  width: 72px;
+}
+
+.inspector-seconds .input {
+  font-family: var(--font-mono);
+  text-align: right;
+}
+
+.inspector-curve {
+  width: 104px;
+}
+
+.inspector-seconds {
+  width: 72px;
+  padding-inline: var(--space-2);
+  font-family: var(--font-mono);
+  text-align: right;
+}
+
+/* As wide as the longest option, not the whole row: the two fades line up */
+.inspector-curve {
+  width: 104px;
+  margin-left: var(--space-2);
+}
+
+/* The name of a detail, then its value right beside it: read across without a jump */
+.inspector-info-row {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: var(--space-3);
+  align-items: baseline;
+  margin-bottom: var(--space-2);
+}
+
+.inspector-info-row:last-child {
+  margin-bottom: 0;
+}
+
+.inspector-info-label {
+  color: var(--text-faint);
+  font-size: var(--font-size-2);
+}
+
+.inspector-info-value {
+  color: var(--text-default);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inspector-info-value code {
+  color: var(--accent-text);
+  font-size: var(--font-size-2);
+}

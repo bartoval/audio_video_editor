@@ -1,0 +1,80 @@
+/* ============================================================================
+ * Navigator Thumbs
+ * ============================================================================ */
+/* No video, no frames */
+.studio:not(.has-video) .thumbs {
+  display: none;
+}
+
+/* Height from .navigator (--thumbs-height): short screens crop the 80px frames */
+.thumbs {
+  height: var(--thumbs-height, 80px);
+  margin: 0 calc(var(--cursor-size) / 2);
+  position: relative;
+  overflow: hidden;
+  contain: layout style;
+}
+
+.thumbs ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  z-index: 1;
+  position: absolute;
+  overflow: hidden;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A tile cut short by a scene change shows the middle of its frame */
+.thumbs__tile {
+  position: absolute;
+  overflow: hidden;
+}
+
+.thumbs__tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Preview: the frame under the pointer, above the strip (the time tooltip gives its time) */
+.thumb-preview {
+  position: fixed;
+  z-index: 1000;
+  padding: var(--space-1);
+  background: var(--surface-panel);
+  border-radius: var(--radius-2);
+  box-shadow: var(--elevation-2);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.thumb-preview.visible {
+  opacity: 1;
+}
+
+/* The strip thumbnail fills the frame at once; the sharp frame from the video covers it */
+.thumb-preview__frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: calc(var(--radius-2) - var(--space-1));
+  background: var(--surface-inset);
+}
+
+.thumb-preview__image,
+.thumb-preview__sharp {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.thumb-preview__sharp[hidden] {
+  display: none;
+}

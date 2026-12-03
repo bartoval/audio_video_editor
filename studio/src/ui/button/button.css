@@ -1,0 +1,174 @@
+/* Button: neutral raised pill by default.
+   Variants: --primary (the accent, one per area), --danger (confirmations only),
+   --danger-quiet (neutral until hover). Size: --sm. State: .active (toggles).
+   Type and spacing are fixed tokens, not rem: the root size follows the window width. */
+.button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1) var(--space-3);
+  font-family: inherit;
+  font-size: var(--font-size-3);
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: center;
+  text-decoration: none;
+  vertical-align: middle;
+  cursor: pointer;
+  user-select: none;
+  background: var(--surface-raised);
+  color: var(--text-default);
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  box-shadow: none;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
+}
+
+.button:hover {
+  background: color-mix(in srgb, var(--surface-raised) 85%, white);
+  color: var(--text-default);
+}
+
+.button:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.button:disabled,
+.button.disabled {
+  background: var(--surface-raised);
+  color: var(--text-subtle);
+  box-shadow: none;
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.button--sm {
+  padding: 2px var(--space-2);
+  font-size: var(--font-size-2);
+}
+
+.button--primary {
+  /* From the border box: under the transparent border the gradient would start over as a light line */
+  background: var(--accent-raised) border-box;
+  color: var(--text-on-accent);
+  font-weight: 600;
+  box-shadow:
+    var(--accent-bevel),
+    var(--accent-ledge),
+    0 8px 18px var(--accent-glow-value);
+}
+
+.button--primary:hover {
+  background: var(--accent-raised-hover) border-box;
+  color: var(--text-on-accent);
+}
+
+/* Pressed: the button sinks onto its ledge */
+.button--primary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: var(--shadow-pressed);
+}
+
+.button--danger {
+  background: var(--danger-default);
+  color: var(--text-on-accent);
+}
+
+.button--danger:hover {
+  background: color-mix(in srgb, var(--danger-default) 85%, white);
+  color: var(--text-on-accent);
+}
+
+.button--danger-quiet {
+  color: var(--text-subtle);
+}
+
+.button--danger-quiet:hover {
+  background: rgba(var(--danger-rgb-value), 0.14);
+  color: var(--danger-default);
+}
+
+/* Ghost: no surface until hover (toolbars, inline actions) */
+.button--ghost {
+  background: transparent;
+  color: var(--text-subtle);
+}
+
+.button--ghost:hover {
+  background: var(--surface-hover);
+  color: var(--text-default);
+}
+
+.button--ghost:disabled,
+.button--ghost.disabled {
+  background: transparent;
+}
+
+/* Toggles: the active state wins over any variant's hover */
+.button.active,
+.button.active:hover {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+/* Icon only: round, as wide as tall */
+.button--icon {
+  width: var(--button-size, 32px);
+  height: var(--button-size, 32px);
+  padding: 0;
+}
+
+.button--icon.button--sm {
+  --button-size: 28px;
+}
+
+.button--icon.button--lg {
+  --button-size: 44px;
+}
+
+/* Group: only the outer corners are round */
+.button-group {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.button-group > .button {
+  flex: 1 1 auto;
+}
+
+.button-group > .button + .button {
+  margin-left: -1px;
+}
+
+.button-group > .button:hover,
+.button-group > .button:focus,
+.button-group > .button.active {
+  z-index: 1;
+}
+
+.button-group > .button:not(:last-child) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.button-group > .button:not(:first-child) {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}

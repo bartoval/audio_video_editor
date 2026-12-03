@@ -1,0 +1,11 @@
+// @ts-check
+
+/**
+ * Id of the stored render of a region of a library audio at a stretch and pitch. The
+ * same audio, region, stretch and pitch always give the same id: copies, undone steps
+ * and reloads find the render already made (ADR 008: renders are a cache, outside the
+ * project).
+ * @param {{ audioId: string | number, start: number, end: number, stretch: number, pitch: number }} render
+ */
+export const renderId = ({ audioId, start, end, stretch, pitch }) =>
+  `${audioId}@${start.toFixed(3)}-${end.toFixed(3)}x${stretch.toFixed(2)}p${pitch}.wav`;

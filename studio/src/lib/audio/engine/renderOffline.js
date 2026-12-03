@@ -1,0 +1,51 @@
+// @ts-check
+
+import { PROJECT_RATE } from './context';
+import { eqOf, fadesOf, startClip, wireClip } from './graph';
+import { loadClipAudio } from './sources';
+
+/**
+ * @typedef {import('../../../project/mix').Mix} Mix
+ * @typedef {import('../nodes/Buffer').AudioLoader} AudioLoader
+ */
+
+/**
+ * Render a mix's stereo output from `start` to `end`, as playback sounds: each clip through
+ * the same nodes (graph.js), its audio from the same renders.
+ * @param {Mix} mix
+ * @param {Object} options
+ * @param {number} options.end - seconds
+ * @param {number} [options.start] - seconds
+ * @param {number} [options.sampleRate]
+ * @param {AudioLoader} options.loader - where the clips' audio is read
+ * @returns {Promise<AudioBuffer>}
+ */
+export async function renderOffline(mix, { start = 0, end, sampleRate = PROJECT_RATE, loader }) {
+  const context = new OfflineAudioContext({
+    numberOfChannels: 2,
+    length: Math.max(1, Math.ceil((end - start) * sampleRate)),
+    sampleRate
+  });
+  const clips = Object.values(mix.clips).filter(
+    clip => !clip.muted && clip.start < end && clip.start + clip.duration > start
+  );
+  const buffers = clips.map(clip => loadClipAudio(mix.sources[clip.source], clip, loader));
+
+  try {
+    const audios = await Promise.all(buffers.map(buffer => buffer.get()));
+    clips.forEach((clip, index) => {
+      const nodes = wireClip(context, context.destination, {
+        buffer: audios[index],
+        gain: clip.gain,
+        pan: clip.pan,
+        eq: eqOf(clip),
+        fades: fadesOf(clip)
+      });
+      startClip(nodes, { origin: -start, from: start, start: clip.start });
+    });
+
+    return await context.startRendering();
+  } finally {
+    buffers.forEach(buffer => buffer.release());
+  }
+}

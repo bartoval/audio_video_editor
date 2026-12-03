@@ -1,0 +1,41 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Mix goldens > renders "eq" as recorded 1`] = `
+{
+  "channels": 2,
+  "length": 120000,
+  "peak": 0.510713,
+  "rms": 0.083406,
+  "sha256": "e6a0c9facbdaa6b56a8c9b20a8ed55419fc7d91aca91facb1af1438f8543de36",
+}
+`;
+
+exports[`Mix goldens > renders "fades" as recorded 1`] = `
+{
+  "channels": 2,
+  "length": 120000,
+  "peak": 0.442602,
+  "rms": 0.155254,
+  "sha256": "40e4eda4100414abe6eccc360489f88e7edcd80dd5b9d22e2cd3a3dd837385b5",
+}
+`;
+
+exports[`Mix goldens > renders "gain and pan" as recorded 1`] = `
+{
+  "channels": 2,
+  "length": 120000,
+  "peak": 0.744381,
+  "rms": 0.20061,
+  "sha256": "b265beec96349b8d21f0dc9e07cc21926818f8ab3bda66a78f58a726f6883fb9",
+}
+`;
+
+exports[`Mix goldens > renders "placement" as recorded 1`] = `
+{
+  "channels": 2,
+  "length": 120000,
+  "peak": 0.746388,
+  "rms": 0.186142,
+  "sha256": "0118ad76bd65c9c514bf98dc1921bcf4049b4eca8862e0e5fa7bf5ee72776698",
+}
+`;

@@ -1,0 +1,1 @@
+export { openNewProject } from './NewProjectPresenter';

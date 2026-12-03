@@ -1,0 +1,20 @@
+/* ============================================================================
+ * Side panel: Library | Inspector | Assistant
+ * ============================================================================ */
+.side-panel {
+  gap: var(--space-3);
+}
+
+.side-panel__pane {
+  flex: 1;
+  min-height: 0;
+}
+
+/* More specific than the panes' own display rules (e.g. .studio-library > .library) */
+.side-panel > .side-panel__pane[hidden] {
+  display: none;
+}
+
+.side-panel__pane--inspector {
+  overflow-y: auto;
+}

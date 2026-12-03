@@ -1,0 +1,130 @@
+// @ts-check
+
+import { renderId } from '../lib/audio/renderId';
+import { clipDuration } from './selectors';
+
+/**
+ * The mix (ADR 015): a plain description of what to play, made from the project. The audio
+ * engine reads only this, never the project.
+ */
+
+/**
+ * @typedef {import('./model').Project} Project
+ * @typedef {import('./model').Clip} Clip
+ * @typedef {import('./fades').FadeCurve} FadeCurve
+ * @typedef {import('./eq').Eq} Eq
+ */
+
+/**
+ * Audio a clip plays: a whole library file, or a region of it rendered at a stretch and pitch
+ * @typedef {Object} SourceMix
+ * @property {string} audioId
+ * @property {{ start: number, end: number } | null} region - null: the whole file
+ * @property {number} stretch
+ * @property {number} pitch
+ */
+
+/**
+ * @typedef {Object} ClipMix
+ * @property {string} source - a key of the mix's sources
+ * @property {number} start - timeline seconds
+ * @property {number} offset - where the clip starts in its source's audio, seconds
+ * @property {number} duration - how long it plays, seconds
+ * @property {number} gain
+ * @property {number} pan
+ * @property {boolean} muted
+ * @property {{ in: number, out: number, inCurve: FadeCurve, outCurve: FadeCurve }} fades
+ * @property {Array<{ id: string, type: 'eq', params: Eq }>} inserts
+ * @property {string} output - a bus id
+ */
+
+/**
+ * @typedef {Object} BusMix
+ * @property {number} gain
+ * @property {number} pan
+ * @property {Array<{ id: string, type: string, params: object }>} inserts
+ * @property {string | null} output - null: the speakers
+ */
+
+/**
+ * @typedef {Object} Mix
+ * @property {1} version
+ * @property {Record<string, SourceMix>} sources
+ * @property {Record<string, ClipMix>} clips
+ * @property {Record<string, BusMix>} buses
+ */
+
+/** A clip of the mix with the source it plays, under that source's key */
+/** @typedef {{ key: string, source: SourceMix, clip: ClipMix }} ClipEntry */
+
+export const MASTER = 'master';
+
+/** @type {BusMix} */
+const MASTER_BUS = Object.freeze({ gain: 1, pan: 0, inserts: [], output: null });
+
+/** Entries already made, by clip object: an unchanged clip keeps its entry */
+/** @type {WeakMap<Clip, ClipEntry>} */
+const entries = new WeakMap();
+
+/**
+ * A clip as the mix plays it. An unstretched clip shares its whole library file and plays a
+ * window of it; a stretched or pitched one plays its render of the region (ADR 008).
+ * @param {Clip} clip
+ * @returns {ClipEntry}
+ */
+export function clipMix(clip) {
+  const known = entries.get(clip);
+  if (known) return known;
+
+  const { audioId, source, stretch, pitch } = clip;
+  const whole = stretch === 1 && !pitch;
+  const key = whole
+    ? audioId
+    : renderId({ audioId, start: source.start, end: source.end, stretch, pitch });
+  const entry = {
+    key,
+    source: whole
+      ? { audioId, region: null, stretch: 1, pitch: 0 }
+      : { audioId, region: { start: source.start, end: source.end }, stretch, pitch },
+    clip: {
+      source: key,
+      start: clip.start,
+      offset: whole ? source.start : 0,
+      duration: clipDuration(clip),
+      gain: clip.gain,
+      pan: clip.pan,
+      muted: clip.muted,
+      fades: {
+        in: clip.fadeIn,
+        out: clip.fadeOut,
+        inCurve: clip.fadeInCurve,
+        outCurve: clip.fadeOutCurve
+      },
+      inserts: clip.eq ? [{ id: 'eq', type: /** @type {const} */ ('eq'), params: clip.eq }] : [],
+      output: MASTER
+    }
+  };
+  entries.set(clip, entry);
+
+  return entry;
+}
+
+/**
+ * The project's mix
+ * @param {Project} project
+ * @returns {Mix}
+ */
+export function mix(project) {
+  /** @type {Record<string, SourceMix>} */
+  const sources = {};
+  /** @type {Record<string, ClipMix>} */
+  const clips = {};
+
+  for (const [id, clip] of Object.entries(project.clips)) {
+    const entry = clipMix(clip);
+    sources[entry.key] ??= entry.source;
+    clips[id] = entry.clip;
+  }
+
+  return { version: 1, sources, clips, buses: { [MASTER]: MASTER_BUS } };
+}

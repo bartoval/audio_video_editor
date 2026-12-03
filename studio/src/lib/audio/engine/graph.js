@@ -1,0 +1,127 @@
+// @ts-check
+
+import Volume from '../nodes/Volume';
+import Pan from '../nodes/Pan';
+import { createEqChain } from '../eq';
+import { fadesToVolumeData } from '../../../project/fades';
+
+/**
+ * @typedef {import('../../../project/mix').ClipMix} ClipMix
+ * @typedef {import('../../../project/eq').Eq} Eq
+ * @typedef {import('../../../project/eq').EqBand} EqBand
+ * @typedef {import('@/types').VolumeEnvelope} VolumeEnvelope
+ */
+
+/**
+ * A clip's nodes: source → fades → gain → inserts → pan → destination. Playback, the export
+ * and the audition all wire a clip here, so they sound the same.
+ * @typedef {Object} ClipNodes
+ * @property {AudioBufferSourceNode} source
+ * @property {Volume} volume
+ * @property {import('../eq').EqChain} eq
+ * @property {Pan} pan
+ * @property {(when: number, offset?: number, duration?: number) => void} start
+ * @property {() => void} release - stop and disconnect
+ */
+
+/**
+ * The clip's EQ, from its inserts
+ * @param {ClipMix} clip
+ * @returns {Eq | null}
+ */
+export const eqOf = clip => clip.inserts.find(insert => insert.type === 'eq')?.params ?? null;
+
+/**
+ * The gain envelope of the clip's fades, in seconds from its start
+ * @param {ClipMix} clip
+ * @returns {VolumeEnvelope}
+ */
+export const fadesOf = clip =>
+  /** @type {VolumeEnvelope} */ (
+    /** @type {unknown} */ (
+      fadesToVolumeData(
+        {
+          fadeIn: clip.fades.in,
+          fadeOut: clip.fades.out,
+          fadeInCurve: clip.fades.inCurve,
+          fadeOutCurve: clip.fades.outCurve
+        },
+        clip.duration
+      )
+    )
+  );
+
+/**
+ * Wire a clip's audio to a destination
+ * @param {BaseAudioContext} context
+ * @param {AudioNode} destination
+ * @param {Object} options
+ * @param {AudioBuffer} options.buffer - the clip's audio
+ * @param {number} options.gain
+ * @param {number} options.pan
+ * @param {Eq | null} options.eq
+ * @param {EqBand | null} [options.solo] - a band heard alone
+ * @param {VolumeEnvelope} options.fades - none for the audition
+ * @returns {ClipNodes}
+ */
+export function wireClip(context, destination, { buffer, gain, pan, eq, solo = null, fades }) {
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+
+  const volume = new Volume({ gain, volumeData: fades });
+  volume.createNode(context);
+
+  const eqChain = createEqChain(context);
+  eqChain.set(eq);
+  if (solo) eqChain.listen(solo);
+
+  const panner = new Pan({ panValue: pan });
+  panner.createNode(context);
+  panner.setNodeValue();
+
+  source.connect(volume.getNode());
+  volume.connectNode(eqChain.input);
+  eqChain.output.connect(panner.getNode());
+  panner.connectNode(destination);
+
+  let started = false;
+
+  return {
+    source,
+    volume,
+    eq: eqChain,
+    pan: panner,
+    start(when, offset, duration) {
+      started = true;
+      source.start(when, offset, duration);
+    },
+    release() {
+      source.onended = null;
+      if (started) source.stop();
+      source.disconnect();
+      eqChain.disconnect();
+      volume.removeNode();
+      panner.disconnectNode();
+      panner.removeNode();
+    }
+  };
+}
+
+/**
+ * Start a clip's nodes on the timeline. `origin` is the context time at which timeline time 0
+ * would play; playback starts at timeline time `from`. A clip already under `from` starts at
+ * once, inside its audio; a later one waits for its start. The fades are scheduled with it.
+ * @param {ClipNodes} nodes
+ * @param {Object} timing
+ * @param {number} timing.origin
+ * @param {number} timing.from
+ * @param {number} timing.start - the clip's timeline start
+ * @param {number} [timing.duration] - how long to play; to the end of its audio when absent
+ */
+export function startClip(nodes, { origin, from, start, duration }) {
+  const delay = from > start ? from - start : 0;
+  const when = from >= start ? origin + from : origin + start;
+
+  nodes.volume.setGain(origin + start, from);
+  nodes.start(when, delay, duration);
+}

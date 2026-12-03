@@ -1,0 +1,104 @@
+/* Tabs: segmented pill; the selected tab sits on an indicator that slides between tabs */
+.tabs {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface-inset);
+  border-radius: var(--radius-full);
+}
+
+.tabs__indicator {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  width: 0;
+  background: var(--surface-raised);
+  border-radius: var(--radius-full);
+  box-shadow: var(--elevation-1);
+  pointer-events: none;
+}
+
+/* Animate moves only: the first placement is not a move */
+.tabs--ready .tabs__indicator {
+  transition:
+    transform 0.22s cubic-bezier(0.3, 0.7, 0.4, 1),
+    width 0.22s cubic-bezier(0.3, 0.7, 0.4, 1);
+}
+
+.tabs__tab {
+  position: relative;
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 var(--space-3);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-full);
+  color: var(--text-subtle);
+  font-size: var(--font-size-3);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+/* Hover: a soft fill, unlike the raised indicator of the selected tab */
+.tabs__tab:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--surface-hover) 50%, transparent);
+  color: var(--text-default);
+}
+
+.tabs__tab[aria-selected='true'],
+.tabs__tab[aria-selected='true']:hover {
+  background: transparent;
+  color: var(--text-default);
+  font-weight: 600;
+  cursor: default;
+}
+
+.tabs__tab:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.tabs__tab:disabled {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+
+.tabs__badge {
+  padding: 2px 6px;
+  border-radius: var(--radius-full);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* Progress of work behind a tab: a ring that fills clockwise */
+.tabs__progress {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-full);
+  background: conic-gradient(
+    var(--accent-default) var(--tabs-progress, 0%),
+    var(--surface-hover) var(--tabs-progress, 0%)
+  );
+  mask: radial-gradient(circle, transparent 3px, black 3.5px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabs--ready .tabs__indicator {
+    transition: none;
+  }
+}

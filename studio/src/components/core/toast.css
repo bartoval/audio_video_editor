@@ -1,0 +1,91 @@
+/* Toast: a card tinted by its kind (success, error, warning, info), soft but apart from the
+   neutral panels: tinted surface and border, a bar of the kind's color, a filled icon */
+.app-toast {
+  --toast-tone: var(--success-default);
+
+  /* Bottom right, above the status bar: never over the header's buttons */
+  position: fixed;
+  right: var(--space-4);
+  bottom: calc(var(--space-8) + var(--space-4));
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: min(380px, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-3) var(--space-2) var(--space-3) var(--space-3);
+  background: color-mix(in srgb, var(--toast-tone) 12%, var(--surface-raised));
+  border: 1px solid color-mix(in srgb, var(--toast-tone) 38%, transparent);
+  border-radius: var(--radius-3);
+  box-shadow:
+    inset 3px 0 0 var(--toast-tone),
+    var(--elevation-2);
+  color: var(--text-default);
+  font-size: var(--font-size-3);
+  line-height: 1.45;
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+  pointer-events: none;
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease;
+}
+
+.app-toast.is-visible {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.app-toast--error {
+  --toast-tone: var(--danger-default);
+}
+
+.app-toast--warning {
+  --toast-tone: var(--warning-default);
+}
+
+.app-toast--info {
+  --toast-tone: var(--accent-default);
+}
+
+.app-toast__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--toast-tone) 24%, transparent);
+  color: var(--toast-tone);
+}
+
+.app-toast__content {
+  flex: 1;
+  min-width: 0;
+  padding-top: 4px;
+}
+
+.app-toast__message,
+.app-toast__details {
+  margin: 0;
+}
+
+.app-toast__details {
+  margin-top: var(--space-1);
+  color: var(--text-subtle);
+  font-size: var(--font-size-2);
+  overflow-wrap: anywhere;
+}
+
+.app-toast__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-toast {
+    transform: none;
+    transition: opacity 0.18s ease;
+  }
+}

@@ -1,0 +1,312 @@
+/** Tool modes of the timeline */
+/** Clip tools: one at a time, each acting on the clips clicked while it is on */
+export const TRACK_ACTION = {
+  CUT: 'cut',
+  SPLIT: 'split',
+  DUPLICATE: 'duplicate',
+  MUTE: 'mute',
+  DELETE: 'delete'
+};
+
+/** Cut mode states */
+export const CUT_STATE = {
+  INACTIVE: 'inactive',
+  ACTIVE: 'active',
+  PENDING: 'pending',
+  DRAGGING: 'dragging',
+  READY: 'ready'
+};
+
+/** Notification types */
+export const NOTIFY_TYPE = {
+  SUCCESS: 'success',
+  ERROR: 'error',
+  WARNING: 'warning',
+  INFO: 'info'
+};
+
+/** Timing constants */
+export const TIMING = {
+  SYNC_CHECK_INTERVAL: 500,
+  UPLOAD_COMPLETE_DELAY: 2000
+};
+
+/** Audio processing limits */
+export const AUDIO = {
+  MAX_DURATION_WASM: 900
+};
+
+/** Tracks constants */
+export const TRACKS = {
+  TOOLTIP_THROTTLE_MS: 16,
+  MIN_CUT_DURATION: 0.1,
+  MIN_CUT_DURATION_FALLBACK: 0.01,
+  MIN_STRETCH_FACTOR: 0.5,
+  MAX_STRETCH_FACTOR: 2.0
+};
+
+/**
+ * Timeline length without a video: where the rightmost clip ends; DEFAULT_DURATION while
+ * there are no clips.
+ */
+export const AUDIO_ONLY = {
+  DEFAULT_DURATION: 600,
+  MIN_DURATION: 10
+};
+
+/** @param {number} clipsEnd - seconds where the rightmost clip ends, 0 without clips */
+export const audioOnlyDuration = clipsEnd =>
+  clipsEnd > 0 ? Math.max(AUDIO_ONLY.MIN_DURATION, clipsEnd) : AUDIO_ONLY.DEFAULT_DURATION;
+
+/** Snapping configuration */
+export const SNAP = {
+  BASE_TOLERANCE: 14,
+  TOLERANCE_MAX: 30,
+  HYSTERESIS_MULTIPLIER: 1.2,
+  GRID_INTERVAL: 1.0,
+  BEATS_PER_BAR: 4
+};
+
+/** Event names for EventService */
+export const EVENT = {
+  VIDEO_LOADED: 'video:loaded',
+  VIDEO_DELETED: 'video:deleted',
+  VIDEO_RESIZED: 'video:resized',
+  LAYOUT_RESIZE: 'layout:resize',
+  TIMELINE_ADD_TRACKS: 'timeline:addTracks',
+  /** A clip's audio was rendered again (stretch, pitch): { clip } */
+  CLIP_AUDIO_CHANGED: 'clip:audioChanged',
+  LIBRARY_REMOVED: 'library:removed',
+  /** Files of the open project's library were deleted outside the library: it reloads */
+  LIBRARY_CHANGED: 'library:changed',
+  /** A project was deleted outside the header: its list reloads */
+  PROJECTS_CHANGED: 'projects:changed',
+  /** Side panel tab chosen by the user: { tab: 'library' | 'inspector' } */
+  SIDE_PANEL_TAB: 'sidePanel:tab',
+  /** Inspector opened or closed (tab, shortcut, toolbar): { isOpen: boolean } */
+  INSPECTOR_VISIBILITY: 'inspector:visibility',
+  MARKER_PREVIOUS: 'marker:previous',
+  MARKER_NEXT: 'marker:next',
+  LOOP_TOGGLE: 'loop:toggle',
+  SCENE_DETECTION_READY: 'sceneDetection:ready'
+};
+
+/** Error Context Messages */
+export const ERROR_CONTEXT = {
+  DELETE_TRACK: 'Failed to delete track',
+  UPLOAD_FILE: 'Failed to upload file',
+  STEMS_SEPARATION: 'Failed to separate stems',
+  SCENE_DETECTION: 'Scene detection failed'
+};
+
+/** Warning Messages */
+export const WARNING = {
+  AUDIO_EXCEEDS_VIDEO: 'Some audio tracks extend past the video duration'
+};
+
+/** UI Labels */
+export const LABEL = {
+  UNDO: 'Undo',
+  REDO: 'Redo',
+  SAVE: 'Save',
+  SAVED: 'Saved',
+  PREVIEW: 'Preview',
+  SERVER_UNREACHABLE: 'Server unreachable.',
+  EXPORTING: 'Exporting...',
+  EXPORTING_SUBTEXT: 'This may take a few minutes',
+  EXPORT_FAILED: 'Export failed',
+  TRY_AGAIN: 'Please try again',
+  DOWNLOAD: 'Download',
+  CLOSE: 'Close',
+  DEFAULT_FILENAME: 'export.mp4',
+  PROJECT_OPTIONS: 'Project options',
+  DELETE: 'Delete',
+  DELETE_PROJECT: 'Delete project',
+  DELETE_PROJECT_DEFAULT: 'The default project cannot be deleted',
+  DELETE_PROJECT_PROMPT: 'Delete "{title}"?',
+  DELETE_PROJECT_WARNING: 'This action cannot be undone.',
+  PROJECT_UNAVAILABLE: 'Project unavailable',
+  PROJECT_UNAVAILABLE_MESSAGE: 'This project is not available on this device.',
+  CREATE: 'Create',
+  CANCEL: 'Cancel',
+  UNTITLED: 'Untitled',
+  APPLY_CHANGES: 'Apply changes',
+  INSPECTOR_NO_CLIP: 'No clip selected',
+  NEW_PROJECT: 'New project',
+  NEW_PROJECT_FIRST: 'Start your first project',
+  PROJECT_NAME: 'Name',
+  PROJECT_KIND: 'What are you making?',
+  PROJECT_KIND_MUSIC: 'Music',
+  PROJECT_KIND_MUSIC_HINT: 'Arrange, edit and mix audio on the timeline',
+  PROJECT_KIND_VIDEO: 'Video editing',
+  PROJECT_KIND_VIDEO_HINT: 'Put music and sound to a video, in sync',
+  NO_VIDEO: 'No video loaded',
+  IMPORT_VIDEO: 'Import Video',
+  CHANGE_VIDEO: 'Change Video',
+  DELETE_VIDEO: 'Delete Video',
+  VIDEO_OPTIONS: 'Video options',
+  RESIZE_VIDEO: 'Resize video',
+  CONVERTING: 'Converting video...',
+  PLEASE_WAIT: 'Please wait',
+  PROCESSING: 'Processing',
+  CONFIRM: 'Confirm',
+  VIDEO_MISSING: 'The video file is no longer on this device. Import it again.',
+  PROJECT_MISSING: 'This project is not on this device.',
+  PROJECT_OPEN_FAILED: 'This project could not be opened.',
+  AUDIO_MISSING: 'This audio file is no longer on this device.',
+  LIBRARY_PLAY: 'Play',
+  LIBRARY_INFO: 'Track info',
+  LIBRARY_ADD_TO_TIMELINE: 'Add to timeline',
+  LIBRARY_DELETE: 'Delete',
+  DOWNLOAD_WAV: 'Download WAV',
+  SEPARATE_STEMS: 'Separate stems',
+  CANCEL_STEMS: 'Cancel separation',
+  STEMS_RUNNING: 'Separating stems',
+  STEM_NAMES: { drums: 'Drums', bass: 'Bass', other: 'Other', vocals: 'Vocals' },
+  STEMS_ADDED: 'Stems added to the library',
+  STEMS_UNAVAILABLE:
+    'Stem separation needs WebGPU (in Chrome on Linux: chrome://flags, Vulkan) or the local server running.',
+  STEMS_MODEL_TITLE: 'Download the stems model',
+  STEMS_MODEL_MESSAGE:
+    'Stem separation runs on this device. The first time, it downloads its model once; after that it works offline. Download size:',
+  STEMS_MODEL_DOWNLOAD: 'Download',
+  MORE_OPTIONS: 'More options',
+  SCENE_DETECTION: 'Detect Scenes',
+  SCENE_DETECTION_READY: 'Scene Detection Ready',
+  SCENE_DETECTION_RUNNING: 'Detecting scenes',
+  SCENE_DETECTION_CANCEL: 'Cancel scene detection',
+  GPU_ON: 'GPU on',
+  GPU_SOFTWARE: 'GPU in software',
+  GPU_DISABLED: 'GPU off',
+  GPU_UNSUPPORTED: 'No GPU support',
+  GPU_WEBGPU_ON: 'WebGPU is on',
+  GPU_WEBGPU_SOFTWARE: 'WebGPU runs on the CPU only (no GPU adapter)',
+  GPU_WEBGPU_DISABLED:
+    'WebGPU is turned off in this browser, or the GPU is blocklisted (see chrome://gpu)',
+  GPU_WEBGPU_UNSUPPORTED: 'This browser has no WebGPU',
+  GPU_STEMS: 'Stem separation needs WebGPU.',
+  GPU_DECODE_HARDWARE: 'Videos are decoded on the GPU.',
+  GPU_DECODE_SOFTWARE: 'Videos are decoded on the CPU.',
+  STORAGE_USED: 'used',
+  STORAGE_USED_OF: 'used of',
+  STORAGE_FREE: 'free',
+  STORAGE_PERSISTED: 'The browser keeps this data until you delete it.',
+  STORAGE_NOT_PERSISTED: 'The browser may clear this data when the disk runs low.',
+  STORAGE_HOW_TO_FREE: 'Delete audio or projects you no longer need to free space.',
+  STORAGE_DETAILS: 'Storage on this device',
+  STORAGE_MEASURING: 'Measuring…',
+  STORAGE_CLEAR: 'Clear',
+  STORAGE_CLEARING: 'Clearing…',
+  STORAGE_AUDIO: 'Library audio',
+  STORAGE_AUDIO_HINT: 'Delete files in the library',
+  STORAGE_VIDEO: 'Videos',
+  STORAGE_VIDEO_HINT: 'Delete from the video menu',
+  STORAGE_RENDERS: 'Renders',
+  STORAGE_RENDERS_HINT: 'Stretched and pitched audio, made again when needed',
+  STORAGE_WAVEFORMS: 'Waveforms',
+  STORAGE_WAVEFORMS_HINT: 'Drawn again when the audio loads',
+  STORAGE_THUMBNAILS: 'Video thumbnails',
+  STORAGE_THUMBNAILS_HINT: 'Decoded again when the video opens',
+  STORAGE_EXPORT: 'Export',
+  STORAGE_EXPORT_HINT: 'Removed when its preview closes',
+  STORAGE_CLEANUP: 'Clean up…',
+  STORAGE_CLEANUP_TITLE: 'Clean up storage',
+  STORAGE_CLEANUP_CACHES:
+    'Renders, waveforms and video thumbnails of every project. They are made again when needed.',
+  STORAGE_CLEANUP_AUDIO: 'Also delete the audio files no clip uses',
+  STORAGE_CLEANUP_AUDIO_HINT: 'These files cannot be brought back.',
+  STORAGE_CLEANUP_CONFIRM: 'Clean up',
+  STORAGE_FREED: 'Freed',
+  STORAGE_MANAGE: 'Manage storage…',
+  STORAGE_OPEN: 'Open',
+  STORAGE_CACHES: 'Renders and caches',
+  STORAGE_CACHES_HINT: 'Made again when needed',
+  STORAGE_CLEAR_CACHES: 'Clear caches',
+  STORAGE_DELETE_PROJECT: 'Delete project',
+  STORAGE_DELETE_OPEN_HINT: 'Open another project to delete this one',
+  STORAGE_USED_BY: 'Used by',
+  STORAGE_CLIP: 'clip',
+  STORAGE_CLIPS: 'clips',
+  STORAGE_UNUSED: 'Not used by any clip',
+  STORAGE_VIDEO_FILE: 'Project video',
+  STORAGE_IN_USE_HINT: 'delete it from the library, with its clips',
+  STORAGE_IN_USE_CLOSED_HINT: 'open the project to delete it with its clips',
+  STORAGE_DELETE_FILE: 'Delete file',
+  STORAGE_DELETE_FILE_PROMPT: 'Delete "{name}"? It cannot be brought back.',
+  STORAGE_NOTHING: 'No project keeps files on this device.',
+  GPU_DETAILS: 'GPU',
+  AGENT: 'Agent',
+  AGENT_CONNECTING: 'Agent: connecting…',
+  AGENT_CONNECTED: 'Agent connected',
+  AGENT_HINT:
+    'Let an agent (MCP) read and edit this project. Its changes can be undone and are not saved until you save.',
+  LIBRARY_DRAG: 'Drag to timeline',
+  LIBRARY_SELECT_ALL: 'Select All',
+  LIBRARY_DESELECT_ALL: 'Deselect All',
+  LIBRARY_IMPORT_FILES: 'Import Files',
+  LIBRARY_IMPORT_FOLDER: 'Import Folder',
+  LIBRARY_SEARCH: 'Search...',
+  LIBRARY_DROP_TITLE: 'Drop audio files here',
+  LIBRARY_DROP_HINT: 'or click to browse',
+  LIBRARY_TRACK: 'track',
+  LIBRARY_TRACKS: 'tracks',
+  LIBRARY_SELECTED: 'selected',
+  LIBRARY_ADD: 'Add',
+  LIBRARY_TIMELINE: 'Timeline',
+  TRACK_INFO: 'Track Info',
+  TRACK_NAME: 'Name',
+  TRACK_FORMAT: 'Format',
+  TRACK_CODEC: 'Codec',
+  TRACK_BIT_DEPTH: 'Bit depth',
+  TRACK_CHANNELS: 'Channels',
+  TRACK_SAMPLE_RATE: 'Sample rate',
+  TRACK_BITRATE: 'Bitrate',
+  TRACK_DURATION: 'Duration',
+  TRACK_SIZE: 'Size',
+  // Clip EQ (ADR 014)
+  EQ_TITLE: 'EQ',
+  EQ_BYPASS: 'Bypass',
+  EQ_RESET: 'Reset',
+  EQ_TYPES: {
+    highpass: 'Low cut',
+    lowshelf: 'Low shelf',
+    peaking: 'Bell',
+    notch: 'Notch',
+    highshelf: 'High shelf',
+    lowpass: 'High cut'
+  },
+  EQ_TYPE: 'Type',
+  EQ_FREQUENCY: 'Frequency',
+  EQ_GAIN: 'Gain',
+  EQ_Q: 'Q',
+  EQ_SLOPE: 'Slope',
+  EQ_SLOPE_UNIT: 'dB/oct',
+  EQ_BAND_ON: 'Band on',
+  EQ_LISTEN: 'Listen',
+  EQ_LISTEN_HINT: 'Hold to hear only this band (or Alt-click a point)',
+  EQ_REMOVE_BAND: 'Remove band',
+  EQ_ADD_BAND_HINT: 'Double-click the curve to add a band',
+  // Clip and timeline tools: what each one does, then its shortcut
+  TOOLBAR_CUT: 'Cut (C): drag over clips to remove a part',
+  TOOLBAR_SPLIT: 'Split: click clips to divide them where you click',
+  TOOLBAR_DUPLICATE: 'Duplicate: click clips to copy them (D copies the selected clip)',
+  TOOLBAR_DELETE: 'Delete: click clips to remove them (Del removes the selected clip)',
+  TOOLBAR_MUTE: 'Mute: click clips to silence them or bring them back (U for the selected clip)',
+  TOOL_HINT_NONE: 'Pick a tool, then click the clips',
+  TOOL_HINT_CUT: 'Drag over a clip to remove that part · double-click to split · Esc to stop',
+  TOOL_HINT_SPLIT: 'Click a clip where to divide it · Esc to stop',
+  TOOL_HINT_DUPLICATE: 'Click a clip to copy it · Esc to stop',
+  TOOL_HINT_MUTE: 'Click a clip to silence it or bring it back · Esc to stop',
+  TOOL_HINT_DELETE: 'Click a clip to remove it · Esc to stop',
+  TOOLBAR_SNAP: 'Snap (S): clips stick to the playhead, markers and other clips',
+  TOOLBAR_SUPERZOOM: 'SuperZoom (Z): a magnified waveform around the pointer',
+  MARKERS_LANE:
+    'Markers: click to add one (M adds one at the playhead), drag to move, double-click to remove',
+  MARKERS_HINT: 'Markers · click to add, double-click to remove',
+  MARKERS_CLEAR: 'Clear',
+  MARKERS_CLEAR_TITLE: 'Remove all markers',
+  MARKERS_CLEAR_MESSAGE: count =>
+    `Remove all ${count} marker${count === 1 ? '' : 's'}? This cannot be undone.`,
+  REMOVE: 'Remove',
+  LOADING: 'Loading...'
+};

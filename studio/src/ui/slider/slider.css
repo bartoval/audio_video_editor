@@ -1,0 +1,120 @@
+/* Slider: the native range input, styled with tokens (no Bootstrap) */
+.slider {
+  width: 100%;
+  height: 1.5rem;
+  padding: 0;
+}
+
+.slider:focus {
+  outline: 0;
+}
+
+.slider::-moz-focus-outer {
+  border: 0;
+}
+
+.slider::-webkit-slider-runnable-track {
+  width: 100%;
+  color: transparent;
+  cursor: pointer;
+}
+
+.slider::-moz-range-track {
+  width: 100%;
+  color: transparent;
+  cursor: pointer;
+}
+
+.slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.slider::-webkit-slider-runnable-track {
+  height: 6px;
+  background: var(--surface-groove);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+}
+
+.slider::-moz-range-track {
+  height: 6px;
+  background: var(--surface-groove);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+}
+
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  background: var(--accent-raised);
+  border: none;
+  border-radius: var(--radius-1);
+  box-shadow:
+    var(--accent-bevel),
+    var(--shadow-handle),
+    0 0 8px var(--accent-glow-value);
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  background: var(--accent-raised);
+  border: none;
+  border-radius: var(--radius-1);
+  box-shadow:
+    var(--accent-bevel),
+    var(--shadow-handle),
+    0 0 8px var(--accent-glow-value);
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.slider:hover::-webkit-slider-thumb {
+  transform: scale(1.15);
+  box-shadow: var(--accent-bevel), var(--shadow-handle-hover), var(--shadow-glow);
+}
+
+.slider:hover::-moz-range-thumb {
+  transform: scale(1.15);
+  box-shadow: var(--accent-bevel), var(--shadow-handle-hover), var(--shadow-glow);
+}
+
+.slider:focus::-webkit-slider-thumb {
+  box-shadow:
+    var(--accent-bevel),
+    0 0 0 4px var(--accent-soft),
+    var(--shadow-glow);
+}
+
+.slider:focus::-moz-range-thumb {
+  box-shadow:
+    var(--accent-bevel),
+    0 0 0 4px var(--accent-soft),
+    var(--shadow-glow);
+}
+
+.slider:disabled {
+  pointer-events: none;
+  opacity: 0.4;
+}
+
+.slider:disabled::-webkit-slider-thumb {
+  background: var(--border-strong);
+  box-shadow: none;
+}
+
+.slider:disabled::-moz-range-thumb {
+  background: var(--text-faint);
+  transform: scale(0.8);
+  box-shadow: none;
+}

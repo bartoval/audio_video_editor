@@ -1,0 +1,503 @@
+// @ts-check
+
+import { audioContext, resume } from './context';
+import { eqOf, fadesOf, startClip, wireClip } from './graph';
+import { loadClipAudio, regionOf } from './sources';
+import { renderOffline } from './renderOffline';
+import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
+
+/**
+ * @typedef {import('../../../project/mix').Mix} Mix
+ * @typedef {import('../../../project/mix').ClipMix} ClipMix
+ * @typedef {import('../../../project/mix').ClipEntry} ClipEntry
+ * @typedef {import('../../../project/eq').EqBand} EqBand
+ * @typedef {import('../nodes/Buffer').AudioLoader} AudioLoader
+ * @typedef {import('../nodes/Buffer').default} Buffer
+ * @typedef {import('./graph').ClipNodes} ClipNodes
+ * @typedef {import('../../../ui/waveform/Waveform').WaveformSource} WaveformSource
+ */
+
+/**
+ * A clip's audio: loading while it is read or rendered; `version` counts the times it became
+ * ready, so a new one (another stretch or pitch) can be told from the first
+ * @typedef {{ state: 'loading' | 'ready' | 'error', version: number, error?: string }} ClipStatus
+ */
+
+/** @typedef {{ clips: Record<string, ClipStatus> }} EngineStatus */
+
+/**
+ * @typedef {Object} Voice
+ * @property {string} id
+ * @property {ClipEntry} base - the clip as the mix has it
+ * @property {ClipEntry | null} preview - laid over it, not in the project
+ * @property {string} key - the source its audio was made for
+ * @property {{ start: number, end: number }} region
+ * @property {string} audioId
+ * @property {Buffer} buffer
+ * @property {ClipNodes | null} nodes - while it plays on the timeline
+ * @property {EqBand | null} solo
+ * @property {number} token - a newer play or stop drops a pending one
+ */
+
+/** How far ahead every clip of a play is scheduled, s: one start time for all of them */
+const LOOKAHEAD = 0.02;
+
+/** How fast the audition follows a change, s: quick, without clicks */
+const RAMP = 0.01;
+
+/** Regions closer than this are the same audio, s */
+const SAME_REGION = 1e-9;
+
+/** How long the timeline plays a clip: its length to the hundredth, as it always did */
+const playLength = (/** @type {number} */ duration) => Math.round(duration * 100) / 100;
+
+/** @param {ClipMix} clip */
+const heardGain = clip => (clip.muted ? 0 : clip.gain);
+
+/**
+ * The audio engine (ADR 015): it plays a mix, renders it offline and previews changes over it.
+ * The only part of the app that knows Web Audio.
+ */
+export class AudioEngine {
+  /** @type {AudioLoader} */
+  #loader;
+  /** @type {Map<string, Voice>} */
+  #voices = new Map();
+  #playing = false;
+  /** Timeline time playback starts from, or stood still at */
+  #position = 0;
+  /** Context time at which timeline time 0 plays */
+  #origin = 0;
+  /** @type {{ clipId: string, nodes: ClipNodes } | null} */
+  #audition = null;
+  #auditionToken = 0;
+  /** @type {EngineStatus} */
+  #status = { clips: {} };
+  /** @type {Set<(status: EngineStatus) => void>} */
+  #listeners = new Set();
+
+  /** @param {{ loader: AudioLoader }} options - where clips' audio is read */
+  constructor({ loader }) {
+    this.#loader = loader;
+  }
+
+  /**
+   * Follow a mix: voices come and go with its clips, and a changed clip is updated in place
+   * @param {Mix} mix
+   */
+  setMix(mix) {
+    for (const id of [...this.#voices.keys()]) {
+      if (!mix.clips[id]) this.#remove(id);
+    }
+
+    for (const [id, clip] of Object.entries(mix.clips)) {
+      const entry = { key: clip.source, source: mix.sources[clip.source], clip };
+      const voice = this.#voices.get(id);
+
+      if (!voice) {
+        this.#add(id, entry);
+      } else if (voice.base.clip !== clip) {
+        const previous = this.#heard(voice);
+        voice.base = entry;
+        if (!voice.preview) this.#update(voice, previous);
+      }
+    }
+  }
+
+  /**
+   * Hear a clip as given, not as the mix has it (the Inspector's draft, a band being dragged);
+   * null hears the mix again
+   * @param {string} clipId
+   * @param {ClipEntry | null} entry
+   */
+  setPreview(clipId, entry) {
+    const voice = this.#voices.get(clipId);
+    if (!voice) return;
+
+    const previous = this.#heard(voice);
+    voice.preview = entry;
+    this.#update(voice, previous);
+  }
+
+  /**
+   * Hear only the frequencies around a band of a clip's EQ, or everything again (null)
+   * @param {string} clipId
+   * @param {EqBand | null} band
+   */
+  listen(clipId, band) {
+    const voice = this.#voices.get(clipId);
+    if (!voice) return;
+
+    voice.solo = band;
+    voice.nodes?.eq.listen(band);
+    if (this.#audition?.clipId === clipId) this.#audition.nodes.eq.listen(band);
+  }
+
+  /**
+   * Play the timeline from a time (default: where it stopped)
+   * @param {number} [time] - timeline seconds
+   */
+  play(time = this.#position) {
+    if (this.#playing) return;
+
+    const context = audioContext();
+    resume();
+    this.#playing = true;
+    this.#position = time;
+    this.#origin = context.currentTime + LOOKAHEAD - time;
+
+    for (const voice of this.#voices.values()) {
+      const { clip } = this.#heard(voice);
+      if (time < clip.start + playLength(clip.duration)) this.#playVoice(voice);
+    }
+  }
+
+  /**
+   * Stop the timeline and stand at a time
+   * @param {number} time - timeline seconds
+   */
+  pause(time) {
+    this.#voices.forEach(voice => this.#stopVoice(voice));
+    this.#playing = false;
+    this.#position = time;
+  }
+
+  /** @param {number} time - timeline seconds */
+  seek(time) {
+    this.pause(time);
+  }
+
+  /** Stop and go back to the start */
+  stop() {
+    this.pause(0);
+  }
+
+  /**
+   * Render a mix offline, through the nodes playback uses (the export)
+   * @param {Mix} mix
+   * @param {{ start?: number, end: number, sampleRate?: number }} range - seconds
+   */
+  renderOffline(mix, range) {
+    return renderOffline(mix, { ...range, loader: this.#loader });
+  }
+
+  /**
+   * Play one clip alone, as it is heard (overrides included, no fades), from a time in it:
+   * the Inspector's preview. One at a time.
+   * @param {string} clipId
+   * @param {{ from?: number, onEnded?: () => void }} [options] - from: seconds into the clip
+   * @returns {Promise<{ from: number, currentTime: () => number, stop: () => void } | null>}
+   *   null when the clip is gone or a newer audition started meanwhile
+   */
+  async audition(clipId, { from = 0, onEnded } = {}) {
+    this.#stopAudition();
+    const voice = this.#voices.get(clipId);
+    if (!voice) return null;
+
+    const token = ++this.#auditionToken;
+    const buffer = await voice.buffer.get();
+    await resume();
+
+    if (token !== this.#auditionToken || this.#voices.get(clipId) !== voice) return null;
+
+    const { clip } = this.#heard(voice);
+    const context = audioContext();
+    const offset = from >= buffer.duration ? 0 : from;
+    const nodes = wireClip(context, context.destination, {
+      buffer,
+      gain: clip.gain,
+      pan: clip.pan,
+      eq: eqOf(clip),
+      solo: voice.solo,
+      fades: []
+    });
+    nodes.source.onended = () => {
+      if (this.#audition?.nodes !== nodes) return;
+      this.#stopAudition();
+      onEnded?.();
+    };
+    nodes.start(0, offset);
+    this.#audition = { clipId, nodes };
+    const startedAt = context.currentTime - offset;
+
+    return {
+      from: offset,
+      currentTime: () => context.currentTime - startedAt,
+      stop: () => {
+        if (this.#audition?.nodes === nodes) this.#stopAudition();
+      }
+    };
+  }
+
+  /**
+   * What a clip plays, to draw it: its waveform (min/max columns, never PCM) and the state of
+   * its audio
+   * @param {string} clipId
+   * @returns {{ waveform: WaveformSource, status: () => ClipStatus | null }}
+   */
+  source(clipId) {
+    const voices = this.#voices;
+
+    return {
+      waveform: {
+        get duration() {
+          return voices.get(clipId)?.buffer.duration ?? 0;
+        },
+
+        async read({ start, end, columns }) {
+          const buffer = voices.get(clipId)?.buffer;
+
+          if (!buffer) {
+            return new Float32Array(Math.max(1, Math.floor(columns)) * 2);
+          }
+
+          const found = await buffer.getPeaks();
+
+          if (found && canDrawAt(found.peaks, (end - start) / columns)) {
+            const offset = Math.max(0, found.start);
+
+            return peaksToColumns(found.peaks, {
+              columns,
+              start: offset + start,
+              end: offset + end
+            });
+          }
+
+          return bufferToColumns(await buffer.get(), { columns, start, end });
+        }
+      },
+      status: () => this.#status.clips[clipId] ?? null
+    };
+  }
+
+  /**
+   * A measure of what a clip plays now: the audition's, else the timeline's
+   * @param {string} clipId
+   * @param {'spectrum'} kind - the level after the clip's EQ around each frequency, dB
+   * @returns {{ read: (frequencies: number[]) => number[] | null }}
+   */
+  tap(clipId, kind) {
+    return {
+      read: frequencies => {
+        if (kind !== 'spectrum') return null;
+        const nodes =
+          this.#audition?.clipId === clipId
+            ? this.#audition.nodes
+            : this.#voices.get(clipId)?.nodes;
+
+        return nodes ? nodes.eq.spectrum(frequencies) : null;
+      }
+    };
+  }
+
+  /** Which clips' audio is ready, read-only */
+  status = {
+    get: () => this.#status,
+    /**
+     * @param {(status: EngineStatus) => void} listener
+     * @returns {() => void} unsubscribe
+     */
+    subscribe: listener => {
+      this.#listeners.add(listener);
+
+      return () => this.#listeners.delete(listener);
+    }
+  };
+
+  /** @param {Voice} voice */
+  #heard(voice) {
+    return voice.preview ?? voice.base;
+  }
+
+  /**
+   * @param {string} id
+   * @param {ClipEntry} entry
+   */
+  #add(id, entry) {
+    const region = regionOf(entry.source, entry.clip);
+    /** @type {Voice} */
+    const voice = {
+      id,
+      base: entry,
+      preview: null,
+      key: entry.key,
+      region,
+      audioId: entry.source.audioId,
+      buffer: loadClipAudio(entry.source, entry.clip, this.#loader),
+      nodes: null,
+      solo: null,
+      token: 0
+    };
+    this.#voices.set(id, voice);
+    this.#follow(voice, voice.buffer.get());
+  }
+
+  /** @param {string} id */
+  #remove(id) {
+    const voice = this.#voices.get(id);
+    if (!voice) return;
+
+    this.#stopVoice(voice);
+    if (this.#audition?.clipId === id) this.#stopAudition();
+    voice.buffer.release();
+    this.#voices.delete(id);
+    const { [id]: _gone, ...clips } = this.#status.clips;
+    this.#setStatus({ clips });
+  }
+
+  /**
+   * The clip is heard differently: its audio follows a new source, its playing nodes the
+   * new values
+   * @param {Voice} voice
+   * @param {ClipEntry} previous - what it was heard as
+   */
+  #update(voice, previous) {
+    const entry = this.#heard(voice);
+
+    if (entry.key !== voice.key) this.#changeSource(voice, entry);
+
+    const { clip } = entry;
+    const before = previous.clip;
+    const { nodes } = voice;
+
+    if (nodes) {
+      if (heardGain(clip) !== heardGain(before)) nodes.volume.setMasterGain(heardGain(clip));
+      if (clip.pan !== before.pan) nodes.pan.setValue(clip.pan);
+      if (eqOf(clip) !== eqOf(before)) nodes.eq.set(eqOf(clip), { smooth: true });
+      // The fades are scheduled again on every change, as they always were
+      nodes.volume.setVolumeData(
+        fadesOf(clip),
+        audioContext().currentTime - this.#position + clip.start,
+        this.#position
+      );
+    }
+
+    if (this.#audition?.clipId === voice.id) {
+      const audition = this.#audition.nodes;
+      const now = audioContext().currentTime;
+      audition.volume.master?.gain.setTargetAtTime(clip.gain, now, RAMP);
+      audition.pan.setValue(clip.pan);
+      audition.eq.set(eqOf(clip), { smooth: true });
+    }
+  }
+
+  /**
+   * Another source: the same region at another stretch or pitch is rendered from the region
+   * already read; another region is read again
+   * @param {Voice} voice
+   * @param {ClipEntry} entry
+   */
+  #changeSource(voice, entry) {
+    const region = regionOf(entry.source, entry.clip);
+    const sameRegion =
+      entry.source.audioId === voice.audioId &&
+      Math.abs(region.start - voice.region.start) < SAME_REGION &&
+      Math.abs(region.end - voice.region.end) < SAME_REGION;
+    voice.key = entry.key;
+
+    if (sameRegion) {
+      const { stretch, pitch } = entry.source;
+      this.#follow(
+        voice,
+        voice.buffer.stretch(stretch, pitch).then(applied => (applied ? true : null))
+      );
+
+      return;
+    }
+
+    voice.buffer.release();
+    voice.region = region;
+    voice.audioId = entry.source.audioId;
+    voice.buffer = loadClipAudio(entry.source, entry.clip, this.#loader);
+    this.#follow(voice, voice.buffer.get());
+  }
+
+  /**
+   * Report a voice's audio loading, then ready or failed. A null result is superseded by a
+   * newer request, which reports for itself.
+   * @param {Voice} voice
+   * @param {Promise<unknown>} loading
+   */
+  #follow(voice, loading) {
+    const { id } = voice;
+    const version = this.#status.clips[id]?.version ?? 0;
+    this.#setClip(id, { state: 'loading', version });
+    loading
+      .then(result => {
+        if (result === null || this.#voices.get(id) !== voice) return;
+        const current = this.#status.clips[id]?.version ?? 0;
+        this.#setClip(id, { state: 'ready', version: current + 1 });
+      })
+      .catch(error => {
+        if (this.#voices.get(id) !== voice) return;
+        console.warn('[audio] Could not load a clip:', error);
+        this.#setClip(id, {
+          state: 'error',
+          version: this.#status.clips[id]?.version ?? 0,
+          error: error?.message ?? String(error)
+        });
+      });
+  }
+
+  /** @param {Voice} voice */
+  #playVoice(voice) {
+    const token = ++voice.token;
+
+    voice.buffer
+      .get()
+      .then(buffer => {
+        if (token !== voice.token || !this.#playing) return;
+
+        const { clip } = this.#heard(voice);
+        const context = audioContext();
+        voice.nodes = wireClip(context, context.destination, {
+          buffer,
+          gain: heardGain(clip),
+          pan: clip.pan,
+          eq: eqOf(clip),
+          solo: voice.solo,
+          fades: fadesOf(clip)
+        });
+        startClip(voice.nodes, {
+          origin: this.#origin,
+          from: this.#position,
+          start: clip.start,
+          duration: playLength(clip.duration)
+        });
+      })
+      .catch(error => console.warn('[audio] Could not play a clip:', error));
+  }
+
+  /** @param {Voice} voice */
+  #stopVoice(voice) {
+    voice.token++;
+    voice.nodes?.release();
+    voice.nodes = null;
+  }
+
+  #stopAudition() {
+    this.#auditionToken++;
+    this.#audition?.nodes.release();
+    this.#audition = null;
+  }
+
+  /**
+   * @param {string} id
+   * @param {ClipStatus} status
+   */
+  #setClip(id, status) {
+    this.#setStatus({ clips: { ...this.#status.clips, [id]: status } });
+  }
+
+  /** @param {EngineStatus} status */
+  #setStatus(status) {
+    this.#status = status;
+    this.#listeners.forEach(listener => listener(status));
+  }
+}
+
+/**
+ * @param {{ loader: AudioLoader }} options
+ * @returns {AudioEngine}
+ */
+export const createEngine = options => new AudioEngine(options);

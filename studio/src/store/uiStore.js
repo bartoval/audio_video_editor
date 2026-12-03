@@ -1,0 +1,79 @@
+// @ts-check
+
+/**
+ * UI Store - the session state of the editor (ADR 008): not saved, not undoable.
+ * The active tool, snapping and SuperZoom on or off, and toasts. Services such as
+ * ToolMode, SnappingService and SuperZoomService are facades over it.
+ */
+import { createStore } from './createStore';
+
+const initialState = {
+  toasts: [],
+  toolMode: null,
+  /** Clips and markers snap to the grid, clip edges, markers and playhead */
+  snapEnabled: true,
+  /** Hovering a clip shows its waveform magnified */
+  superZoomEnabled: true
+};
+
+let toastIdCounter = 0;
+
+const uiStore = createStore(initialState, {
+  actions: {
+    pushToast(state, toast) {
+      const id = `toast-${++toastIdCounter}`;
+      const newToast = {
+        id,
+        type: toast.type || 'info',
+        msg: toast.msg,
+        details: toast.details
+      };
+
+      return {
+        toasts: [...state.toasts, newToast]
+      };
+    },
+
+    removeToast(state, id) {
+      return {
+        toasts: state.toasts.filter(toast => toast.id !== id)
+      };
+    },
+
+    clearAllToasts() {
+      return { toasts: [] };
+    },
+
+    setToolMode(state, mode) {
+      if (state.toolMode === mode) {
+        return state;
+      }
+
+      return { toolMode: mode };
+    },
+
+    clearToolMode(state) {
+      if (state.toolMode === null) {
+        return state;
+      }
+
+      return { toolMode: null };
+    },
+
+    toggleToolMode(state, mode) {
+      return { toolMode: state.toolMode === mode ? null : mode };
+    },
+
+    /** @param {boolean} enabled */
+    setSnapEnabled(state, enabled) {
+      return state.snapEnabled === enabled ? undefined : { snapEnabled: enabled };
+    },
+
+    /** @param {boolean} enabled */
+    setSuperZoomEnabled(state, enabled) {
+      return state.superZoomEnabled === enabled ? undefined : { superZoomEnabled: enabled };
+    }
+  }
+});
+
+export default uiStore;

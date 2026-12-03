@@ -1,0 +1,535 @@
+/* ============================================================================
+ * Library - audio files available to the project
+ * ============================================================================ */
+
+/* ----------------------------------------------------------------------------
+ * Panel container
+ * ---------------------------------------------------------------------------- */
+.studio-library {
+  flex: 1 1 350px;
+  padding: var(--space-3);
+  min-width: 320px;
+  min-height: 0;
+  height: auto;
+  max-height: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  align-self: stretch;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-4);
+  box-shadow: var(--elevation-2);
+}
+
+/* A video project without its video yet: as tall as the empty preview (300px) and its player */
+.studio--video:not(.has-video) .studio-library {
+  height: 430px;
+}
+
+/* A music project: the whole column, over the player */
+.studio--music .studio-library {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.studio-library > .library {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background: transparent;
+}
+
+.studio-library > .library > * {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* ----------------------------------------------------------------------------
+ * Toolbar and list header
+ * ---------------------------------------------------------------------------- */
+.library-list-header {
+  background: transparent;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-faint);
+  font-size: var(--font-size-2);
+}
+
+.library-toolbar {
+  padding-bottom: var(--space-3);
+}
+
+/* Icon and text in the toolbar buttons */
+.library-toolbar .button {
+  gap: var(--space-1);
+}
+
+/* Import buttons: icons only when the panel is narrow */
+@media (max-width: 991.98px) {
+  .library-toolbar__label {
+    display: none;
+  }
+}
+
+.library-list-header {
+  padding: var(--space-3) 0;
+}
+
+.library-list-header__count {
+  color: var(--text-subtle);
+  font-size: var(--font-size-1);
+}
+
+.library-selected-count {
+  margin-left: var(--space-2);
+  color: var(--accent-default);
+}
+
+.library-select-all {
+  white-space: nowrap;
+}
+
+/* ----------------------------------------------------------------------------
+ * List
+ * ---------------------------------------------------------------------------- */
+.library-list-container {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  position: relative;
+}
+
+/* The li is only a wrapper: hover and selection live on .library-item-inner */
+.library-item {
+  display: block;
+  margin: 0;
+  padding: 0;
+}
+
+/* Row: [drag] [play] [name / meta] [level] [time] [actions] */
+.library-item-inner {
+  display: grid;
+  grid-template-columns: auto 32px minmax(0, 1fr) 72px 76px auto;
+  align-items: center;
+  gap: 0 var(--space-3);
+  width: 100%;
+  min-height: 52px;
+  margin-bottom: var(--space-1);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-3);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.library-item-inner:hover,
+.library-item-inner:focus-within {
+  background: var(--surface-hover);
+}
+
+.library-item.selected .library-item-inner {
+  background: var(--accent-soft);
+  border-color: var(--accent-default);
+}
+
+.library-title-col {
+  min-width: 0;
+}
+
+.library-track-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-default);
+  font-size: var(--font-size-3);
+  font-weight: 500;
+}
+
+.library-meta-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.library-meta-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+  font-size: var(--font-size-1);
+}
+
+/* Stem separation: progress under the name, in place of the meta row */
+.is-separating .library-meta-row {
+  display: none;
+}
+
+.library-item-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: 18px;
+  color: var(--text-faint);
+  font-size: var(--font-size-1);
+  white-space: nowrap;
+}
+
+.library-item-progress .progress {
+  flex: 1;
+  min-width: 40px;
+}
+
+.library-item-progress small {
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.library-wave-col {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.library-time-col {
+  color: var(--text-subtle);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.library-actions-col {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Level meter: drawn while the item plays, a quiet track otherwise */
+/* The whole file at a glance, from its stored peaks: nothing while there are none */
+.library-item__waveform {
+  --waveform-color: var(--waveform-strong);
+
+  width: 72px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+/* ----------------------------------------------------------------------------
+ * Row controls
+ * ---------------------------------------------------------------------------- */
+.library-item-inner .audio-play {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: var(--surface-raised);
+  border: 0;
+  border-radius: var(--radius-full);
+  color: var(--text-default);
+}
+
+.library-item-inner .audio-play:hover {
+  background: var(--accent-default);
+  color: var(--text-on-accent);
+}
+
+.library-item-inner .audio-info {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--text-faint);
+  font-size: var(--font-size-1);
+}
+
+.library-item-inner .audio-info:hover {
+  background: var(--surface-hover);
+  color: var(--text-default);
+}
+
+.library-item-inner .audio-menu,
+.library-item-inner .audio-delete {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-full);
+  color: var(--text-faint);
+}
+
+.library-item-inner .audio-menu:hover {
+  background: var(--surface-hover);
+  color: var(--text-default);
+}
+
+.library-item-inner .audio-delete:hover {
+  background: rgba(var(--danger-rgb-value), 0.14);
+  color: var(--danger-default);
+}
+
+/* Drag handle: visible on hover only */
+.drag-handle {
+  position: relative;
+  color: var(--text-faint);
+  cursor: grab;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+.library-item-inner:hover .drag-handle,
+.library-item-inner:focus-within .drag-handle {
+  opacity: 1;
+}
+
+/* ----------------------------------------------------------------------------
+ * Empty state: drop zone
+ * ---------------------------------------------------------------------------- */
+.library-drop-zone {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: calc(100% - 24px);
+  margin: var(--space-3);
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-4);
+  background: var(--surface-inset);
+  cursor: pointer;
+  box-sizing: border-box;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.library-drop-zone:hover {
+  border-color: var(--accent-default);
+}
+
+.library-drop-zone.dragging {
+  border-style: solid;
+  border-color: var(--accent-default);
+  background: var(--accent-soft);
+}
+
+.drop-zone-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-subtle);
+  text-align: center;
+  pointer-events: none;
+}
+
+.drop-zone-content .icon {
+  font-size: var(--icon-size-3xl);
+  color: var(--accent-text);
+}
+
+.drop-zone-content p {
+  margin: 0;
+  font-size: var(--font-size-5);
+  font-weight: 500;
+  color: var(--text-default);
+}
+
+.drop-zone-content span {
+  font-size: var(--font-size-2);
+  color: var(--text-faint);
+}
+
+/* ----------------------------------------------------------------------------
+ * Upload progress list (bottom-right)
+ * ---------------------------------------------------------------------------- */
+.upload-list {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  width: 500px;
+  max-height: 300px;
+  padding: var(--space-4);
+  overflow-x: hidden;
+  overflow-y: auto;
+  box-sizing: border-box;
+  z-index: 1050;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-4);
+  box-shadow: var(--elevation-3);
+}
+
+.upload-summary {
+  padding: var(--space-2);
+  background: color-mix(in srgb, var(--accent-default) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-default) 35%, transparent);
+  border-radius: var(--radius-2);
+}
+
+.upload-summary__icon {
+  color: var(--accent-default);
+}
+
+.upload-summary__text {
+  color: var(--text-default);
+  font-size: var(--font-size-2);
+  font-weight: 500;
+}
+
+.upload-list .upload-item {
+  padding: 10px 12px;
+  background: var(--surface-inset);
+  border-radius: var(--radius-2);
+  transition: background-color 0.2s ease;
+}
+
+.upload-list .upload-item:hover {
+  background: var(--surface-hover);
+}
+
+/* ----------------------------------------------------------------------------
+ * Virtual scroll
+ * ---------------------------------------------------------------------------- */
+.vs-viewport {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.vs-viewport::-webkit-scrollbar {
+  width: 8px;
+}
+
+.vs-viewport::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.vs-viewport::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: var(--radius-full);
+}
+
+.vs-viewport::-webkit-scrollbar-thumb:hover {
+  background: var(--text-faint);
+}
+
+.vs-content {
+  position: relative;
+  width: 100%;
+}
+
+.vs-items {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.upload-item__name {
+  overflow: hidden;
+  color: var(--text-default);
+  font-size: var(--font-size-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.upload-item__size {
+  color: var(--text-faint);
+  font-size: var(--font-size-1);
+}
+
+.upload-item__bar {
+  flex: none;
+  width: 100px;
+}
+
+.upload-item__status {
+  flex: none;
+  width: 100px;
+  color: var(--text-subtle);
+  font-size: var(--font-size-2);
+  text-align: end;
+}
+
+.upload-item__warning {
+  color: var(--warning-default);
+  font-size: var(--font-size-2);
+}
+
+/* Item states: the bar and the status take the outcome's colour; done items step back */
+.upload-item[data-state='complete'] .progress {
+  --progress-color: var(--success-default);
+}
+
+.upload-item[data-state='duplicate'] .progress {
+  --progress-color: var(--warning-default);
+}
+
+.upload-item[data-state='error'] .progress {
+  --progress-color: var(--danger-default);
+}
+
+.upload-item[data-state='complete'] .upload-item__status {
+  color: var(--success-default);
+}
+
+.upload-item[data-state='duplicate'] .upload-item__status {
+  color: var(--warning-default);
+}
+
+.upload-item[data-state='error'] .upload-item__status {
+  color: var(--danger-default);
+}
+
+.upload-item[data-state='complete'],
+.upload-item[data-state='duplicate'] {
+  opacity: 0.6;
+}
+
+/* Track Info: one line per detail, the name then its value */
+.track-info {
+  display: grid;
+  grid-template-columns: 40% 1fr;
+  margin: 0;
+  font-size: var(--font-size-3);
+}
+
+.track-info dt,
+.track-info dd {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.track-info dt {
+  color: var(--text-subtle);
+  font-weight: 400;
+}
+
+.track-info dd {
+  color: var(--text-default);
+  overflow-wrap: anywhere;
+}

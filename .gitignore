@@ -1,0 +1,46 @@
+# Logs
+*.log
+
+# Local configuration
+.env
+*.local
+setup-env.sh
+
+# Dependencies
+node_modules/
+
+# Editors
+.idea/
+*.iml
+.vscode/
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Workspaces the Go server kept until 2026-12-03 (no longer written)
+data/
+
+# Build and test output
+studio/dist/
+studio/coverage/
+studio/.visual/
+studio/.stems/
+studio/.vitest/
+server/server
+__pycache__/
+
+# Media files (in case any slip through)
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
+*.mp3
+*.wav
+*.aac
+*.m4a
+*.ogg
+*.flac
+
+CLAUDE.md

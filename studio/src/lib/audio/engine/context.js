@@ -1,0 +1,32 @@
+// @ts-check
+
+import MasterClock from '../../MasterClock';
+
+/** The project's sample rate: playback, decoding and the export all run at it (ADR 015) */
+export const PROJECT_RATE = 48000;
+
+/** @type {AudioContext | null} */
+let context = null;
+
+/**
+ * The app's one AudioContext, made when first needed: the timeline, the Inspector's
+ * audition and anything else that plays sound share it
+ * @returns {AudioContext}
+ */
+export function audioContext() {
+  if (!context || context.state === 'closed') {
+    context = new AudioContext({ sampleRate: PROJECT_RATE });
+    MasterClock.registerAudioContext(context);
+  }
+
+  return context;
+}
+
+/** Start the context if the browser holds it (it waits for a user gesture) */
+export async function resume() {
+  const current = audioContext();
+
+  if (current.state === 'suspended') {
+    await current.resume().catch(error => console.warn('[audio] Resume failed:', error));
+  }
+}

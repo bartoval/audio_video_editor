@@ -1,0 +1,59 @@
+// @ts-check
+
+import { getUuid } from '../workspace';
+import * as LocalMedia from './LocalMedia';
+import * as WaveformPeaks from './WaveformPeaks';
+import {
+  audioBufferToWavBlob,
+  blobToAudioBuffer
+} from '../../lib/audio/utils/AudioBufferSerializer';
+
+/** @typedef {import('../../lib/audio/nodes/Buffer').AudioLoader} AudioLoader */
+
+/**
+ * The audio a clip plays, from this device: library files, their waveform peaks and renders.
+ * What lib/audio's Buffer reads and writes through.
+ *
+ * @implements {AudioLoader}
+ */
+export default class BufferLoader {
+  /** @param {string} idTrack */
+  async loadFromCache(idTrack) {
+    const workspaceUuid = getUuid();
+    const record = await LocalMedia.audioRecord(workspaceUuid, idTrack);
+
+    if (!record?.blob) {
+      return null;
+    }
+
+    return blobToAudioBuffer(record.blob);
+  }
+
+  /**
+   * Stored waveform peaks of a whole file
+   * @param {string} idTrack
+   */
+  loadPeaks(idTrack) {
+    return WaveformPeaks.get(getUuid(), idTrack);
+  }
+
+  /**
+   * Store the waveform peaks of a whole decoded file (no-op when already stored)
+   * @param {string} idTrack
+   * @param {AudioBuffer} buffer
+   */
+  savePeaks(idTrack, buffer) {
+    return WaveformPeaks.saveFromBuffer(getUuid(), idTrack, buffer);
+  }
+
+  /**
+   * Store a render (derived audio) on this device, under its id (renderId)
+   * @param {string} id
+   * @param {AudioBuffer} buffer
+   */
+  async saveRender(id, buffer) {
+    const blob = await audioBufferToWavBlob(buffer);
+
+    return LocalMedia.store(getUuid(), id, blob, { filename: id }, 'derived');
+  }
+}

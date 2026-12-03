@@ -1,0 +1,173 @@
+/* ============================================================================
+ * Design Tokens
+ *
+ * Two layers:
+ *   1. Primitives  (--gray-*, --iris-*, ...)    raw values, never used by components
+ *   2. Semantic    (--surface-*, --text-*, ...)  meaning; the only layer features use
+ *
+ * Rule: one color = one meaning. --accent-default is selection, focus, active mode and
+ * primary action only. Functional colors (--fn-*) appear only inside their function.
+ * ============================================================================ */
+
+:root {
+  /* ==========================================================================
+   * 1. PRIMITIVES
+   * ========================================================================== */
+
+  /* Graphite neutrals (cool, slightly blue) */
+  --gray-0: #ffffff;
+  --gray-50: #eef0f3;
+  --gray-200: #b0b6bf;
+  --gray-300: #8f96a0;
+  --gray-400: #727b87;
+  --gray-600: #2d3037;
+  --gray-650: #2c2f35;
+  --gray-700: #2a2d33;
+  --gray-750: #222429;
+  --gray-800: #1c1e22;
+  --gray-850: #1a1b1f;
+
+  /* Iris (accent) */
+  --iris-300: #b3abff;
+  --iris-400: #a29aff;
+  --iris-500: #8b80ff;
+  --iris-500-rgb: 139, 128, 255;
+
+  /* Functional hues */
+  --blue-400: #5cc2ff;
+  --teal-300: #5eead4;
+  --teal-400: #2dd4bf;
+  --red-400: #ff6363;
+  --green-400: #5bd99a;
+  --amber-400: #fbbf24;
+
+  /* Scales */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-1: 6px;
+  --radius-2: 10px;
+  --radius-3: 12px;
+  --radius-4: 16px;
+  --radius-full: 999px;
+
+  --font-size-1: 11px;
+  --font-size-2: 12px;
+  --font-size-3: 13px;
+  --font-size-4: 14px;
+  --font-size-5: 16px;
+  --font-size-6: 19px;
+  --font-size-7: 24px;
+
+  /* ==========================================================================
+   * 2. SEMANTIC
+   * ========================================================================== */
+
+  /* Surfaces: app background < panel < raised; inset sits inside a panel */
+  --surface-app: var(--gray-850);
+  --surface-panel: var(--gray-750);
+  --surface-inset: var(--gray-800);
+  --surface-raised: var(--gray-650);
+  --surface-menu: var(--gray-700);
+  --surface-hover: rgba(128, 134, 148, 0.16);
+  --surface-clip: var(--gray-600);
+  --surface-viewer: #0f1013;
+  --surface-scrim: rgba(8, 9, 11, 0.72);
+  /* Darkening laid over content (fades, labels on waveforms) */
+  --overlay-shade: rgba(0, 0, 0, 0.4);
+  /* Groove a control runs in (slider and scrubber tracks, SuperZoom canvas) */
+  --surface-groove: rgba(0, 0, 0, 0.3);
+
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-strong: rgba(255, 255, 255, 0.14);
+
+  --text-default: var(--gray-50);
+  --text-subtle: var(--gray-200);
+  --text-faint: var(--gray-300);
+  --text-on-accent: #0b0c0e;
+
+  --accent-default: var(--iris-500);
+  --accent-hover: var(--iris-400);
+  --accent-text: var(--iris-300);
+  --accent-rgb-value: var(--iris-500-rgb);
+  --accent-soft: rgba(var(--iris-500-rgb), 0.16);
+  --accent-ring: rgba(var(--iris-500-rgb), 0.22);
+  --accent-glow-value: rgba(var(--iris-500-rgb), 0.35);
+  /* Light end of the video import button's gradient */
+  --accent-highlight: var(--teal-300);
+  --focus-ring: var(--iris-500);
+
+  --playhead: var(--accent-default);
+  --fn-volume: var(--blue-400);
+  --fn-cut: var(--teal-400);
+  --danger-default: var(--red-400);
+  --danger-rgb-value: 255, 99, 99;
+  --success-default: var(--green-400);
+  --warning-default: var(--amber-400);
+
+  --waveform: var(--gray-400);
+  --waveform-strong: #a3abb6;
+  --waveform-selected: #d0d5dc;
+
+  --elevation-1: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --elevation-2: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 10px 30px rgba(0, 0, 0, 0.22);
+  --elevation-3: 0 18px 44px rgba(0, 0, 0, 0.45);
+  --shadow-glow: 0 6px 18px var(--accent-glow-value);
+  /* Floating boxes (tooltips, popovers): a neutral raised surface, lit from above */
+  --surface-floating-top: color-mix(in srgb, var(--surface-raised) 88%, white);
+  --surface-floating: linear-gradient(180deg, var(--surface-floating-top), var(--surface-raised));
+  --elevation-floating: inset 0 1px 0 rgba(255, 255, 255, 0.08), var(--elevation-3);
+  /* Draggable handles (slider thumbs, scrubbers), lifted further on hover */
+  --shadow-handle: 0 2px 8px rgba(0, 0, 0, 0.4);
+  --shadow-handle-hover: 0 4px 12px rgba(0, 0, 0, 0.5);
+  --shadow-groove: inset 0 3px 6px rgba(0, 0, 0, 0.4), inset 0 -1px 2px rgba(255, 255, 255, 0.05);
+
+  /* Raised accent: only on accent-filled controls you press or drag, lit from above */
+  --accent-raised: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-default) 65%, white) 0%,
+    var(--accent-default) 55%,
+    color-mix(in srgb, var(--accent-default) 78%, black) 100%
+  );
+  --accent-raised-hover: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-hover) 65%, white) 0%,
+    var(--accent-hover) 55%,
+    color-mix(in srgb, var(--accent-hover) 78%, black) 100%
+  );
+  /* Round knobs: the light falls on the upper left */
+  --accent-raised-round: radial-gradient(
+    circle at 35% 30%,
+    color-mix(in srgb, var(--accent-default) 45%, white) 0%,
+    var(--accent-default) 55%,
+    color-mix(in srgb, var(--accent-default) 70%, black) 100%
+  );
+  --accent-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -2px 3px rgba(0, 0, 0, 0.3);
+  /* The edge under a raised button; pressed, it sinks and the shadow goes inside */
+  --accent-ledge: 0 3px 0 color-mix(in srgb, var(--accent-default) 45%, black);
+  --shadow-pressed: inset 0 2px 5px rgba(0, 0, 0, 0.4);
+
+  --font-sans:
+    'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* Icon sizes (ui/icon: .icon--sm .. --4xl) */
+  --icon-size-sm: 14px;
+  --icon-size-md: 16px;
+  --icon-size-lg: 18px;
+  --icon-size-xl: 24px;
+  --icon-size-2xl: 32px;
+  --icon-size-3xl: 40px;
+  --icon-size-4xl: 64px;
+
+  /* Layout */
+  --cursor-size: 18px;
+  --row-track-size: 88px;
+  --timeline-min-height: 320px;
+  /* Music projects: the library/Inspector and player column beside the timeline */
+  --music-column-width: 420px;
+}

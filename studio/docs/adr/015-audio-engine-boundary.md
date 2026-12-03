@@ -1,0 +1,135 @@
+# ADR 015 — Audio engine boundary
+
+## Status
+
+Accepted (2026-12-03). Builds on ADR 004 (waveform sources), ADR 008 (project, renders as a cache), ADR 010 (export in the browser) and ADR 014 (clip EQ).
+
+## Context
+
+Studio is heading to a professional, offline-first browser DAW that works on existing sources (no recording), at two levels: the composition (many clips over time) and the single source or stem. We want a hybrid engine: native Web Audio nodes where they are good (gain, biquad, delay, panner, waveshaper), our own DSP in an AudioWorklet or WASM only where the platform falls short:
+
+- **Memory.** Every source is decoded whole into RAM (float32, about 23 MB per stereo minute at 48 kHz). Large projects will need streaming from OPFS.
+- **Determinism.** `DynamicsCompressorNode` is not specified algorithmically and sounds different across browsers; there is no native limiter, gate, de-esser, LUFS or true-peak meter.
+- **Resampling.** `decodeAudioData` resamples to the context's rate, with a quality that differs per browser.
+
+Today the Web Audio code has no boundary:
+
+- **Nodes are built in four places**, each with its own wiring: `lib/audio/Audio.js` (one object per clip, built by `TrackPresenter`), `lib/export/renderMix.js` (the same `Volume`, `Pan` and EQ classes, wired again), the Inspector's `ClipPreview` (its own `AudioContext`, a `StereoPannerNode` where playback uses a `PannerNode`, no fades) and the library's `LibraryPlaybackEngine` (a media element in its own context, with an analyser).
+- **Presenters drive nodes directly:** `TrackPresenter.update` sets gain, pan, fades and EQ on its `Audio`, `hearEq` and `listen` change the filters during a drag, `InspectorPresenter` talks to `ClipPreview`.
+- **Decoding happens in five places**, not all at the same rate: `BufferUtils.decode` (the playback context, at the device's rate), `WaveformPeaks`, `StemsService`, `LocalMedia.importAudio` and the stretch worker's output. The export runs at 48 kHz, so on a 44.1 kHz device it plays sources decoded at another rate than playback.
+- **Transport is split:** `Ctx` (`Scheduler`) starts every clip on the `AudioContext` clock once per play, while `MasterClock` advances on `requestAnimationFrame` and moves the picture; the audio is never corrected after it starts, and a clip whose audio is ready late starts late at the offset computed for the start.
+
+Changing the engine behind this means touching presenters, the Inspector and the export each time. And there is no measure of what it must change: neither whether the export stays the same, nor at which size a project runs out of memory or glitches.
+
+## Decision
+
+### 1. The mix: a plain description of what to play
+
+A pure selector, `mix(project)` (in `project/`, next to the selectors), turns the project into a serializable mix. The engine never reads the project. When solo arrives it becomes `mix(project, session)`.
+
+```js
+/** @typedef {{
+ *   version: 1,
+ *   sources: Record<string, {              // key: the source key, shared by clips that play the same audio
+ *     audioId: string,
+ *     region: { start: number, end: number } | null,  // seconds of the library audio; null: the whole file
+ *     stretch: number, pitch: number
+ *   }>,
+ *   clips: Record<string, {
+ *     source: string,                      // a key of sources
+ *     start: number,                       // timeline seconds
+ *     offset: number, duration: number,    // window inside the source's audio, seconds (below)
+ *     gain: number, pan: number, muted: boolean,
+ *     fades: { in: number, out: number, inCurve: FadeCurve, outCurve: FadeCurve },
+ *     inserts: Array<{ id: string, type: 'eq', params: Eq }>,
+ *     output: string                       // a bus id: 'master' today
+ *   }>,
+ *   buses: Record<string, {                // 'master' only, for now
+ *     gain: number, pan: number,
+ *     inserts: Array<{ id: string, type: string, params: object }>,
+ *     output: string | null                // null: the speakers
+ *   }>
+ * }} Mix */
+```
+
+- **The project keeps `clip.eq`** (ADR 014); the selector maps it to `inserts: [{ id: 'eq', type: 'eq', params: clip.eq }]`. Effects are project fields; inserts are how the engine sees them.
+- **`offset` and `duration`** are seconds of the audio the source plays. An unstretched clip shares the whole library file as its source (`region: null`): `offset` is the region's start, `duration` its length. A stretched or pitched clip plays its render of the region (`region` set, keyed by `renderId`, ADR 008): `offset` is 0 and `duration` is the stretched length.
+- The selector keeps the identity of what did not change (a clip's mix entry is memoized on the clip object), so the engine diffs by reference.
+- **It grows without changing shape.** A new effect is a new `type` in `inserts`. A bus is a new entry in `buses`, and a clip or bus goes to it by `output`. Sends are an optional `sends: [{ bus, gain, pre }]` on clips and buses (`pre`: before the fader). Automation: any numeric parameter can be a number or `{ points: [[time, value], ...] }`; a clip's points are in seconds from the clip's start (they move with it), a bus's in timeline seconds. Latency compensation is the engine's business and needs no field.
+
+### 2. The engine interface
+
+One module, `src/lib/audio/engine/`, one entry. Callers know these calls and nothing else:
+
+| Call | Meaning |
+|---|---|
+| `setMix(mix)` | Follow a new mix. The engine compares it with the previous one and changes only what differs: voices created and released as clips come and go, parameters set in place (ramped while playing), a source loaded or rendered when its key changes. |
+| `play(time)`, `pause()`, `seek(time)` | Transport, called by `PlaybackController` with `MasterClock`'s time, as `Scheduler` is today. |
+| `renderOffline(mix, { start, end, sampleRate })` | The export: the same graph builder in an `OfflineAudioContext`. |
+| `source(clipId)` | What a clip plays, for drawing: a `WaveformSource` (ADR 004: duration and min/max columns) and its loading state. Never PCM, so streaming changes no caller. |
+| `status` | A read-only subscription: which sources are ready (renders for stretch and pitch included), underruns, errors. `play()` and the clip's skeleton depend on it. |
+| `tap(target, kind)` | Read-only measures: `spectrum` after a clip's EQ today; meters later. `target` is a clip or a bus. |
+| `decode(blob, { sampleRate })` | The only decoding: library files, peaks, stems. The rate defaults to the project's. |
+| `audition(...)`, `playFile(...)` | Previews outside the timeline (section 3) and the library's mini player. |
+
+- **One `AudioContext` for the whole app**, owned by the engine. The timeline, `audition` and `playFile` all play in it.
+- **The project rate.** The context is created at the project rate, 48 kHz (`new AudioContext({ sampleRate })`), the same as the export, and `decode()` decodes at that rate by default. Playback and export then run the same graph on the same samples. A source at another rate is resampled once, by the browser's decoder, and cached decoded. Our own resampler, the same in every browser, is a later step.
+- **One graph builder** for playback and export: a clip is wired as source → fades → gain → inserts → pan → its bus, the same in both.
+
+### 3. Previews are overrides on the mix
+
+- `setPreview(clipId, fields | null)` lays fields over a clip of the mix without changing the project: the Inspector's draft and a band being dragged (`hearEq` today). The engine hears `mix` with the overrides on top; `null` takes them away.
+- `listen(clipId, band | null)` hears one band alone (ADR 014's Listen) on that clip, wherever it plays.
+- `audition(clipId, { from })` plays one clip of the mix alone, with its overrides, from a time in it: the Inspector's preview. It is built by the same graph builder, so it has the timeline's pan law; it replaces `ClipPreview`'s nodes and context.
+
+### 4. The rule
+
+Outside `src/lib/audio/`, nothing creates an audio context, creates or connects an `AudioNode`, loads a worklet or calls `decodeAudioData`.
+
+A unit test scans `src/` (except `src/lib/audio/` and the tests) for `new AudioContext`, `new OfflineAudioContext`, `.create<Node>(`, `new <Node>Node(`, `audioWorklet` and `decodeAudioData`, and fails with the file and line, like `scripts/check-css.mjs` does for CSS. It runs with `npm test`. The stems engine (`lib/stems`) uses only WebGPU and decodes through `decode()`.
+
+### 5. Checks
+
+- **Goldens, before the engine is built.** Fixture projects made in the test (sine, noise and click sources; offsets inside the source, gain, pan values including 0.25 and −0.8, every fade curve, one EQ, a clip at a non-integer sample position) are rendered by today's export and kept as goldens. After each area moves into the engine the export must stay bit-identical to them.
+- **Correctness:** gain, pan, fades and placement match a reference mixer written in plain JS sample math within 1e-6, and the EQ chain matches `eq.js`'s computed curve.
+
+### 6. Known differences, fixed after the move
+
+The move changes nothing audible. Two faults found while mapping are fixed after it, each as its own change with its tests:
+
+- **Pan law.** Playback and export use a `PannerNode` at (x, 0, 1−|x|), whose pan is atan(x / (1 − |x|)) / (π/2), not x; the Inspector's preview used a `StereoPannerNode`. In the move the preview follows the timeline. Then `StereoPannerNode` everywhere, with `migrateProject` (a new project version) converting saved values by that formula, so existing projects sound the same; a test renders both against each other.
+- **Fades after a seek.** `Volume.setGain` filters the curve's points with a timeline time against clip times, schedules the rest with the original start and length, and a start in the past is clamped to now: playing from inside a fade is wrong. The fix starts with a reference-mixer test that plays from inside a fade-in and a fade-out, for each curve.
+
+### 7. Later, behind the same interface
+
+None of these changes a caller:
+
+- **The audio clock becomes the master.** `play()` waits until the sources of the first seconds are ready, then schedules every clip from one start time T0 = `currentTime` + a short lookahead; `MasterClock` reads its time from `AudioContext.currentTime` (and `getOutputTimestamp()`, to show the picture of what is heard), not from `requestAnimationFrame`; the video follows the audio. Today's late clip, which starts at the wrong offset, is the reason.
+- **Streaming sources:** an `AudioWorklet` reads a ring buffer in a `SharedArrayBuffer` (the page is cross-origin isolated), filled by a worker that reads OPFS. Memory no longer grows with project length; `source()` reads the stored peaks.
+- **DSP in WASM:** dynamics (compressor, limiter, gate, de-esser) and meters (LUFS, true peak), the same in every browser, as new insert types and tap kinds.
+- **Our own resampler**, so sources at other rates sound the same in every browser.
+- **Buses and sends:** new `buses` entries and `output` or `sends` values.
+- **Automation:** points on a parameter, scheduled with `AudioParam` curves or read by the worklet.
+- **Latency compensation:** each insert reports its latency; the engine delays the parallel paths.
+
+## Plan
+
+1. Golden renders of today's export (section 5).
+2. The engine on today's nodes (`Buffer`, `Volume`, `Pan`, `eq.js`), moved in area by area, the app working and the goldens identical after each: export (`renderOffline`), timeline playback (`setMix`, transport), Inspector previews, library player, decoding; then the rule's test. No audible change.
+3. Pan law, then fades after a seek (section 6).
+4. Reference-mixer and EQ tests (section 5).
+5. A benchmark (manual), results in `docs/bench/audio-engine.md`.
+
+## Consequences
+
+- One place knows Web Audio: an AudioWorklet, WASM or streaming engine replaces it without touching presenters, the Inspector or the export.
+- Presenters lose their `Audio` objects; they hold no nodes and no audio state.
+- The mix is one more data shape to keep in step with the project, through one pure selector, tested without a browser.
+- The export and the preview can no longer drift from playback: they share the builder.
+- Previews become data, so an agent could use them too (try a change before committing it).
+- Goldens are tied to the browser that rendered them (its biquads and resampler): a new Chromium in the integration suite can mean recording them again, after listening.
+
+## Alternatives considered
+
+- **Stay as is:** no work now, but every engine change (streaming, worklet DSP) touches four node builders and every presenter that drives them, and the Inspector's preview already differs from playback (pan law, no fades).
+- **A full WASM engine now, like openDAW:** the whole mix in one AudioWorklet, deterministic and ready for streaming. But it rewrites all DSP before we know where native nodes fall short. The benchmark says when it pays; the boundary lets us do it one part at a time.

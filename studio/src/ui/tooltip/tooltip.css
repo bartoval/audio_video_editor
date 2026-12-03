@@ -1,0 +1,9 @@
+/* Tooltip: one short text at a time on a floating box (ui/floating), placed by Tooltip.js;
+   new lines in the text are kept */
+.tooltip {
+  max-width: min(320px, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-3) var(--space-4);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}

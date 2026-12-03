@@ -1,0 +1,53 @@
+/* ============================================================================
+ * Stylesheet entry point
+ *
+ * Cascade layers decide precedence, not specificity or file order:
+ * overrides < base < ui < components < utilities
+ * (overrides only holds !important rules, which beat every later layer). Each rule lives in exactly one file.
+ * ============================================================================ */
+
+@layer overrides, base, ui, components, utilities;
+
+@import './overrides.css' layer(overrides);
+@import './fonts.css' layer(base);
+@import './tokens.css' layer(base);
+@import './base.css' layer(base);
+@import '../ui/button/button.css' layer(ui);
+@import '../ui/icon/icon.css' layer(ui);
+@import '../ui/slider/slider.css' layer(ui);
+@import '../ui/field/field.css' layer(ui);
+@import '../ui/switch/switch.css' layer(ui);
+@import '../ui/dialog/dialog.css' layer(ui);
+@import '../ui/layout/layout.css' layer(ui);
+@import '../ui/progress/progress.css' layer(ui);
+@import '../ui/tabs/tabs.css' layer(ui);
+@import '../ui/waveform/waveform.css' layer(ui);
+@import '../ui/floating/floating.css' layer(ui);
+@import '../ui/popover/popover.css' layer(ui);
+@import '../ui/tooltip/tooltip.css' layer(ui);
+@import './layout.css' layer(base);
+@import '../components/audioLibrary/library.css' layer(components);
+@import '../components/sidePanel/side-panel.css' layer(components);
+@import '../components/playback/video/video.css' layer(components);
+@import '../components/playback/view/transport.css' layer(components);
+@import '../components/playback/view/scrubber.css' layer(components);
+@import '../components/timeline/timeline.css' layer(components);
+@import '../components/timeline/navigator/ruler/ruler.css' layer(components);
+@import '../components/timeline/navigator/tracks/tracks.css' layer(components);
+@import '../components/timeline/navigator/markers/markers.css' layer(components);
+@import '../components/timeline/navigator/thumbs/thumbs.css' layer(components);
+@import '../components/header/preview-modal.css' layer(components);
+@import '../components/timeline/navigator/inspector/inspector.css' layer(components);
+@import '../components/timeline/navigator/eq/eq.css' layer(components);
+@import '../components/footer/status-bar.css' layer(components);
+@import '../components/storage/storage.css' layer(components);
+@import '../components/newProject/new-project.css' layer(components);
+@import '../components/audioLibrary/library-panel.css' layer(components);
+@import '../components/timeline/navigator/minimap/minimap.css' layer(components);
+@import '../components/core/toast.css' layer(components);
+@import '../components/timeline/navigator/tracks/cut-overlay.css' layer(components);
+@import '../components/timeline/navigator/tracks/views/superzoom-popup.css' layer(components);
+@import '../components/common/contextMenu.css' layer(components);
+@import '../components/header/header.css' layer(components);
+@import './components/controls.css' layer(components);
+@import './utilities.css' layer(utilities);

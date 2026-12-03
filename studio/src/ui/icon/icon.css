@@ -1,0 +1,36 @@
+/* Inline SVG icons sized and aligned like the former icon font glyph (1em, baseline -0.125em).
+   Without a size they follow the surrounding text; sizes come from the --icon-size-* tokens. */
+.icon > svg {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+}
+
+.icon--sm {
+  font-size: var(--icon-size-sm);
+}
+
+.icon--md {
+  font-size: var(--icon-size-md);
+}
+
+.icon--lg {
+  font-size: var(--icon-size-lg);
+}
+
+.icon--xl {
+  font-size: var(--icon-size-xl);
+}
+
+.icon--2xl {
+  font-size: var(--icon-size-2xl);
+}
+
+.icon--3xl {
+  font-size: var(--icon-size-3xl);
+}
+
+.icon--4xl {
+  font-size: var(--icon-size-4xl);
+}
