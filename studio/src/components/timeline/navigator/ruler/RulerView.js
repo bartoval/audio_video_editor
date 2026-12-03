@@ -201,11 +201,14 @@ export default class RulerView extends View {
     const svgWidth = parseFloat(this.#$svg.getAttribute('width'));
     const currentWidth = this.$node.offsetWidth;
     const maxPosXRuler = svgWidth - currentWidth;
+    // A timeline that fits the view (or nearly: by less than the margin, float noise
+    // included) cannot scroll: the furthest position is its start, never before it
+    const furthest = Math.max(0, maxPosXRuler - leftMargin);
 
     posX = posX < 0 ? 0 : posX;
 
-    if (maxPosXRuler > 0 && posX > maxPosXRuler - leftMargin) {
-      posX = maxPosXRuler - leftMargin;
+    if (maxPosXRuler > 0 && posX > furthest) {
+      posX = furthest;
     }
 
     applyTransform3d(this.#$svgContainer, -posX, 0, 0);
