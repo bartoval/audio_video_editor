@@ -164,10 +164,31 @@ describe('AudioEngine', () => {
       await settle();
 
       expect(fake.wired).toHaveLength(2);
-      const origin = 10 + 0.02 - 5;
+      const origin = 10 + 0.08 - 5;
       fake.wired.forEach(nodes => expect(nodes.timing.origin).toBeCloseTo(origin, 9));
       expect(fake.wired.map(nodes => nodes.timing.start)).toEqual([0, 20]);
       expect(fake.wired[0].timing).toMatchObject({ from: 5, duration: 10 });
+    });
+
+    it('starts every clip again together when one is ready only after the start', async () => {
+      engine.setMix(mixOf(clip('a'), clip('b')));
+      fake.loaded[0].ready();
+      engine.play(2);
+      await settle();
+      expect(fake.wired).toHaveLength(1);
+
+      // b is ready 0.5 s later, past the start (10.08): a is stopped, both start again together
+      fake.context.currentTime = 10.5;
+      fake.loaded[1].ready();
+      await settle();
+
+      expect(fake.wired[0].release).toHaveBeenCalled();
+      const [, a, b] = fake.wired;
+      [a, b].forEach(nodes => {
+        expect(nodes.timing.origin).toBeCloseTo(10.08 - 2, 9);
+        // Where the timeline is at the new start: 10.58 s of context time
+        expect(nodes.timing.from).toBeCloseTo(10.58 - (10.08 - 2), 9);
+      });
     });
 
     it('plays a muted clip silent, through its EQ, pan and fades', async () => {

@@ -40,7 +40,7 @@ import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
  */
 
 /** How far ahead every clip of a play is scheduled, s: one start time for all of them */
-const LOOKAHEAD = 0.02;
+const LOOKAHEAD = 0.08;
 
 /** How fast the audition follows a change, s: quick, without clicks */
 const RAMP = 0.01;
@@ -68,6 +68,8 @@ export class AudioEngine {
   #position = 0;
   /** Context time at which timeline time 0 plays */
   #origin = 0;
+  /** Id of the latest scheduling: an older one, still loading audio, gives up */
+  #schedule = 0;
   /** @type {{ clipId: string, nodes: ClipNodes } | null} */
   #audition = null;
   #auditionToken = 0;
@@ -140,16 +142,11 @@ export class AudioEngine {
   play(time = this.#position) {
     if (this.#playing) return;
 
-    const context = audioContext();
     resume();
     this.#playing = true;
     this.#position = time;
-    this.#origin = context.currentTime + LOOKAHEAD - time;
-
-    for (const voice of this.#voices.values()) {
-      const { clip } = this.#heard(voice);
-      if (time < clip.start + playLength(clip.duration)) this.#playVoice(voice);
-    }
+    this.#origin = audioContext().currentTime + LOOKAHEAD - time;
+    this.#scheduleFrom(time);
   }
 
   /**
@@ -439,33 +436,67 @@ export class AudioEngine {
       });
   }
 
-  /** @param {Voice} voice */
-  #playVoice(voice) {
-    const token = ++voice.token;
+  /**
+   * Start every clip still to play from a timeline time, all at the context time `origin`
+   * maps it to. A clip whose audio is ready only after that time would start late, out of
+   * step: then every clip starts again together, a little later, where the timeline is then.
+   * @param {number} from - timeline seconds
+   */
+  #scheduleFrom(from) {
+    const context = audioContext();
+    const schedule = ++this.#schedule;
+    const startsAt = this.#origin + from;
+    let late = false;
+    const voices = [...this.#voices.values()].filter(voice => {
+      const { clip } = this.#heard(voice);
+      return from < clip.start + playLength(clip.duration);
+    });
 
-    voice.buffer
-      .get()
-      .then(buffer => {
-        if (token !== voice.token || !this.#playing) return;
+    const starting = voices.map(voice => {
+      const token = ++voice.token;
 
-        const { clip } = this.#heard(voice);
-        const context = audioContext();
-        voice.nodes = wireClip(context, context.destination, {
-          buffer,
-          gain: heardGain(clip),
-          pan: clip.pan,
-          eq: eqOf(clip),
-          solo: voice.solo,
-          fades: fadesOf(clip)
-        });
-        startClip(voice.nodes, {
-          origin: this.#origin,
-          from: this.#position,
-          start: clip.start,
-          duration: playLength(clip.duration)
-        });
-      })
-      .catch(error => console.warn('[audio] Could not play a clip:', error));
+      return voice.buffer
+        .get()
+        .then(buffer => {
+          if (schedule !== this.#schedule || token !== voice.token || !this.#playing) return;
+          if (context.currentTime > startsAt) {
+            late = true;
+            return;
+          }
+          this.#startVoice(voice, buffer, from);
+        })
+        .catch(error => console.warn('[audio] Could not play a clip:', error));
+    });
+
+    Promise.all(starting).then(() => {
+      if (!late || schedule !== this.#schedule || !this.#playing) return;
+      voices.forEach(voice => this.#stopVoice(voice));
+      this.#scheduleFrom(context.currentTime + LOOKAHEAD - this.#origin);
+    });
+  }
+
+  /**
+   * @param {Voice} voice
+   * @param {AudioBuffer} buffer
+   * @param {number} from - timeline seconds
+   */
+  #startVoice(voice, buffer, from) {
+    const { clip } = this.#heard(voice);
+    const context = audioContext();
+    voice.nodes = wireClip(context, context.destination, {
+      buffer,
+      gain: heardGain(clip),
+      pan: clip.pan,
+      eq: eqOf(clip),
+      solo: voice.solo,
+      fades: fadesOf(clip)
+    });
+    startClip(voice.nodes, {
+      origin: this.#origin,
+      from,
+      start: clip.start,
+      duration: playLength(clip.duration)
+    });
   }
 
   /** @param {Voice} voice */

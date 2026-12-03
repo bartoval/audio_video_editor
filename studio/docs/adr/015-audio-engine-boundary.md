@@ -104,7 +104,7 @@ The move changes nothing audible. Two faults found while mapping are fixed after
 
 None of these changes a caller:
 
-- **The audio clock becomes the master.** `play()` waits until the sources of the first seconds are ready, then schedules every clip from one start time T0 = `currentTime` + a short lookahead; `MasterClock` reads its time from `AudioContext.currentTime` (and `getOutputTimestamp()`, to show the picture of what is heard), not from `requestAnimationFrame`; the video follows the audio. Today's late clip, which starts at the wrong offset, is the reason.
+- **The audio clock becomes the master.** `play()` waits until the sources of the first seconds are ready, then schedules every clip from one start time T0 = `currentTime` + a short lookahead; `MasterClock` reads its time from `AudioContext.currentTime` (and `getOutputTimestamp()`, to show the picture of what is heard), not from `requestAnimationFrame`; the video follows the audio. Today the picture follows `requestAnimationFrame` and can drift from what is heard.
 - **Streaming sources:** an `AudioWorklet` reads a ring buffer in a `SharedArrayBuffer` (the page is cross-origin isolated), filled by a worker that reads OPFS. Memory no longer grows with project length; `source()` reads the stored peaks.
 - **DSP in WASM:** dynamics (compressor, limiter, gate, de-esser) and meters (LUFS, true peak), the same in every browser, as new insert types and tap kinds.
 - **Our own resampler**, so sources at other rates sound the same in every browser.
@@ -125,12 +125,13 @@ None of these changes a caller:
 Steps 1 and 2 of the plan are done; the goldens stayed bit-identical after each area.
 
 - **Goldens per clip.** The browser sums three or more clips in an order that changes between renders (1 ulp apart), so each clip is kept alone, bit for bit, and the whole mix is checked against the sum of its clips within 1e-6 (`tests/integration/MixGoldens.integration.test.js`).
+- **Native summing is not bit-deterministic.** What reaches a node input from several connections is added in an order Chrome does not keep (connection order varies), so a mix of three or more sources can differ by an ulp from one render to the next. A bit-exact mix needs our own summing, in a worklet, later.
 - **The module:** `lib/audio/engine/` (`Engine.js`, `graph.js`: `wireClip` and `startClip` for playback, export and audition; `renderOffline.js`, `decode.js`, `context.js`), one instance in `services/audioEngine.js`. `Audio`, `Ctx` and `renderMix` are gone; `TracksController` sends `mix(project)`, `TrackPresenter` sends its preview (`setPreview(clipId, clipMix(clip))`), `ClipPreview` uses `audition`, `PlaybackCommands` drives the transport.
 - **`source(clipId)`** returns `{ waveform, status }`; `status` is per clip (`loading`, `ready`, `error`, with a version that counts new audio). Underruns come with the benchmark's probe.
-- **One context, never suspended.** Pausing stops the clips instead of suspending the context, which would silence the audition and the library's player. So that every clip of a play still starts together, they are scheduled from one time, `currentTime` + 20 ms, where they used to wait for the context to resume.
-- **Kept as they were**, for the null tests and the fixes of section 6: a clip plays its length rounded to 0.01 s; any change to a playing clip schedules its fades again, from `currentTime` and not from the play's start (part of the fade fix); a clip whose audio arrives late starts late.
+- **One context, never suspended.** Pausing stops the clips instead of suspending the context, which would silence the audition and the library's player. So that every clip of a play still starts together, they are scheduled from one time, `currentTime` + 80 ms, where they used to wait for the context to resume. A clip whose audio is ready only after that time does not start late on its own: every clip starts again together from a new start time, where the timeline is then.
+- **Kept as they were**, for the null tests and the fixes of section 6: a clip plays its length rounded to 0.01 s; any change to a playing clip schedules its fades again, from `currentTime` and not from the play's start (part of the fade fix).
 - **Changed on purpose:** the Inspector's preview has the timeline's pan law (`PannerNode`); a play started while a clip is being dragged hears it where it was (it used to follow the drag); a clip whose audio arrives after a pause no longer starts.
-- **The library's player** plays its `<audio>` element through the engine's context only for its spectrum (`tapMedia`), in place of `playFile`.
+- **The library's player** plays its `<audio>` element outside Web Audio. Its spectrum, when it comes, is read through `tap()` (the element as a target); no analyser outside the engine's API. `playFile` waits until the player needs the engine.
 
 ## Consequences
 
