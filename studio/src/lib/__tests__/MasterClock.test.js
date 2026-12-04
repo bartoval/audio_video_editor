@@ -76,7 +76,6 @@ describe('MasterClock', () => {
       MasterClock.seekTo(10);
       expect(mockVideoElement.currentTime).toBe(10);
     });
-
   });
 
   describe('following the time heard', () => {
