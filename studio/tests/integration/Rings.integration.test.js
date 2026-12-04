@@ -107,8 +107,9 @@ describe(`rings, in ${browser}`, () => {
   };
 
   it.each([
-    ['a short loop, from a window filled once', 2400, 6],
-    ['a loop longer than a ring, on a fresh ring each wrap', 12000, 27]
+    // 101 passes take 5.1 s and 25.3 s: the rest is room for a slow start (CI's sound server)
+    ['a short loop, from a window filled once', 2400, 8],
+    ['a loop longer than a ring, on a fresh ring each wrap', 12000, 30]
   ])('wraps %s on the sample, 100 times', { timeout: 60000 }, async (_, length, seconds) => {
     const engine = createEngine({ loader, mixer: true, rings: small });
     engine.setMix(mix(project({ audioId: 'clicks.wav', start: 0, source: { start: 0, end: 12 } })));
@@ -126,6 +127,9 @@ describe(`rings, in ${browser}`, () => {
     // loop's fades fall on the same frames of every pass
     const first = blocks.find(block => block.timeline !== null).frame - blocks[0].frame;
     const wraps = 100;
+    expect(left.length - first, 'frames recorded from the first heard').toBeGreaterThanOrEqual(
+      (wraps + 1) * length
+    );
     let different = 0;
     // The first pass starts with the play's own fade-in, the others with the loop's: from the second
     for (let n = first + length; n < first + wraps * length; n++) {
