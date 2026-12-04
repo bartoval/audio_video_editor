@@ -25,12 +25,19 @@ describe('createProjectSelector', () => {
     document.body.innerHTML = '';
   });
 
-  it('offers New project and Delete for the open project', () => {
+  const openMenu = $parent => {
+    $parent.querySelector('[data-action="menu"]').click();
+    return document.querySelector('[role="menuitem"][data-id="delete"]');
+  };
+
+  it('offers New project, and Delete only in the project menu', () => {
     const { $parent, onDelete } = open('song');
-    const $delete = $parent.querySelector('[data-action="delete"]');
 
     expect($parent.querySelector('[data-action="add"]').textContent).toContain(LABEL.NEW_PROJECT);
-    expect($delete.textContent).toContain(LABEL.DELETE);
+    expect($parent.textContent).not.toContain(LABEL.DELETE);
+
+    const $delete = openMenu($parent);
+    expect($delete.textContent).toContain(LABEL.DELETE_PROJECT);
     expect($delete.disabled).toBe(false);
 
     $delete.click();
@@ -38,10 +45,12 @@ describe('createProjectSelector', () => {
   });
 
   it('does not delete the default project', () => {
-    const { $parent } = open(WORKSPACE.DEFAULT_UUID);
-    const $delete = $parent.querySelector('[data-action="delete"]');
+    const { $parent, onDelete } = open(WORKSPACE.DEFAULT_UUID);
+    const $delete = openMenu($parent);
 
     expect($delete.disabled).toBe(true);
     expect($delete.dataset.tooltip).toBe(LABEL.DELETE_PROJECT_DEFAULT);
+    $delete.click();
+    expect(onDelete).not.toHaveBeenCalled();
   });
 });

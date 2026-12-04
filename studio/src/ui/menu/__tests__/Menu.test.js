@@ -51,6 +51,19 @@ describe('createMenu', () => {
     expect(actions()[1].disabled).toBe(true);
   });
 
+  it('says why a disabled action is off', () => {
+    menu.destroy();
+    menu = createMenu({
+      anchor: $anchor,
+      label: 'Options',
+      items: () => [{ id: 'delete', label: 'Delete', disabled: true, tooltip: 'Not this one' }],
+      onSelect
+    });
+    menu.open();
+
+    expect(actions()[0].dataset.tooltip).toBe('Not this one');
+  });
+
   it('reports the action chosen and closes', () => {
     menu.open();
 

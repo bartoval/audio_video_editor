@@ -177,7 +177,8 @@
 
   /* Layout */
   --cursor-size: 18px;
-  --row-track-size: 88px;
+  /* Music rows (ADR 018): 60px; video projects set their own (layout.css) */
+  --row-track-size: 60px;
   --timeline-min-height: 320px;
   /* Music projects: the library/Inspector and player column beside the timeline */
   --music-column-width: 420px;
