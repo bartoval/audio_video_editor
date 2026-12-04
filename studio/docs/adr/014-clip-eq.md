@@ -44,7 +44,7 @@ The curve is drawn from the formulas the browser uses for `BiquadFilterNode` (Au
 
 ### 4. In the Inspector
 
-The Inspector always shows the clip's **EQ**. A clip without one shows a new, flat EQ, as if nothing were done: moving a point gives it one; **Reset** takes it away again. **Bypass** turns it off.
+The Inspector always shows the clip's **EQ**. A clip without one shows a new, flat EQ, as if nothing were done: moving a point gives it one; **Reset** takes it away again. Its switch turns it off (bypass). It is the Inspector's first effect slot (ADR 017): closed, it shows what it does (Off, Flat, 2 bands).
 
 - **Points:** each point sits on the curve, where its band is, also a band turned off (dashed): no point ever leaves the line. A click selects; dragging (past 3 px) moves the point with the pointer: frequency, and the gain that puts the curve there with what the other bands add (a cut, a notch or a band turned off: frequency only). The wheel changes Q; arrows move the focused point, Delete removes it. A double click on a point does nothing (two quick clicks turned bands off by accident); a band is turned on or off with its switch. Points have no tooltip: their values change while dragged, and the band's fields show them.
 - **The selected band** shows its type, frequency, gain and Q as fields, its switch, **Listen** and a button to remove it. Typing is heard; leaving the field keeps it.

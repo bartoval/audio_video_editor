@@ -267,7 +267,7 @@ describe('Inspector', () => {
       const $gainValue = document.querySelector('[data-ref="gainValue"]');
 
       expect($pitch.value).toBe('3');
-      expect($pitchValue.textContent).toBe('3');
+      expect($pitchValue.textContent).toBe('+3 st');
       expect($speed.value).toBe('125'); // 1/0.8 * 100 = 125
       expect($speedValue.textContent).toBe('125%');
       expect($gain.value).toBe('80');
@@ -290,14 +290,24 @@ describe('Inspector', () => {
       await vi.waitFor(() => expect($source()).toBe('take 3.wav · 00:10.000–00:30.000'));
     });
 
-    it('keeps the details in place without a selection, empty', () => {
-      const mockContainer = { getSelected: () => null };
+    it('shows the fades in one line, a row that opens their fields', () => {
+      const $toggle = document.querySelector('[data-ref="fadesToggle"]');
+      const $summary = document.querySelector('[data-ref="fadesSummary"]');
+      inspector.set({ getSelected: () => null });
+      expect($toggle.disabled).toBe(true);
 
-      inspector.set(mockContainer);
+      const zone = createMockZone({
+        getFades: () => ({ fadeIn: 0.5, fadeOut: 1.2, fadeInCurve: 'log', fadeOutCurve: 'linear' })
+      });
+      inspector.set({ getSelected: () => zone });
 
-      const $trackInfo = document.querySelector('[data-ref="trackInfo"]');
-      expect($trackInfo.querySelectorAll('.inspector-info-row')).toHaveLength(3);
-      expect($trackInfo.textContent).toContain('—');
+      expect($summary.textContent).toBe('in 0.5 s smooth · out 1.2 s linear');
+      expect(document.querySelector('[data-ref="fades"]').hidden).toBe(true);
+
+      $toggle.click();
+      expect($toggle.getAttribute('aria-expanded')).toBe('true');
+      expect(document.querySelector('[data-ref="fades"]').hidden).toBe(false);
+      expect(document.querySelector('[data-ref="fadeIn"]').value).toBe('0.5');
     });
   });
 
@@ -356,13 +366,75 @@ describe('Inspector', () => {
     it("keeps the clip's EQ in the draft, until Apply changes", () => {
       // A clip without an EQ shows a flat one: bypassing it gives the clip one
       const bypassed = { ...createEq(), on: false };
-      document.querySelector('.eq [data-ref="bypass"]').click();
+      document.querySelector('.eq [data-ref="on"]').click();
 
       expect(mockZone.preview).toHaveBeenLastCalledWith({ eq: bypassed });
       expect(project.execute).not.toHaveBeenCalled();
+      // Its slot says it changed, and the footer counts it
+      expect(document.querySelector('.eq [data-ref="changed"]').hidden).toBe(false);
+      expect(document.querySelector('[data-ref="changes"]').textContent).toBe(
+        LABEL.INSPECTOR_CHANGES(1)
+      );
 
       apply();
       expect(sent()).toEqual([{ type: 'clip.setEq', clipId: 'clip-1', eq: bypassed }]);
+    });
+
+    it('marks each changed setting and counts the changes; one brought back is none', () => {
+      const dot = field => document.querySelector(`[data-changed="${field}"]`);
+      const $changes = document.querySelector('[data-ref="changes"]');
+      expect($changes.textContent).toBe(LABEL.INSPECTOR_CHANGES(0));
+      expect(dot('pitch').hidden).toBe(true);
+
+      fireEvent.change(document.querySelector('[data-ref="pitch"]'), { target: { value: '5' } });
+      fireEvent.change(document.querySelector('[data-ref="pan"]'), { target: { value: '20' } });
+      fireEvent.change(document.querySelector('[data-ref="fadeIn"]'), { target: { value: '1' } });
+
+      expect(dot('pitch').hidden).toBe(false);
+      expect(dot('pan').hidden).toBe(false);
+      expect(dot('fadeIn').hidden).toBe(false);
+      expect(dot('fades').hidden).toBe(false);
+      expect(dot('gain').hidden).toBe(true);
+      expect($changes.textContent).toBe(LABEL.INSPECTOR_CHANGES(3));
+
+      // Back where the project has them: nothing to apply
+      fireEvent.change(document.querySelector('[data-ref="pitch"]'), { target: { value: '0' } });
+      fireEvent.change(document.querySelector('[data-ref="pan"]'), { target: { value: '0' } });
+      fireEvent.change(document.querySelector('[data-ref="fadeIn"]'), { target: { value: '0' } });
+
+      expect(dot('pitch').hidden).toBe(true);
+      expect($changes.textContent).toBe(LABEL.INSPECTOR_CHANGES(0));
+      expect(canApply()).toBe(false);
+    });
+
+    it('compares Before and After: the clip as applied, then with the changes', () => {
+      const tab = id => document.querySelector(`.inspector-hear [data-tab="${id}"]`);
+      const $hearing = () => document.querySelector('[data-ref="hearing"]').textContent;
+      // Nothing changed: the two sound the same
+      expect(tab('before').disabled).toBe(true);
+      expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_CLIP);
+
+      fireEvent.input(document.querySelector('[data-ref="gain"]'), { target: { value: '80' } });
+      expect(tab('before').disabled).toBe(false);
+      expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_AFTER);
+
+      tab('before').click();
+      expect(mockZone.revert).toHaveBeenCalledTimes(1);
+      expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_BEFORE);
+      // The draft stays, to hear again or apply
+      expect(document.querySelector('[data-ref="gainValue"]').textContent).toBe('80%');
+      expect(canApply()).toBe(true);
+
+      tab('after').click();
+      expect(mockZone.preview).toHaveBeenLastCalledWith({ gain: 0.8 });
+      expect(tab('after').getAttribute('aria-selected')).toBe('true');
+
+      // A change while hearing Before: back to After, with the whole draft
+      tab('before').click();
+      fireEvent.change(document.querySelector('[data-ref="pan"]'), { target: { value: '-50' } });
+      expect(mockZone.preview).toHaveBeenLastCalledWith({ gain: 0.8, pan: -0.5 });
+      expect(tab('after').getAttribute('aria-selected')).toBe('true');
+      expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_AFTER);
     });
 
     it('drops the draft on Cancel, and when another clip is chosen', () => {
@@ -398,7 +470,7 @@ describe('Inspector', () => {
 
       fireEvent.input($pitch, { target: { value: '-3' } });
 
-      expect($pitchValue.textContent).toBe('-3');
+      expect($pitchValue.textContent).toBe('-3 st');
     });
 
     it('displays speed as percentage', () => {
@@ -462,14 +534,15 @@ describe('Inspector', () => {
     });
 
     it('updates when the selected clip finishes rendering, with no other change', () => {
-      const $info = () => document.querySelector('[data-ref="trackInfo"]').textContent;
+      // A fade can be as long as the clip
+      const $fadeIn = () => document.querySelector('[data-ref="fadeIn"]');
       zone.getDuration.mockReturnValue(13);
 
       EventService.emitLocal(EVENT.CLIP_AUDIO_CHANGED, { clip: createMockZone() });
-      expect($info()).not.toContain('00:13');
+      expect($fadeIn().max).toBe('20');
 
       EventService.emitLocal(EVENT.CLIP_AUDIO_CHANGED, { clip: zone });
-      expect($info()).toContain('00:13');
+      expect($fadeIn().max).toBe('13');
     });
 
     it('pausing keeps the position and playing resumes from it', async () => {

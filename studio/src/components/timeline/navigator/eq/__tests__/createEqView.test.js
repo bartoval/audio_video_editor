@@ -12,6 +12,7 @@ describe('createEqView', () => {
   let eq;
   let selected;
   let edited;
+  let changed;
   let enabled;
   let playing;
   let levels;
@@ -41,6 +42,7 @@ describe('createEqView', () => {
     eq = signal(createEq());
     selected = signal(null);
     edited = signal(false);
+    changed = signal(false);
     enabled = signal(true);
     playing = signal(false);
     levels = null;
@@ -61,6 +63,7 @@ describe('createEqView', () => {
       eq,
       selected,
       edited,
+      changed,
       enabled,
       playing,
       spectrum: { read: () => levels },
@@ -97,7 +100,7 @@ describe('createEqView', () => {
     enabled.set(false);
     expect(view.el.hidden).toBe(false);
     expect(view.el.classList.contains('is-disabled')).toBe(true);
-    expect(ref('bypass').disabled).toBe(true);
+    expect(ref('on').disabled).toBe(true);
     expect(ref('reset').disabled).toBe(true);
   });
 
@@ -259,11 +262,37 @@ describe('createEqView', () => {
     ref('bandOn').click();
     expect(callbacks.onBandToggle).toHaveBeenCalledWith(0);
 
-    ref('bypass').click();
+    ref('on').click();
     expect(callbacks.onBypass).toHaveBeenCalled();
     eq.set({ ...createEq(), on: false });
-    expect(ref('bypass').getAttribute('aria-pressed')).toBe('true');
+    expect(ref('on').checked).toBe(false);
+    expect(ref('summary').textContent).toBe(LABEL.EQ_SUMMARY_OFF);
     expect(ref('graph').classList.contains('is-bypassed')).toBe(true);
+  });
+
+  it('is a slot that opens and closes, with what it does and a dot when changed', () => {
+    // Closed at first: what it does is in its head
+    expect(ref('toggle').getAttribute('aria-expanded')).toBe('false');
+    expect(ref('body').hidden).toBe(true);
+    expect(ref('summary').textContent).toBe(LABEL.EQ_SUMMARY_FLAT);
+    expect(ref('changed').hidden).toBe(true);
+
+    const bands = createEq().bands.map((band, index) =>
+      index === 1 ? { ...band, gain: 3 } : band
+    );
+    eq.set({ on: true, bands });
+    changed.set(true);
+    expect(ref('summary').textContent).toBe(LABEL.EQ_SUMMARY_BANDS(1));
+    expect(ref('changed').hidden).toBe(false);
+
+    ref('toggle').click();
+    expect(ref('toggle').getAttribute('aria-expanded')).toBe('true');
+    expect(ref('body').hidden).toBe(false);
+
+    ref('toggle').click();
+    expect(ref('body').hidden).toBe(true);
+    // Closed, it still says what it does
+    expect(ref('summary').textContent).toBe(LABEL.EQ_SUMMARY_BANDS(1));
   });
 
   it('draws what plays under the curve only while something plays', async () => {

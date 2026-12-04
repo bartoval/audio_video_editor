@@ -11,6 +11,7 @@ import { playbackStore } from '../../../../store';
 import { audioRecord } from '../../../../services/local/LocalMedia';
 import { getUuid } from '../../../../services/workspace';
 import { formatDuration } from '../../../../lib';
+import { DEFAULT_FADE_CURVE } from '../../../../project/fades';
 
 /** @typedef {import('../../../../project/model').Clip} Clip */
 
@@ -35,6 +36,48 @@ const draftCommands = ({ pitch, stretch, gain, pan, eq, ...rest }) => {
   ].filter(Boolean);
 };
 
+/**
+ * Two values of a clip field are the same: plain data, as the project keeps it
+ * @param {unknown} a
+ * @param {unknown} b
+ */
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Which of the Inspector's fields the draft changes: a value not the project's. Moved and
+ * brought back is no change.
+ * @param {any} zone - the selected clip
+ * @param {Partial<Clip>} draft
+ * @returns {Record<string, boolean>}
+ */
+const changedFields = (zone, draft) => {
+  const fades = zone.getFades?.() ?? {};
+  const committed = {
+    pitch: zone.getPitch?.() ?? 0,
+    stretch: zone.getSpeed?.() ?? 1,
+    gain: zone.getGain?.() ?? 1,
+    pan: zone.getPan?.() ?? 0,
+    eq: zone.getClip?.()?.eq ?? null,
+    // A clip without a fade's curve plays the smooth one
+    fadeIn: fades.fadeIn ?? 0,
+    fadeOut: fades.fadeOut ?? 0,
+    fadeInCurve: fades.fadeInCurve ?? DEFAULT_FADE_CURVE,
+    fadeOutCurve: fades.fadeOutCurve ?? DEFAULT_FADE_CURVE
+  };
+  const differs = (/** @type {string} */ field) =>
+    field in draft && !same(draft[field], committed[field]);
+
+  return {
+    pitch: differs('pitch'),
+    speed: differs('stretch'),
+    gain: differs('gain'),
+    fadeIn: differs('fadeIn') || differs('fadeInCurve'),
+    fadeOut: differs('fadeOut') || differs('fadeOutCurve'),
+    eq: differs('eq'),
+    pan: differs('pan')
+  };
+};
+
 /** Orchestrates Inspector state, store subscriptions and playback */
 export default class InspectorPresenter {
   #view = null;
@@ -47,11 +90,19 @@ export default class InspectorPresenter {
    * Apply changes keeps them in one undo step, Cancel drops them
    */
   #draft = {};
+  /**
+   * @type {'before' | 'after'} what the clip plays: as the project has it, or with the draft.
+   * Before puts the project's clip back for a moment; the draft stays, and a change goes back
+   * to After.
+   */
+  #hearing = 'after';
   /** The selected clip and its EQ with the draft over it: the EQ follows them */
   /** @type {import('../../../../lib/signal').Signal<string | null>} */
   #shownClipId = signal(/** @type {string | null} */ (null));
   /** @type {import('../../../../lib/signal').Signal<import('../../../../project/eq').Eq | null>} */
   #shownEq = signal(/** @type {import('../../../../project/eq').Eq | null} */ (null));
+  /** The draft's EQ is not the project's: its slot shows a dot */
+  #eqChanged = signal(false);
   /** File names of library audio, by id: read once, for the clip's source */
   /** @type {Map<string, string>} */
   #fileNames = new Map();
@@ -78,12 +129,14 @@ export default class InspectorPresenter {
       onPlayClick: () => this.#handlePlayClick(),
       onApply: () => this.#apply(),
       onCancel: () => this.#discard(),
-      onSeek: time => this.#preview.seek(time)
+      onSeek: time => this.#preview.seek(time),
+      onHear: side => this.#hear(side)
     });
     const timelinePlaying = fromStore(playbackStore, () => playbackStore.getState().isPlaying);
     this.#eq = new EqPresenter(this.#view.getEqContainer(), {
       clipId: this.#shownClipId,
       eq: this.#shownEq,
+      changed: this.#eqChanged,
       playing: computed(() => this.#preview.playing.get() || timelinePlaying.get()),
       // A band being dragged is heard at once, on the timeline and in the preview; letting
       // go puts the EQ in the draft
@@ -186,7 +239,41 @@ export default class InspectorPresenter {
     }
 
     this.#draft = { ...this.#draft, ...fields };
-    zone.preview(fields);
+
+    if (this.#hearing === 'before') {
+      this.#hearing = 'after';
+      zone.preview(this.#draft);
+    } else {
+      zone.preview(fields);
+    }
+
+    this.#updateView();
+  }
+
+  /**
+   * Hear the clip as the project has it (before) or with the draft (after), to compare.
+   * A new pitch or speed renders the audio again: the preview starts over.
+   * @param {'before' | 'after'} side
+   */
+  #hear(side) {
+    const zone = this.#selectedZone;
+
+    if (!zone || side === this.#hearing) {
+      return;
+    }
+
+    this.#hearing = side;
+
+    if (side === 'before') {
+      zone.revert();
+    } else {
+      zone.preview(this.#draft);
+    }
+
+    if ('pitch' in this.#draft || 'stretch' in this.#draft) {
+      this.#stopPreview();
+    }
+
     this.#updateView();
   }
 
@@ -224,6 +311,7 @@ export default class InspectorPresenter {
     }
 
     this.#draft = {};
+    this.#hearing = 'after';
     zone.revert();
     this.#updateView();
   }
@@ -236,6 +324,7 @@ export default class InspectorPresenter {
 
     const changedAudio = 'pitch' in this.#draft || 'stretch' in this.#draft;
     this.#draft = {};
+    this.#hearing = 'after';
     this.#selectedZone?.revert();
     if (changedAudio) this.#stopPreview();
     this.#updateView();
@@ -306,11 +395,12 @@ export default class InspectorPresenter {
         gain: 100,
         pan: 0,
         fades: null,
-        trackInfo: null
+        duration: 0
       });
       batch(() => {
         this.#shownClipId.set(null);
         this.#shownEq.set(null);
+        this.#eqChanged.set(false);
       });
 
       return;
@@ -321,22 +411,20 @@ export default class InspectorPresenter {
     const stretch = draft.stretch ?? zone.getSpeed?.() ?? 1;
     const fades = { ...zone.getFades?.() };
     FADE_FIELDS.filter(field => field in draft).forEach(field => (fades[field] = draft[field]));
+    const changed = changedFields(zone, draft);
 
     this.#view?.setState({
       hasSelection: true,
-      hasDraft: Object.keys(draft).length > 0,
+      changed,
+      changes: Object.values(changed).filter(Boolean).length,
+      hearing: this.#hearing,
       clip: { name: zone.getLabel?.() ?? '', source: this.#sourceOf(zone) },
       pitch: draft.pitch ?? zone.getPitch?.() ?? 0,
       speed: Math.round((1 / (stretch || 1)) * 100),
       gain: Math.round((draft.gain ?? zone.getGain?.() ?? 1) * 100),
       pan: Math.round((draft.pan ?? zone.getPan?.() ?? 0) * 100),
       fades,
-      trackInfo: {
-        label: zone.getLabel?.() ?? 'Unknown',
-        duration: zone.getDuration?.() ?? 0,
-        start: zone.getStart?.() ?? 0,
-        end: zone.getEnd?.() ?? 0
-      }
+      duration: zone.getDuration?.() ?? 0
     });
 
     this.#view?.setWaveformDuration(zone.getDuration?.() ?? 0);
@@ -345,6 +433,7 @@ export default class InspectorPresenter {
     batch(() => {
       this.#shownClipId.set(zone.getId?.() ?? null);
       this.#shownEq.set('eq' in draft ? (draft.eq ?? null) : (zone.getClip?.()?.eq ?? null));
+      this.#eqChanged.set(changed.eq);
     });
     // A stretch or pitch replaces the clip's audio: draw the new one
     const audio = zone.getAudio?.()?.status()?.version ?? null;

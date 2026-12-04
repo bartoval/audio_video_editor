@@ -4,6 +4,8 @@
 
 Proposed (2026-12-04). Extends ADR 014 (clip EQ) and ADR 015 (mix, previews, automation); runs in ADR 016's mixer. Prototype: the "Inspector" artboard of the design canvas (private to the owner): https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU
 
+Built so far: the sections in signal order, the EQ as the one slot (summary, dot, switch, opens and closes), the change dots and the footer count, and Before/After without Match loudness. Before takes the draft's preview off the clip and After puts it back: volume, pan, fades and EQ switch at once while the clip plays; pitch and speed render the audio again, so the preview starts over. Still to build: the other slots, Match loudness, Range, the level meter and the bus.
+
 ## Context
 
 Studio edits existing sources. Level B, a single source or stem, needs dynamics (gate, compressor, de-esser), the EQ that exists, a fair way to compare a change with what was there, and an effect on part of a clip. ADR 014 set the path for every next clip effect: a field, a chain in `lib/audio`, a command, a section of the Inspector.

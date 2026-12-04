@@ -30,6 +30,16 @@ describe('createTabs', () => {
     expect(tab('c').querySelector('.tabs__badge').textContent).toBe('Soon');
   });
 
+  it('lets a tab be disabled and enabled again', () => {
+    tabs.setDisabled('b', true);
+    tab('b').click();
+    expect(tabs.getActive()).toBe('a');
+
+    tabs.setDisabled('c', false);
+    tab('c').click();
+    expect(tabs.getActive()).toBe('c');
+  });
+
   it('keeps only the selected tab in the Tab order', () => {
     expect(tab('a').tabIndex).toBe(0);
     expect(tab('b').tabIndex).toBe(-1);
