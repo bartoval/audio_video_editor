@@ -5,6 +5,8 @@
  * ring buffer: synthetic stereo audio, in memory or written by a producer worker.
  */
 
+import { RECORD, record, voiceRecords } from '../../../src/lib/audio/mixer/module.js';
+
 export const RATE = 48000;
 export const EDGE_FADE = 0.004;
 const STEMS = ['drums', 'bass', 'other', 'vocals'];
@@ -69,39 +71,44 @@ export function stemTable(stem, frames) {
 
 /**
  * The plan in a mixer: one ring voice per clip, the voices summed in the order of their ids
- * @param {ReturnType<import('../../../src/lib/audio/mixer/module.js').createMixer>} mixer
+ * @param {import('../../../src/lib/audio/mixer/module.js').MixerInstance} instance - init'ed
+ * @param {import('../../../src/lib/audio/mixer/module.js').Heap} heap
  * @param {Array<{ id: string, stem: number, start: number, seconds: number }>} clips
  * @param {{ eq: boolean, ringFrames: number }} options
  * @returns {Array<{ pointer: number, countIndex: number, stem: number, start: number, frames: number }>}
  */
-export function planRings(mixer, clips, { eq, ringFrames }) {
-  mixer.reset();
-  mixer.init(RATE, EDGE_FADE);
+export function planRings(instance, heap, clips, { eq, ringFrames }) {
   const sorted = [...clips].sort((a, b) => (a.id < b.id ? -1 : 1));
+  const records = [record(RECORD.EDGE, -1, [EDGE_FADE])];
   const rings = sorted.map((clip, order) => {
-    const [pointer] = mixer.reserveFloats(ringFrames * 2);
-    const voice = mixer.addVoice({
-      order,
-      data: pointer,
-      channels: 2,
-      ringFrames,
-      clip: {
+    const pointer = heap.alloc(ringFrames * 8);
+    const count = heap.alloc(4);
+    const frames = Math.round(clip.seconds * RATE);
+    records.push(
+      ...voiceRecords(order, {
         start: clip.start,
-        source: { start: 0, end: clip.seconds },
+        offset: 0,
+        length: frames,
+        duration: clip.seconds,
+        muted: false,
+        order,
         gain: 0.1,
         pan: 0,
-        eq: eq ? EQ : null
-      }
-    });
+        fades: { in: 0, out: 0, inCurve: 'log', outCurve: 'log' },
+        eq: eq ? EQ : null,
+        solo: null
+      }),
+      record(RECORD.VOICE_SOURCE, order, [pointer, 2, 0, ringFrames, count, 1])
+    );
     return {
       pointer,
-      countIndex: mixer.ringCountIndex(voice),
+      countIndex: count / 4,
       stem: clip.stem,
       start: Math.round(clip.start * RATE),
-      frames: Math.round(clip.seconds * RATE)
+      frames
     };
   });
-  mixer.commit();
+  instance.apply(heap, records);
   return rings;
 }
 

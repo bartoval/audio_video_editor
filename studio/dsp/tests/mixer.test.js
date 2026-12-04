@@ -9,7 +9,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { createMixer, planProject, render } from '../../src/lib/audio/mixer/module.js';
+import {
+  OfflineMixer,
+  RECORD,
+  copySource,
+  createInstance,
+  createMemory,
+  record,
+  sourceRecord,
+  voiceRecords
+} from '../../src/lib/audio/mixer/module.js';
 import { referenceMix } from '../../tests/integration/referenceMixer.js';
 import { createClip, createProject } from '../../src/project';
 import { fadeGain, fitFades, withEdgeFades } from '../../src/project/fades';
@@ -124,13 +133,55 @@ function project({ curves, edgeFades }) {
   };
 }
 
-const mixer = createMixer(bytes);
+const mixer = new OfflineMixer(bytes, { sampleRate: RATE, maxBytes: 256 << 20 });
+
+/**
+ * A project's plan in the mixer: each library file copied once, a voice per clip, summed in the
+ * order of the clip ids
+ */
+function plan(p, lib, edgeFade) {
+  mixer.reset();
+  const records = [record(RECORD.EDGE, -1, [p.edgeFades === false ? 0 : edgeFade])];
+  const copied = new Map();
+  Object.keys(p.clips)
+    .sort()
+    .forEach((id, order) => {
+      const clip = p.clips[id];
+      const file = lib[clip.audioId];
+      if (!copied.has(clip.audioId))
+        copied.set(clip.audioId, copySource(mixer.heap, mixer.memory, file));
+      const first = Math.round(clip.source.start * RATE);
+      const last = Math.min(Math.round(clip.source.end * RATE), file.length);
+      records.push(
+        ...voiceRecords(order, {
+          start: clip.start,
+          offset: first,
+          length: Math.max(0, last - first),
+          duration: (clip.source.end - clip.source.start) * clip.stretch,
+          muted: clip.muted,
+          order,
+          gain: clip.gain,
+          pan: clip.pan,
+          fades: {
+            in: clip.fadeIn,
+            out: clip.fadeOut,
+            inCurve: clip.fadeInCurve,
+            outCurve: clip.fadeOutCurve
+          },
+          eq: clip.eq,
+          solo: null
+        }),
+        sourceRecord(order, copied.get(clip.audioId), file.numberOfChannels, file.length, true)
+      );
+    });
+  mixer.apply(records);
+}
 
 /** The module's mix of a project from `from` to `to` seconds */
 function wasmMix(p, { from = 0, to }) {
-  planProject(mixer, p, library, { sampleRate: RATE, edgeFade: EDGE_FADE });
+  plan(p, library, EDGE_FADE);
   const fromFrame = Math.round(from * RATE);
-  return render(mixer, fromFrame, Math.round(to * RATE) - fromFrame);
+  return mixer.render(fromFrame, Math.round(to * RATE) - fromFrame);
 }
 
 const maxDifference = ([l1, r1], [l2, r2]) => {
@@ -296,13 +347,8 @@ function impulseResponse(band, frames = 1 << 16) {
       })
     }
   };
-  planProject(
-    mixer,
-    p,
-    { imp: buffer([left, new Float32Array(frames)]) },
-    { sampleRate: RATE, edgeFade: 0 }
-  );
-  return render(mixer, 0, frames)[0];
+  plan(p, { imp: buffer([left, new Float32Array(frames)]) }, 0);
+  return mixer.render(0, frames)[0];
 }
 
 const BANDS = [
@@ -387,20 +433,15 @@ describe('tails', () => {
         })
       }
     };
-    planProject(
-      mixer,
-      p,
-      { i: buffer([left, new Float32Array(frames)]) },
-      { sampleRate: RATE, edgeFade: 0 }
-    );
+    plan(p, { i: buffer([left, new Float32Array(frames)]) }, 0);
 
     // The module's output, block by block, until the voice is released
-    mixer.seek(0);
+    mixer.apply([record(RECORD.PLAY, -1, [0], 0)]);
     const out = [];
     let released = -1;
     for (let block = 0; block < 4000 && released < 0; block++) {
-      out.push(...mixer.process()[0]);
-      if (mixer.playingVoices() === 0) released = (block + 1) * 128;
+      out.push(...mixer.instance.process(block * 128)[0]);
+      if (mixer.status().sounding === 0) released = (block + 1) * 128;
     }
 
     // The same filters in plain JS double precision, run far longer
@@ -435,7 +476,7 @@ describe('tails', () => {
 
 describe("the module's own math", () => {
   it('computes sin, cos and exp within a few units of the last place of JS Math', () => {
-    const { dm_sin, dm_cos, dm_exp } = mixer.exports;
+    const { dm_sin, dm_cos, dm_exp } = mixer.instance.exports;
     let worst = 0;
     for (let i = 0; i <= 20000; i++) {
       const x = (i / 20000) * 2 * Math.PI;
@@ -448,11 +489,14 @@ describe("the module's own math", () => {
 });
 
 describe('determinism', () => {
+  // The fixture runs on its own instance and memory: it builds its plan inside the module
+  const fixtures = createInstance(bytes, createMemory(256 << 20));
+
   const fixture = (from, seconds) => {
-    const pointer = mixer.exports.fx_render(from, seconds) >>> 0;
-    const frames = mixer.exports.fx_frames();
+    const pointer = fixtures.exports.fx_render(from, seconds) >>> 0;
+    const frames = fixtures.exports.fx_frames();
     // A copy out of the shared memory: hashing reads a plain buffer
-    return Uint8Array.from(new Uint8Array(mixer.memory.buffer, pointer, frames * 8));
+    return Uint8Array.from(new Uint8Array(fixtures.memory.buffer, pointer, frames * 8));
   };
   const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 

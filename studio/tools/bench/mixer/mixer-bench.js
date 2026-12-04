@@ -70,7 +70,7 @@ window.realtimeBench = async ({
     worker.postMessage({
       memory,
       rings: setup.rings,
-      playheadIndex: setup.playheadIndex,
+      statusAddress: setup.statusAddress,
       ringFrames,
       from: fromFrame
     });

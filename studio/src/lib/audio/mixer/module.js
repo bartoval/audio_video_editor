@@ -1,189 +1,540 @@
+// @ts-check
+
 /**
- * The WASM mixer from JavaScript: its memory (shared, so a worker can fill its ring buffers),
- * its instance, and its plan made from clips. Works in Node, a Worker and an AudioWorklet
- * (synchronous instantiation from bytes).
+ * The WASM mixer from JavaScript (ADR 016): the records it reads, its memory, its instance, and
+ * the main thread's side of a running mixer (the command queue, the status, the taps). The
+ * layout mirrors dsp/src/abi.h; ABI_VERSION must equal the module's.
  */
 
+export const ABI_VERSION = 1;
 export const BLOCK = 128;
+
+export const RECORD = Object.freeze({
+  COMMIT: 1,
+  PLAN: 2,
+  EDGE: 3,
+  VOICE_SOURCE: 10,
+  VOICE_PLACE: 11,
+  VOICE_MIX: 12,
+  VOICE_FADES: 13,
+  VOICE_EQ: 14,
+  VOICE_BAND: 15,
+  VOICE_LISTEN: 16,
+  VOICE_REMOVE: 17,
+  TAP: 18,
+  PLAY: 20,
+  PAUSE: 21,
+  AUDITION_PLAY: 22,
+  AUDITION_STOP: 23
+});
+
+export const TRANSPORT = Object.freeze({ STOPPED: 0, WAITING: 1, PLAYING: 2, STOPPING: 3 });
+export const AUDITION = Object.freeze({ IDLE: 0, AUDITIONING: 1, ENDED: 2 });
+
+const RECORD_BYTES = 64;
+const QUEUE_RECORDS = 4096;
+const QUEUE_HEADER = 64;
+export const VOICE_TAP_FRAMES = 1 << 13;
+export const MASTER_TAP_FRAMES = 1 << 15;
+const MASTER_TAP_BLOCKS = MASTER_TAP_FRAMES / BLOCK;
+/** The module's own data and stack fit in its first 16 MiB (the linker's initial memory) */
+const INITIAL_PAGES = 256;
 const PAGE = 65536;
-/** The module asks for 8 MB to start with (its plan and its stack); it grows from there */
-const INITIAL_PAGES = 128;
-const MAX_PAGES = 65536;
 
 const CURVES = { linear: 0, log: 1, s: 2 };
 const BAND_TYPES = { highpass: 0, lowshelf: 1, peaking: 2, notch: 3, highshelf: 4, lowpass: 5 };
 
-/** Memory for one mixer, shared */
-export const createMemory = () =>
-  new WebAssembly.Memory({ initial: INITIAL_PAGES, maximum: MAX_PAGES, shared: true });
+/**
+ * @typedef {{ type: number, index?: number, frame?: number, v?: number[] }} MixerRecord
+ * @typedef {{ queue: number, status: number, taps: number, heap: number }} MixerLayout
+ */
+
+/** The mixer was built for another ABI than this JavaScript: a stale cached file */
+export class StaleModuleError extends Error {}
 
 /**
- * @param {BufferSource | WebAssembly.Module} bytes - the module, or its bytes
- * @param {WebAssembly.Memory} [memory]
+ * Shared memory for one mixer, up to `maxBytes`
+ * @param {number} maxBytes
  */
-export function createMixer(bytes, memory = createMemory()) {
+export const createMemory = maxBytes =>
+  new WebAssembly.Memory({
+    initial: INITIAL_PAGES,
+    maximum: Math.max(INITIAL_PAGES, Math.ceil(maxBytes / PAGE)),
+    shared: true
+  });
+
+/**
+ * The module's instance on a memory: only one may run code on it (each has its stack at the same
+ * address)
+ * @param {BufferSource | WebAssembly.Module} bytes
+ * @param {WebAssembly.Memory} memory
+ */
+export function createInstance(bytes, memory) {
   const module = bytes instanceof WebAssembly.Module ? bytes : new WebAssembly.Module(bytes);
-  const { exports } = new WebAssembly.Instance(module, { env: { memory } });
-  const at = pointer => pointer >>> 0;
-  const floats = (pointer, length) => new Float32Array(memory.buffer, at(pointer), length);
+  const exports = /** @type {any} */ (
+    new WebAssembly.Instance(module, { env: { memory } }).exports
+  );
+  if (exports.mx_abi() !== ABI_VERSION) {
+    throw new StaleModuleError(`Mixer ABI ${exports.mx_abi()}, expected ${ABI_VERSION}`);
+  }
+  /** @type {MixerLayout} */
+  const layout = {
+    queue: exports.mx_queue() >>> 0,
+    status: exports.mx_status() >>> 0,
+    taps: exports.mx_taps() >>> 0,
+    heap: exports.mx_heap_base() >>> 0
+  };
 
   return {
     exports,
     memory,
-
-    /** @param {number} sampleRate @param {number} edgeFade - seconds, 0: none */
-    init(sampleRate, edgeFade) {
-      exports.mx_init(sampleRate, edgeFade);
+    layout,
+    /** @param {number} sampleRate */
+    init(sampleRate) {
+      exports.mx_init(sampleRate);
     },
-
-    reset() {
-      exports.mx_reset();
-    },
-
-    /** Floats set aside in the module's memory: [address, view] */
-    reserveFloats(count) {
-      const pointer = at(exports.mx_reserve(count * 4));
-      if (!pointer) throw new Error(`The mixer could not set aside ${count * 4} bytes`);
-      return [pointer, floats(pointer, count)];
-    },
-
     /**
-     * A voice: a clip of an interleaved source in the module's memory
-     * @param {object} voice
-     * @param {number} voice.order - its place in the sum (clips sorted by id)
-     * @param {number} voice.data - address of the source
-     * @param {number} voice.channels
-     * @param {number} [voice.fileFrames] - memory source: its frames
-     * @param {number} [voice.ringFrames] - ring source: its size, a power of two
-     * @param {object} voice.clip - start, source {start, end}, gain, pan, fadeIn, fadeOut,
-     *   fadeInCurve, fadeOutCurve, as the project has them
+     * One block: [left, right], views into the memory, valid until the next block
+     * @param {number} contextFrame
      */
-    addVoice({ order, data, channels, fileFrames = 0, ringFrames = 0, clip }) {
-      const index = exports.mx_add_voice(
-        order,
-        data,
-        channels,
-        fileFrames,
-        ringFrames,
-        clip.start,
-        clip.source.start,
-        clip.source.end,
-        clip.gain,
-        clip.pan,
-        clip.fadeIn ?? 0,
-        CURVES[clip.fadeInCurve ?? 'log'],
-        clip.fadeOut ?? 0,
-        CURVES[clip.fadeOutCurve ?? 'log']
-      );
-      if (index < 0) throw new Error('Too many voices');
-      if (clip.eq?.on && clip.eq.bands.length) this.setEq(index, clip.eq.bands);
-      return index;
+    process(contextFrame) {
+      const pointer = exports.mx_process(contextFrame) >>> 0;
+      return [
+        new Float32Array(memory.buffer, pointer, BLOCK),
+        new Float32Array(memory.buffer, pointer + BLOCK * 4, BLOCK)
+      ];
     },
-
-    /** The bands of a voice's EQ, as project/eq.js has them */
-    setEq(voice, bands) {
-      const [pointer] = this.reserveFloats(bands.length * 12);
-      const values = new Float64Array(memory.buffer, pointer, bands.length * 6);
-      bands.forEach((band, index) =>
-        values.set(
-          [
-            BAND_TYPES[band.type],
-            band.frequency,
-            band.gain,
-            band.q,
-            band.slope ?? 12,
-            band.on ? 1 : 0
-          ],
-          index * 6
-        )
-      );
-      exports.mx_set_eq(voice, pointer, bands.length);
-    },
-
-    /** The frames written to a ring voice so far, an Int32Array index of the shared memory */
-    ringCountIndex(voice) {
-      return at(exports.mx_ring_count(voice)) / 4;
-    },
-
-    /** The timeline frame of the next block, published by the mixer (Int32Array index) */
-    playheadIndex() {
-      return at(exports.mx_playhead()) / 4;
-    },
-
-    commit() {
-      exports.mx_commit();
-    },
-
-    seek(frame) {
-      exports.mx_seek(frame);
-    },
-
-    /** One block: [left, right], views into the module's memory, valid until the next block */
-    process() {
-      const pointer = at(exports.mx_process());
-      return [floats(pointer, BLOCK), floats(pointer + BLOCK * 4, BLOCK)];
-    },
-
-    underruns: () => exports.mx_underruns() >>> 0,
-    playingVoices: () => exports.mx_playing_voices()
+    /**
+     * A group applied now, from the thread that runs the module
+     * @param {Heap} heap
+     * @param {MixerRecord[]} records
+     */
+    apply(heap, records) {
+      if (!records.length) return;
+      const address = heap.alloc(records.length * RECORD_BYTES);
+      if (address === null) throw new Error('The mixer has no memory left for its plan');
+      writeRecords(memory, address, records);
+      exports.mx_apply(address, records.length);
+      heap.free(address);
+    }
   };
+}
+
+/** @typedef {ReturnType<typeof createInstance>} MixerInstance */
+
+/**
+ * @param {number} type
+ * @param {number} [index]
+ * @param {number[]} [v]
+ * @param {number} [frame] - timeline frame to apply at, -1: the next block
+ * @returns {MixerRecord}
+ */
+export const record = (type, index = -1, v = [], frame = -1) => ({ type, index, frame, v });
+
+/**
+ * Records as the module reads them, from `address`
+ * @param {WebAssembly.Memory} memory
+ * @param {number} address
+ * @param {MixerRecord[]} records
+ */
+export function writeRecords(memory, address, records) {
+  const view = new DataView(memory.buffer);
+  records.forEach((item, i) => writeRecord(view, address + i * RECORD_BYTES, item));
 }
 
 /**
- * Plays a project's clips (no stretch or pitch) from AudioBuffer-like sources: each source copied
- * once into the module's memory, interleaved; the voices summed in the order of the clip ids
- * @param {ReturnType<typeof createMixer>} mixer
- * @param {{ clips: Record<string, object>, edgeFades?: boolean }} project
- * @param {Record<string, { sampleRate: number, length: number, numberOfChannels: number, getChannelData: (c: number) => Float32Array }>} library
- * @param {{ sampleRate: number, edgeFade: number }} options
+ * @param {DataView} view
+ * @param {number} at
+ * @param {MixerRecord} item
  */
-export function planProject(mixer, project, library, { sampleRate, edgeFade }) {
-  mixer.reset();
-  mixer.init(sampleRate, project.edgeFades === false ? 0 : edgeFade);
-
-  const copied = new Map();
-  const copy = audioId => {
-    if (!copied.has(audioId)) {
-      const file = library[audioId];
-      const channels = file.numberOfChannels;
-      const [pointer, view] = mixer.reserveFloats(file.length * channels);
-      for (let c = 0; c < channels; c++) {
-        const samples = file.getChannelData(c);
-        for (let i = 0; i < file.length; i++) view[i * channels + c] = samples[i];
-      }
-      copied.set(audioId, { pointer, channels, frames: file.length });
-    }
-    return copied.get(audioId);
-  };
-
-  const ids = Object.keys(project.clips).sort();
-  ids.forEach((id, order) => {
-    const clip = project.clips[id];
-    if (clip.muted) return;
-    const source = copy(clip.audioId);
-    mixer.addVoice({
-      order,
-      data: source.pointer,
-      channels: source.channels,
-      fileFrames: source.frames,
-      clip
-    });
-  });
-  mixer.commit();
+function writeRecord(view, at, { type, index = -1, frame = -1, v = [] }) {
+  view.setUint32(at, type, true);
+  view.setInt32(at + 4, index, true);
+  view.setBigInt64(at + 8, BigInt(Math.round(frame)), true);
+  for (let i = 0; i < 6; i++) view.setFloat64(at + 16 + i * 8, v[i] ?? 0, true);
 }
 
-/** The mix from `fromFrame` for `frames`, block by block: [left, right] */
-export function render(mixer, fromFrame, frames) {
-  const left = new Float32Array(frames);
-  const right = new Float32Array(frames);
-  mixer.seek(fromFrame);
-  for (let at = 0; at < frames; at += BLOCK) {
-    const [l, r] = mixer.process();
-    const count = Math.min(BLOCK, frames - at);
-    left.set(l.subarray(0, count), at);
-    right.set(r.subarray(0, count), at);
+/**
+ * JavaScript's part of the mixer's memory, above the module's own: first fit, 16-byte aligned,
+ * growing the memory up to its maximum. Owned by one thread.
+ */
+export class Heap {
+  /** @type {WebAssembly.Memory} */
+  #memory;
+  #base;
+  #top;
+  /** @type {Array<[number, number]>} free blocks: [address, bytes], by address */
+  #free = [];
+  /** @type {Map<number, number>} */
+  #used = new Map();
+
+  /**
+   * @param {WebAssembly.Memory} memory
+   * @param {number} base
+   */
+  constructor(memory, base) {
+    this.#memory = memory;
+    this.#base = align(base);
+    this.#top = this.#base;
   }
-  return [left, right];
+
+  /**
+   * @param {number} bytes
+   * @returns {number | null} address, null when the memory cannot grow that far
+   */
+  alloc(bytes) {
+    const size = align(Math.max(16, bytes));
+    const index = this.#free.findIndex(([, length]) => length >= size);
+    if (index >= 0) {
+      const [address, length] = this.#free[index];
+      if (length > size) this.#free[index] = [address + size, length - size];
+      else this.#free.splice(index, 1);
+      this.#used.set(address, size);
+      return address;
+    }
+    const end = this.#top + size;
+    const have = this.#memory.buffer.byteLength;
+    if (end > have) {
+      try {
+        this.#memory.grow(Math.ceil((end - have) / PAGE));
+      } catch {
+        return null;
+      }
+    }
+    const address = this.#top;
+    this.#top = end;
+    this.#used.set(address, size);
+    return address;
+  }
+
+  /** @param {number} address */
+  free(address) {
+    const size = this.#used.get(address);
+    if (size === undefined) return;
+    this.#used.delete(address);
+    this.#free.push([address, size]);
+    this.#free.sort((a, b) => a[0] - b[0]);
+    // Neighbours join, and the block at the top goes back to it
+    this.#free = this.#free.reduce((joined, block) => {
+      const last = joined.at(-1);
+      if (last && last[0] + last[1] === block[0]) last[1] += block[1];
+      else joined.push([...block]);
+      return joined;
+    }, /** @type {Array<[number, number]>} */ ([]));
+    const last = this.#free.at(-1);
+    if (last && last[0] + last[1] === this.#top) {
+      this.#top = last[0];
+      this.#free.pop();
+    }
+  }
+
+  /** Everything freed at once */
+  clear() {
+    this.#free = [];
+    this.#used.clear();
+    this.#top = this.#base;
+  }
+
+  /** Bytes in use */
+  get used() {
+    let total = 0;
+    this.#used.forEach(size => (total += size));
+    return total;
+  }
 }
 
-export { PAGE };
+/** @param {number} value */
+const align = value => (value + 15) & ~15;
+
+/**
+ * Copy an AudioBuffer-like source into the heap, interleaved: the address, or null without memory
+ * @param {Heap} heap
+ * @param {WebAssembly.Memory} memory
+ * @param {{ length: number, numberOfChannels: number, getChannelData: (c: number) => Float32Array }} audio
+ */
+export function copySource(heap, memory, audio) {
+  const channels = Math.min(2, audio.numberOfChannels);
+  const address = heap.alloc(audio.length * channels * 4);
+  if (address === null) return null;
+  const view = new Float32Array(memory.buffer, address, audio.length * channels);
+  for (let c = 0; c < channels; c++) {
+    const data = audio.getChannelData(c);
+    for (let i = 0; i < audio.length; i++) view[i * channels + c] = data[i];
+  }
+  return address;
+}
+
+/**
+ * A voice's records: where it plays, its gain and pan, its fades, its EQ and the band heard alone
+ * @param {number} slot
+ * @param {object} voice
+ * @param {number} voice.start - timeline seconds
+ * @param {number} voice.offset - its first frame in its audio
+ * @param {number} voice.length - frames it plays
+ * @param {number} voice.duration - seconds, for its fades
+ * @param {boolean} voice.muted
+ * @param {number} voice.order - its place in the sum
+ * @param {number} voice.gain
+ * @param {number} voice.pan
+ * @param {{ in: number, out: number, inCurve: string, outCurve: string }} voice.fades
+ * @param {import('../../../project/eq').Eq | null} voice.eq
+ * @param {import('../../../project/eq').EqBand | null} voice.solo
+ * @returns {MixerRecord[]}
+ */
+export function voiceRecords(
+  slot,
+  { start, offset, length, duration, muted, order, gain, pan, fades, eq, solo }
+) {
+  const bands = eq?.on ? eq.bands : [];
+  return [
+    record(RECORD.VOICE_PLACE, slot, [start, offset, length, duration, muted ? 1 : 0, order]),
+    record(RECORD.VOICE_MIX, slot, [gain, pan]),
+    record(RECORD.VOICE_FADES, slot, [
+      fades.in,
+      CURVES[/** @type {keyof typeof CURVES} */ (fades.inCurve)] ?? 1,
+      fades.out,
+      CURVES[/** @type {keyof typeof CURVES} */ (fades.outCurve)] ?? 1
+    ]),
+    record(RECORD.VOICE_EQ, slot, [bands.length]),
+    ...bands.map(band =>
+      record(RECORD.VOICE_BAND, slot, [
+        BAND_TYPES[band.type],
+        band.frequency,
+        band.gain,
+        band.q,
+        band.slope ?? 12,
+        band.on ? 1 : 0
+      ])
+    ),
+    listenRecord(slot, solo)
+  ];
+}
+
+/**
+ * Hear one band alone (as lib/audio/eq.js's Listen: a band-pass at its frequency, its width for
+ * peaks and notches), or the whole EQ again
+ * @param {number} slot
+ * @param {import('../../../project/eq').EqBand | null} band
+ */
+export const listenRecord = (slot, band) =>
+  record(RECORD.VOICE_LISTEN, slot, [
+    band ? 1 : 0,
+    band?.frequency ?? 1000,
+    band && (band.type === 'peaking' || band.type === 'notch') ? band.q : 1
+  ]);
+
+/**
+ * @param {number} slot
+ * @param {number} address
+ * @param {number} channels
+ * @param {number} frames
+ * @param {boolean} ready
+ */
+export const sourceRecord = (slot, address, channels, frames, ready) =>
+  record(RECORD.VOICE_SOURCE, slot, [address, channels, frames, 0, 0, ready ? 1 : 0]);
+
+/**
+ * The main thread's side of a mixer running elsewhere (the audio thread): it sends groups through
+ * the queue and reads the status and the taps
+ */
+export class MixerLink {
+  #memory;
+  #layout;
+  #sequence = 0;
+  /** @type {MixerRecord[][]} groups that did not fit yet, in order */
+  #backlog = [];
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  #retry;
+
+  /**
+   * @param {WebAssembly.Memory} memory
+   * @param {MixerLayout} layout
+   */
+  constructor(memory, layout) {
+    this.#memory = memory;
+    this.#layout = layout;
+  }
+
+  get layout() {
+    return this.#layout;
+  }
+
+  /**
+   * A group, applied at once by the mixer (at `frame`, a timeline frame, or the next block):
+   * its sequence number. A full queue keeps it, and the ones after it, for the next try.
+   * @param {MixerRecord[]} records
+   * @param {number} [frame]
+   */
+  send(records, frame = -1) {
+    const sequence = ++this.#sequence;
+    this.#backlog.push([...records, record(RECORD.COMMIT, -1, [sequence], frame)]);
+    this.#flush();
+    return sequence;
+  }
+
+  #flush() {
+    clearTimeout(this.#retry);
+    const header = new Uint32Array(this.#memory.buffer, this.#layout.queue, 2);
+    while (this.#backlog.length) {
+      const group = this.#backlog[0];
+      const written = Atomics.load(header, 0);
+      const read = Atomics.load(header, 1);
+      if (group.length > QUEUE_RECORDS) throw new Error('A group larger than the queue');
+      if (((written - read) >>> 0) + group.length > QUEUE_RECORDS) break;
+      const view = new DataView(this.#memory.buffer);
+      group.forEach((item, i) => {
+        const slot = (written + i) % QUEUE_RECORDS;
+        writeRecord(view, this.#layout.queue + QUEUE_HEADER + slot * RECORD_BYTES, item);
+      });
+      Atomics.store(header, 0, (written + group.length) >>> 0);
+      this.#backlog.shift();
+    }
+    if (this.#backlog.length) this.#retry = setTimeout(() => this.#flush(), 16);
+  }
+
+  /** What the mixer published after its last block */
+  status() {
+    const base = this.#layout.status;
+    const frames = new BigInt64Array(this.#memory.buffer, base, 3);
+    const values = new Int32Array(this.#memory.buffer, base + 24, 8);
+    return {
+      timelineFrame: Number(Atomics.load(frames, 0)),
+      contextFrame: Number(Atomics.load(frames, 1)),
+      auditionFrame: Number(Atomics.load(frames, 2)),
+      transport: Atomics.load(values, 0),
+      audition: Atomics.load(values, 1),
+      applied: Atomics.load(values, 2),
+      silenced: Atomics.load(values, 3),
+      underruns: Atomics.load(values, 4),
+      blocks: Atomics.load(values, 5),
+      sounding: Atomics.load(values, 6)
+    };
+  }
+
+  /** The tapped voice's last `frames` frames after its EQ, mixed to mono (oldest first) */
+  voiceTap(frames) {
+    const base = this.#layout.taps;
+    const written = Atomics.load(new Uint32Array(this.#memory.buffer, base, 1), 0);
+    const ring = new Float32Array(
+      this.#memory.buffer,
+      base + voiceRingOffset(),
+      VOICE_TAP_FRAMES * 2
+    );
+    const out = new Float32Array(frames);
+    for (let i = 0; i < frames; i++) {
+      const slot = ((written - frames + i) >>> 0) & (VOICE_TAP_FRAMES - 1);
+      out[i] = (ring[slot * 2] + ring[slot * 2 + 1]) / 2;
+    }
+    return out;
+  }
+
+  /** How many frames the master tap has written (they only grow) */
+  masterWritten() {
+    return Atomics.load(new Uint32Array(this.#memory.buffer, this.#layout.taps + 8, 1), 0);
+  }
+
+  /**
+   * The master's blocks from frame `from` (of the tap's count) to `to`: each with its context
+   * frame, its timeline frame (null while stopped) and its two channels
+   * @param {number} from
+   * @param {number} to
+   */
+  masterBlocks(from, to) {
+    const base = this.#layout.taps;
+    const contexts = new BigInt64Array(this.#memory.buffer, base + 16, MASTER_TAP_BLOCKS);
+    const timelines = new BigInt64Array(
+      this.#memory.buffer,
+      base + 16 + MASTER_TAP_BLOCKS * 8,
+      MASTER_TAP_BLOCKS
+    );
+    const ring = new Float32Array(
+      this.#memory.buffer,
+      base + masterRingOffset(),
+      MASTER_TAP_FRAMES * 2
+    );
+    const blocks = [];
+    for (let at = from; at < to; at += BLOCK) {
+      const slot = at & (MASTER_TAP_FRAMES - 1);
+      const block = slot / BLOCK;
+      const left = new Float32Array(BLOCK);
+      const right = new Float32Array(BLOCK);
+      for (let i = 0; i < BLOCK; i++) {
+        left[i] = ring[(slot + i) * 2];
+        right[i] = ring[(slot + i) * 2 + 1];
+      }
+      const timeline = timelines[block];
+      blocks.push({
+        frame: Number(contexts[block]),
+        timeline: timeline === -(2n ** 63n) ? null : Number(timeline),
+        channels: [left, right]
+      });
+    }
+    return blocks;
+  }
+}
+
+/** Where the taps' rings start in the Taps struct (abi.h) */
+const voiceRingOffset = () => 16 + MASTER_TAP_BLOCKS * 16;
+const masterRingOffset = () => voiceRingOffset() + VOICE_TAP_FRAMES * 2 * 4;
+
+/**
+ * A mixer on this thread, for offline renders (the export, tests): its instance, its heap, and the
+ * sources copied once
+ */
+export class OfflineMixer {
+  /** @type {MixerInstance} */
+  instance;
+  /** @type {Heap} */
+  heap;
+  #sampleRate;
+
+  /**
+   * @param {BufferSource | WebAssembly.Module} bytes
+   * @param {{ sampleRate: number, maxBytes?: number }} options
+   */
+  constructor(bytes, { sampleRate, maxBytes = 1 << 30 }) {
+    this.#sampleRate = sampleRate;
+    this.instance = createInstance(bytes, createMemory(maxBytes));
+    this.heap = new Heap(this.instance.memory, this.instance.layout.heap);
+    this.instance.init(sampleRate);
+  }
+
+  get memory() {
+    return this.instance.memory;
+  }
+
+  /** A new plan: the old one and its memory go */
+  reset() {
+    this.heap.clear();
+    this.instance.init(this.#sampleRate);
+  }
+
+  /** @param {MixerRecord[]} records */
+  apply(records) {
+    this.instance.apply(this.heap, records);
+  }
+
+  /**
+   * The mix from `fromFrame` for `frames`, played from there: [left, right]
+   * @param {number} fromFrame
+   * @param {number} frames
+   */
+  render(fromFrame, frames) {
+    const left = new Float32Array(frames);
+    const right = new Float32Array(frames);
+    this.apply([record(RECORD.PLAY, -1, [0], fromFrame)]);
+    for (let at = 0, block = 0; at < frames; at += BLOCK, block++) {
+      const [l, r] = this.instance.process(block * BLOCK);
+      const count = Math.min(BLOCK, frames - at);
+      left.set(l.subarray(0, count), at);
+      right.set(r.subarray(0, count), at);
+    }
+    this.apply([record(RECORD.PAUSE, -1, [], 0)]);
+    return [left, right];
+  }
+
+  /** What the mixer published after its last block */
+  status() {
+    return new MixerLink(this.memory, this.instance.layout).status();
+  }
+}

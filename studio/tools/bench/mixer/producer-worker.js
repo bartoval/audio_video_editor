@@ -8,7 +8,7 @@ import { stemTable } from './plan.js';
 /** Frames left unwritten ahead of what the mixer reads: the ring never overtakes it */
 const GUARD = 8192;
 
-self.onmessage = ({ data: { memory, rings, playheadIndex, ringFrames, from } }) => {
+self.onmessage = ({ data: { memory, rings, statusAddress, ringFrames, from } }) => {
   const tableFrames = 1 << 18;
   const tables = [0, 1, 2, 3].map(stem => stemTable(stem, tableFrames));
   const shared = new Int32Array(memory.buffer);
@@ -49,7 +49,8 @@ self.onmessage = ({ data: { memory, rings, playheadIndex, ringFrames, from } }) 
   // Then, as the playhead moves: wake on its change (or every 10 ms), fill, report each second
   let reported = performance.now();
   const loop = () => {
-    const playhead = Atomics.load(shared, playheadIndex);
+    // The mixer's published timeline frame (abi.h Status), 64-bit
+    const playhead = Number(Atomics.load(new BigInt64Array(memory.buffer, statusAddress, 1), 0));
     fill(playhead);
     if (performance.now() - reported >= 1000) {
       self.postMessage({ busyMs: busy, passes });

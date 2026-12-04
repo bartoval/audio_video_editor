@@ -10,41 +10,60 @@
 
 #if defined(__wasm__)
 #define EXPORT(name) extern "C" __attribute__((export_name(#name)))
+extern "C" unsigned char __heap_base;
 #else
+#include <stdlib.h>
 #define EXPORT(name) extern "C"
 #endif
 
-extern "C" {
-void mx_init(double sample_rate, double edge_fade);
-void mx_reset();
-uintptr_t mx_reserve(uint32_t bytes);
-int mx_add_voice(uint32_t order, uintptr_t data, int32_t channels, double file_frames,
-                 uint32_t ring_frames, double clip_start, double source_start, double source_end,
-                 double gain, double pan, double fade_in, int32_t fade_in_curve, double fade_out,
-                 int32_t fade_out_curve);
-void mx_set_eq(int voice, uintptr_t bands, int count);
-void mx_commit();
-void mx_seek(double frame);
-uintptr_t mx_process();
-}
-
 namespace {
 
+using mixer::Record;
+
 constexpr double RATE = 48000;
+constexpr int SOURCES = 6;
 float *rendered = nullptr;
 uint32_t rendered_frames = 0;
+
+#if defined(__wasm__)
+uintptr_t top = 0;
+
+// The fixture's own memory, from the heap's start: it never runs next to a JavaScript plan
+void *take(size_t bytes) {
+  if (!top) top = reinterpret_cast<uintptr_t>(&__heap_base);
+  uintptr_t at = (top + 15) & ~static_cast<uintptr_t>(15);
+  uintptr_t end = at + bytes;
+  uintptr_t size = __builtin_wasm_memory_size(0) * 65536;
+  if (end > size) __builtin_wasm_memory_grow(0, (end - size + 65535) / 65536);
+  top = end;
+  return reinterpret_cast<void *>(at);
+}
+void release_all() { top = 0; }
+#else
+void *blocks[SOURCES + 2];
+int block_count = 0;
+void *take(size_t bytes) {
+  void *block = aligned_alloc(16, (bytes + 15) & ~static_cast<size_t>(15));
+  blocks[block_count++] = block;
+  return block;
+}
+void release_all() {
+  while (block_count) free(blocks[--block_count]);
+}
+#endif
 
 // A source of `seconds`: two partials and some noise, different for each seed
 float *make_source(int seed, int channels, double seconds) {
   uint32_t frames = static_cast<uint32_t>(seconds * RATE);
-  float *data = reinterpret_cast<float *>(mx_reserve(frames * channels * 4));
+  float *data = static_cast<float *>(take(frames * channels * 4));
   uint32_t noise = 12345u + static_cast<uint32_t>(seed) * 7919u;
   double f1 = 55.0 * (seed + 1), f2 = 330.0 + 97.0 * seed;
   for (uint32_t i = 0; i < frames; i++) {
     double t = i / RATE;
     noise = noise * 1664525u + 1013904223u;
     double n = (noise >> 8) / 16777216.0 - 0.5;
-    double base = 0.4 * dmath::sin(2 * dmath::PI * f1 * t) + 0.2 * dmath::sin(2 * dmath::PI * f2 * t);
+    double base =
+        0.4 * dmath::sin(2 * dmath::PI * f1 * t) + 0.2 * dmath::sin(2 * dmath::PI * f2 * t);
     data[i * channels] = static_cast<float>(base + 0.1 * n);
     if (channels == 2)
       data[i * channels + 1] =
@@ -80,48 +99,76 @@ constexpr Clip CLIPS[] = {
     {1, 3.3 + 64.0 / RATE, 2.0, 3.0, 0.8, 0.9, 0.0, 1, 0.0, 1, 1},
     {0, 4.0, 1.0, 1.0 + 6000.0 / RATE, 0.9, -0.8, 0.01, 0, 0.01, 2, 2},
 };
+constexpr int COUNT = static_cast<int>(sizeof CLIPS / sizeof CLIPS[0]);
+
+Record make(uint32_t type, int32_t index, double v0 = 0, double v1 = 0, double v2 = 0,
+            double v3 = 0, double v4 = 0, double v5 = 0) {
+  return Record{type, index, -1, {v0, v1, v2, v3, v4, v5}};
+}
+
+inline int64_t frames_of(double seconds) {
+  return static_cast<int64_t>(dmath::floor(seconds * RATE + 0.5));
+}
 
 }  // namespace
 
 // The fixture mixed from `from` seconds for `seconds`: left then right, float32
 EXPORT(fx_render) uintptr_t fx_render(double from, double seconds) {
-  mx_reset();
-  mx_init(RATE, 0.004);
+  release_all();
+  mixer::init(RATE);
 
-  float *sources[6];
-  double lengths[6] = {3.0, 4.0, 2.0, 5.0, 1.0, 3.0};
-  for (int s = 0; s < 6; s++) sources[s] = make_source(s, s == 5 ? 1 : 2, lengths[s]);
-  double *bands = reinterpret_cast<double *>(mx_reserve(sizeof EQS));
-  for (size_t i = 0; i < sizeof EQS / sizeof(double); i++) bands[i] = (&EQS[0][0][0])[i];
+  float *sources[SOURCES];
+  double lengths[SOURCES] = {3.0, 4.0, 2.0, 5.0, 1.0, 3.0};
+  for (int s = 0; s < SOURCES; s++) sources[s] = make_source(s, s == 5 ? 1 : 2, lengths[s]);
 
-  int count = static_cast<int>(sizeof CLIPS / sizeof CLIPS[0]);
-  for (int c = 0; c < count; c++) {
+  // The plan: one group, as a whole plan is loaded
+  Record *plan = static_cast<Record *>(take(sizeof(Record) * (2 + COUNT * 9)));
+  int n = 0;
+  plan[n++] = make(mixer::EDGE, -1, 0.004);
+  for (int c = 0; c < COUNT; c++) {
     const Clip &clip = CLIPS[c];
+    int channels = clip.source == 5 ? 1 : 2;
+    int64_t file = frames_of(lengths[clip.source]);
+    int64_t first = frames_of(clip.source_start);
+    int64_t last = frames_of(clip.source_end);
+    if (last > file) last = file;
     // Ids sorted in reverse of their list order: the sum follows the ids, not the list
-    int voice = mx_add_voice(static_cast<uint32_t>(count - c),
-                             reinterpret_cast<uintptr_t>(sources[clip.source]),
-                             clip.source == 5 ? 1 : 2, lengths[clip.source] * RATE, 0, clip.start,
-                             clip.source_start, clip.source_end, clip.gain, clip.pan, clip.fade_in,
-                             clip.in_curve, clip.fade_out, clip.out_curve);
-    if (clip.eq >= 0) mx_set_eq(voice, reinterpret_cast<uintptr_t>(bands + clip.eq * 24), 4);
+    plan[n++] = make(mixer::VOICE_PLACE, c, clip.start, static_cast<double>(first),
+                     static_cast<double>(last - first), clip.source_end - clip.source_start, 0,
+                     COUNT - c);
+    plan[n++] = make(mixer::VOICE_SOURCE, c, static_cast<double>(reinterpret_cast<uintptr_t>(
+                                                 sources[clip.source])),
+                     channels, static_cast<double>(file), 0, 0, 1);
+    plan[n++] = make(mixer::VOICE_MIX, c, clip.gain, clip.pan);
+    plan[n++] = make(mixer::VOICE_FADES, c, clip.fade_in, clip.in_curve, clip.fade_out,
+                     clip.out_curve);
+    if (clip.eq >= 0) {
+      plan[n++] = make(mixer::VOICE_EQ, c, 4);
+      for (int b = 0; b < 4; b++) {
+        const double *band = EQS[clip.eq][b];
+        plan[n++] = make(mixer::VOICE_BAND, c, band[0], band[1], band[2], band[3], band[4], band[5]);
+      }
+    }
   }
-  mx_commit();
+  plan[n++] = Record{mixer::PLAY, -1, frames_of(from), {0, 0, 0, 0, 0, 0}};
+  mixer::apply(plan, static_cast<uint32_t>(n));
 
-  uint32_t blocks = static_cast<uint32_t>(seconds * RATE / 128);
-  rendered_frames = blocks * 128;
-  rendered = reinterpret_cast<float *>(mx_reserve(rendered_frames * 2 * 4));
-  mx_seek(dmath::floor(from * RATE + 0.5));
+  uint32_t blocks = static_cast<uint32_t>(seconds * RATE / mixer::BLOCK);
+  rendered_frames = blocks * mixer::BLOCK;
+  rendered = static_cast<float *>(take(rendered_frames * 2 * 4));
   for (uint32_t b = 0; b < blocks; b++) {
-    const float *block = reinterpret_cast<const float *>(mx_process());
-    for (int i = 0; i < 128; i++) {
-      rendered[b * 128 + i] = block[i];
-      rendered[rendered_frames + b * 128 + i] = block[128 + i];
+    const float *block = mixer::process(static_cast<int64_t>(b) * mixer::BLOCK);
+    for (int i = 0; i < mixer::BLOCK; i++) {
+      rendered[b * mixer::BLOCK + i] = block[i];
+      rendered[rendered_frames + b * mixer::BLOCK + i] = block[mixer::BLOCK + i];
     }
   }
   return reinterpret_cast<uintptr_t>(rendered);
 }
 
 EXPORT(fx_frames) uint32_t fx_frames() { return rendered_frames; }
+
+EXPORT(fx_release) void fx_release() { release_all(); }
 
 // The module's own math, for the tests
 EXPORT(dm_sin) double dm_sin(double x) { return dmath::sin(x); }

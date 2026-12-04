@@ -6,7 +6,7 @@
 extern "C" {
 uintptr_t fx_render(double from, double seconds);
 uint32_t fx_frames();
-void mx_reset();
+void fx_release();
 }
 
 static int write(const char *path, double from, double seconds) {
@@ -25,6 +25,6 @@ int main(int argc, char **argv) {
     return 2;
   }
   int failed = write(argv[1], 0, 8) | write(argv[2], 1.5, 4);
-  mx_reset();
+  fx_release();
   return failed;
 }

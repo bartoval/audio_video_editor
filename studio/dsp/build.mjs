@@ -78,7 +78,7 @@ function buildWasm() {
     '-Wl,--no-entry',
     '-Wl,--import-memory',
     '-Wl,--shared-memory',
-    '-Wl,--initial-memory=8388608',
+    '-Wl,--initial-memory=16777216',
     '-Wl,--max-memory=4294967296',
     '-Wl,--strip-all',
     '-o',
