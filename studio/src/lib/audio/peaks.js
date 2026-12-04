@@ -76,6 +76,54 @@ export function computePeaks(channels, length, sampleRate, bucket = BUCKET_FRAME
 }
 
 /**
+ * Peaks built a piece at a time from interleaved frames, as the import writes them (ADR 016):
+ * the same as computePeaks over the whole audio
+ * @param {number} channels
+ * @param {number} sampleRate
+ * @param {number} [bucket]
+ */
+export function createPeaksBuilder(channels, sampleRate, bucket = BUCKET_FRAMES) {
+  /** @type {number[][]} max, min of each bucket, per channel */
+  const pairs = Array.from({ length: channels }, () => []);
+  const max = new Float64Array(channels);
+  const min = new Float64Array(channels);
+  let inBucket = 0;
+  let length = 0;
+
+  const close = () => {
+    for (let c = 0; c < channels; c++) {
+      pairs[c].push(max[c], min[c]);
+      max[c] = 0;
+      min[c] = 0;
+    }
+    inBucket = 0;
+  };
+
+  return {
+    /** @param {Float32Array} interleaved */
+    add(interleaved) {
+      const frames = interleaved.length / channels;
+      for (let i = 0; i < frames; i++) {
+        for (let c = 0; c < channels; c++) {
+          const value = interleaved[i * channels + c];
+          if (value > max[c]) max[c] = value;
+          if (value < min[c]) min[c] = value;
+        }
+        if (++inBucket === bucket) close();
+      }
+      length += frames;
+    },
+    /** @returns {Peaks} */
+    finish() {
+      if (inBucket) close();
+      const data = new Float32Array(pairs.reduce((sum, channel) => sum + channel.length, 0));
+      pairs.reduce((at, channel) => (data.set(channel, at), at + channel.length), 0);
+      return { sampleRate, length, bucket, channels, data };
+    }
+  };
+}
+
+/**
  * Compute peaks of an AudioBuffer in slices, yielding between them so a long file
  * never blocks the main thread for more than a few milliseconds.
  * @param {AudioBuffer} audioBuffer

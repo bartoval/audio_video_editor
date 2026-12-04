@@ -4,6 +4,7 @@ import {
   canDrawAt,
   computePeaks,
   computePeaksFromBuffer,
+  createPeaksBuilder,
   peaksToColumns
 } from '../peaks';
 
@@ -104,5 +105,31 @@ describe('bufferToColumns', () => {
     expect([...bufferToColumns(mono, { columns: 4, start: 0, end: 0.5 })]).toEqual([
       0.5, 0.5, 0.5, 0.5, -0.25, -0.25, -0.25, -0.25
     ]);
+  });
+});
+
+describe('createPeaksBuilder', () => {
+  it('gives what computePeaks gives over the whole, however the frames come', () => {
+    let seed = 3;
+    const random = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32) * 2 - 1;
+    for (const [channels, length] of [
+      [1, 1000],
+      [2, 70001],
+      [6, 513]
+    ]) {
+      const planes = Array.from({ length: channels }, () => Float32Array.from({ length }, random));
+      const expected = computePeaks(planes, length, 48000);
+      for (const piece of [1, 255, 256, 4096, length]) {
+        const builder = createPeaksBuilder(channels, 48000);
+        for (let start = 0; start < length; start += piece) {
+          const frames = Math.min(piece, length - start);
+          const interleaved = new Float32Array(frames * channels);
+          for (let i = 0; i < frames; i++)
+            for (let c = 0; c < channels; c++) interleaved[i * channels + c] = planes[c][start + i];
+          builder.add(interleaved);
+        }
+        expect(builder.finish()).toEqual(expected);
+      }
+    }
   });
 });
