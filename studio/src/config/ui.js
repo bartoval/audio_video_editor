@@ -30,7 +30,19 @@ export const Z_INDEX = {
 
 export const UPLOAD = {
   VIDEO_EXTENSIONS: '.mp4,.mov,.avi,.mkv,.webm,.m4v',
-  AUDIO_EXTENSIONS: ['.mp3', '.wav', '.ogg', '.flac', '.aac', '.m4a']
+  // What the import reads (ADR 016): AIFF and AIFF-C by our reader, Opus through WebCodecs
+  AUDIO_EXTENSIONS: [
+    '.mp3',
+    '.wav',
+    '.ogg',
+    '.opus',
+    '.flac',
+    '.aac',
+    '.m4a',
+    '.aif',
+    '.aiff',
+    '.aifc'
+  ]
 };
 
 /** SuperZoom: the magnified waveform around the pointer */
