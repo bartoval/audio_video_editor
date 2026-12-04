@@ -20,12 +20,13 @@
   --gray-200: #b0b6bf;
   --gray-300: #8f96a0;
   --gray-400: #727b87;
+  --gray-500: #3c4047;
+  --gray-550: #33363d;
   --gray-600: #2d3037;
-  --gray-650: #2c2f35;
   --gray-700: #2a2d33;
-  --gray-750: #222429;
-  --gray-800: #1c1e22;
-  --gray-850: #1a1b1f;
+  --gray-750: #202227;
+  --gray-900: #15161a;
+  --gray-950: #0e0f12;
 
   /* Iris (accent) */
   --iris-300: #b3abff;
@@ -67,16 +68,16 @@
    * ========================================================================== */
 
   /* Surfaces: app background < panel < raised; inset sits inside a panel */
-  --surface-app: var(--gray-850);
+  --surface-app: var(--gray-950);
   --surface-panel: var(--gray-750);
-  --surface-inset: var(--gray-800);
-  --surface-raised: var(--gray-650);
+  --surface-inset: var(--gray-900);
+  --surface-raised: var(--gray-550);
   --surface-menu: var(--gray-700);
   --surface-hover: rgba(128, 134, 148, 0.16);
   --surface-clip: var(--gray-600);
   /* Hovered surfaces: the surface lightened */
   --surface-clip-hover: color-mix(in srgb, var(--surface-clip) 88%, white);
-  --surface-raised-hover: color-mix(in srgb, var(--surface-raised) 85%, white);
+  --surface-raised-hover: var(--gray-500);
   /* The knob of a switch */
   --surface-knob: var(--gray-0);
   --surface-viewer: #0f1013;
@@ -159,12 +160,138 @@
     'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
-  /* Motion (ADR 020): longer only when something travels farther; nothing moves past 300ms */
+  /* Type roles: one per job; components set font from these, not from raw sizes */
+  --type-title: 600 15px/20px var(--font-sans);
+  --type-heading: 600 12px/16px var(--font-sans);
+  --type-label: 500 13px/18px var(--font-sans);
+  --type-value: 500 13px/18px var(--font-mono);
+  --type-body: 400 13px/20px var(--font-sans);
+
+  /* Control heights: compact (inside dense rows), default, prominent (a panel's main action) */
+  --control-sm: 24px;
+  --control-md: 32px;
+  --control-lg: 36px;
+
+  /* Glass, for windows that float over the timeline. One material: the window is tinted
+     panel glass; what is raised inside it is a lighter veil, what is sunk a darker one.
+     Rims are drawn as a separate 1px ring so their gradient never tints the glass. */
+  --glass-window: linear-gradient(180deg, rgba(32, 34, 39, 0.74), rgba(32, 34, 39, 0.86));
+  --glass-blur: blur(22px) saturate(1.6);
+  --glass-rim: linear-gradient(
+    150deg,
+    rgba(255, 255, 255, 0.8),
+    rgba(255, 255, 255, 0.26) 18%,
+    rgba(255, 255, 255, 0.16) 50%,
+    rgba(255, 255, 255, 0.26) 82%,
+    rgba(255, 255, 255, 0.6)
+  );
+  --glass-raised: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.015));
+  --glass-raised-rim: linear-gradient(
+    170deg,
+    rgba(255, 255, 255, 0.22),
+    rgba(255, 255, 255, 0.04) 50%,
+    rgba(255, 255, 255, 0.08)
+  );
+  --glass-well: linear-gradient(180deg, rgba(0, 0, 0, 0.24), rgba(0, 0, 0, 0.12));
+  --elevation-window: 0 2px 4px rgba(0, 0, 0, 0.3), 0 30px 60px rgba(0, 0, 0, 0.55);
+
+  /* Motion (ADR 020): what opens or answers a press springs; what closes is quick */
   --motion-fast: 120ms;
   --motion-base: 200ms;
   --motion-slow: 280ms;
+  --motion-elastic: 380ms;
   --ease-enter: cubic-bezier(0.3, 0.7, 0.4, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  /* A damped spring (damping 0.5): overshoots 16% and settles */
+  --ease-spring: linear(
+    0,
+    0.027,
+    0.097,
+    0.198,
+    0.319,
+    0.449,
+    0.579,
+    0.703,
+    0.815,
+    0.913,
+    0.994,
+    1.059,
+    1.106,
+    1.139,
+    1.157,
+    1.163,
+    1.16,
+    1.149,
+    1.133,
+    1.113,
+    1.092,
+    1.071,
+    1.051,
+    1.032,
+    1.016,
+    1.002,
+    0.991,
+    0.983,
+    0.978,
+    0.975,
+    0.973,
+    0.974,
+    0.975,
+    0.978,
+    0.981,
+    0.985,
+    0.988,
+    0.991,
+    0.994,
+    0.997,
+    1
+  );
+  /* The same spring, damping 0.68: 6% overshoot, for heights and large surfaces */
+  --ease-spring-soft: linear(
+    0,
+    0.014,
+    0.053,
+    0.109,
+    0.178,
+    0.255,
+    0.336,
+    0.419,
+    0.499,
+    0.576,
+    0.649,
+    0.716,
+    0.776,
+    0.83,
+    0.877,
+    0.917,
+    0.951,
+    0.979,
+    1.002,
+    1.019,
+    1.033,
+    1.043,
+    1.049,
+    1.053,
+    1.054,
+    1.054,
+    1.052,
+    1.049,
+    1.046,
+    1.042,
+    1.037,
+    1.033,
+    1.028,
+    1.024,
+    1.02,
+    1.016,
+    1.013,
+    1.01,
+    1.007,
+    1.005,
+    1
+  );
+  /* Closing: draws in a little, then folds */
+  --ease-gather: cubic-bezier(0.55, -0.35, 0.75, 0.2);
 
   /* Icon sizes (ui/icon: .icon--sm .. --4xl) */
   --icon-size-sm: 14px;
@@ -189,5 +316,9 @@
   :root {
     --motion-base: var(--motion-fast);
     --motion-slow: var(--motion-fast);
+    --motion-elastic: var(--motion-fast);
+    --ease-spring: var(--ease-enter);
+    --ease-spring-soft: var(--ease-enter);
+    --ease-gather: var(--ease-exit);
   }
 }
