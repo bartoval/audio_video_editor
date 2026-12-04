@@ -1,4 +1,4 @@
-# ADR 019 — Motion
+# ADR 020 — Motion
 
 ## Status
 
@@ -15,7 +15,7 @@ The CSS uses eleven durations (100 to 450 ms) and four curves, two of them with 
 | Rule | Meaning | In Studio |
 |---|---|---|
 | **From where it came** | what opens grows out of its control and goes back into it, faster | popovers, the take stack from its clip, drawers |
-| **Where you went** | changing section is a zoom: the song clip grows into the Song section; the breadcrumb shrinks it back | Montage ⇄ Song (ADR 017) |
+| **Where you went** | changing section is a zoom: the song clip grows into the Song section; the breadcrumb shrinks it back | Montage ⇄ Song (ADR 018) |
 | **Trace what you did not see** | a change not made by the user's hand lights what it touched once, then fades | undo and redo, the agent, Match all, AI takes |
 | **Sound first** | audio never waits for a picture: it switches at once (20 ms crossfade), the control catches up; meters and the playhead are data and have no easing | Before/After, takes, bypass |
 | **Three durations, two curves** | longer only when something travels farther; nothing moves for more than 300 ms; no bounce | below |

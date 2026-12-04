@@ -1,8 +1,8 @@
-# ADR 018 — Takes
+# ADR 019 — Takes
 
 ## Status
 
-Proposed (2026-12-04). Builds on ADR 008 (clips, commands), ADR 010 (storage) and ADR 016 (Before/After, ranges). Prototype: the "Takes" artboard of the design canvas (private to the owner): https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU
+Proposed (2026-12-04). Builds on ADR 008 (clips, commands), ADR 010 (storage) and ADR 017 (Before/After, ranges). Prototype: the "Takes" artboard of the design canvas (private to the owner): https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU
 
 ## Context
 
@@ -32,7 +32,7 @@ The exact migration of `clip.audioId` and `clip.source` into the takes is left t
 ```
 User                     Studio
  │ Remove noise ────────► two new takes, the take stack opens
- │ click Clean A ───────► heard at once from the playhead, loudness-matched (ADR 016)
+ │ click Clean A ───────► heard at once from the playhead, loudness-matched (ADR 017)
  │ click Clean B ───────► heard
  │ ↵ Keep ──────────────► Clean B in use: clip.setTake, one undo step
  │   (Esc Restore) ─────► back to the take in use
@@ -44,7 +44,7 @@ User                     Studio
 
 ### 4. Advanced: comp in a range
 
-With a range selected (ADR 016), a take can be used only there; the rest of the clip keeps the take in use. One command: `clip.setTakeInRange { clipId, range, takeId }`.
+With a range selected (ADR 017), a take can be used only there; the rest of the clip keeps the take in use. One command: `clip.setTakeInRange { clipId, range, takeId }`.
 
 ### 5. Commands
 

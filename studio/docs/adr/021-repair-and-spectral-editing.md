@@ -1,8 +1,8 @@
-# ADR 020 — Repair and spectral editing
+# ADR 021 — Repair and spectral editing
 
 ## Status
 
-Proposed (2026-12-04). Builds on ADR 016 (ranges) and ADR 018 (takes).
+Proposed (2026-12-04). Builds on ADR 017 (ranges) and ADR 019 (takes).
 
 ## Context
 
@@ -13,8 +13,8 @@ Restoring a source means removing noise, clicks, hum and single events (a cough,
 ### 1. A repair is a process that adds takes
 
 - The Inspector's **Repair** section runs offline processes on the clip: **Remove noise**, **Remove clicks**, **Remove hum** (50 or 60 Hz and its harmonics); de-reverb and others later.
-- Each run adds takes (ADR 018), heard at once from the take stack: Enter keeps, Esc restores. The original stays a take.
-- With a range selected (ADR 016), the result is used only in the range (`clip.setTakeInRange`).
+- Each run adds takes (ADR 019), heard at once from the take stack: Enter keeps, Esc restores. The original stays a take.
+- With a range selected (ADR 017), the result is used only in the range (`clip.setTakeInRange`).
 - Processes run in a worker (WASM where needed), never on the audio thread.
 
 ### 2. The spectral editor

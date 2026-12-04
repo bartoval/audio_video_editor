@@ -1,8 +1,8 @@
-# ADR 016 — Clip effect chain, Before/After and ranges
+# ADR 017 — Clip effect chain, Before/After and ranges
 
 ## Status
 
-Proposed (2026-12-04). Extends ADR 014 (clip EQ) and ADR 015 (mix, previews, automation). Prototype: the "Inspector" artboard of the design canvas (private to the owner): https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU
+Proposed (2026-12-04). Extends ADR 014 (clip EQ) and ADR 015 (mix, previews, automation); runs in ADR 016's mixer. Prototype: the "Inspector" artboard of the design canvas (private to the owner): https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU
 
 ## Context
 
@@ -29,7 +29,7 @@ Footer    "3 changes · whole clip"                 [ Cancel ] [ Apply changes ]
 
 ### 2. Fixed slots, one order choice
 
-A clip has four slots, in this order: **Gate → EQ ⇄ Compressor → De-esser**. The compressor's `place` puts it before or after the EQ. A free insert list belongs to buses (ADR 017), not to a source.
+A clip has four slots, in this order: **Gate → EQ ⇄ Compressor → De-esser**. The compressor's `place` puts it before or after the EQ. A free insert list belongs to buses (ADR 018), not to a source.
 
 ```js
 clip.gate       // null | { on, threshold, depth, attack, release }
@@ -40,14 +40,14 @@ clip.deesser    // null | { on, frequency, amount }
 
 - One command per slot, like `clip.setEq`: `clip.setGate`, `clip.setCompressor`, `clip.setDeesser` (`null` removes it; undo restores it). Each has its JSON Schema; the agent uses them as they are (ADR 009).
 - `mix(project)` maps the slots that are set and on to `inserts`, in slot order (ADR 015).
-- No limiter on a clip: it belongs to the Master bus (ADR 017).
-- Gate, compressor and de-esser ship with our WASM DSP (ADR 015 §7), not with `DynamicsCompressorNode`: a saved project must not change sound when the DSP changes.
+- No limiter on a clip: it belongs to the Master bus (ADR 018).
+- Gate, compressor and de-esser are dynamics inserts of the WASM mixer (ADR 016, "Not decided yet"), not `DynamicsCompressorNode`: a saved project must sound the same in every browser.
 
 ### 3. Before/After, loudness-matched
 
 - **Before** is the clip as committed; **After** is the Inspector's draft. Turning an effect off is a draft change like any other, so the same toggle compares wet and dry. With no draft the toggle is disabled.
 - **Match loudness** (on by default): the integrated loudness (BS.1770) of both versions is measured over the part that plays (the whole clip when that part is under 3 s), and the louder one is turned down, never the quieter up, so nothing clips. The header says by how much ("After −0.9 dB to match").
-- Both versions play together, in sync; switching swaps their gains with a 20 ms crossfade, at the same playhead. Measuring renders the clip alone offline (the audition graph) in a worker.
+- Both versions play together, in sync, as two voices of the mixer; switching swaps their gains with a 20 ms crossfade, at the same playhead. Measuring renders the clip alone with the export's module, in a worker (ADR 016 §7).
 
 ```
 User        Inspector              Engine                     Worker
@@ -71,7 +71,7 @@ User        Inspector              Engine                     Worker
 ## Consequences
 
 - The Inspector grows by sections that are always present; nothing appears or disappears.
-- The engine needs: two synced voices per compared clip, a loudness measure (`tap()` kind or offline render), automation points on insert parameters, dry/wet crossfades.
+- The mixer (ADR 016) needs: the dynamics inserts, two synced voices per compared clip, a loudness meter (module code, ADR 016 §4), automation as frame-stamped parameter commands, dry/wet crossfades.
 - The agent can try a change (preview) and compare it before committing, through the same calls.
 
 ## Alternatives considered

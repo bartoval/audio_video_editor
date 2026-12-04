@@ -1,8 +1,8 @@
-# ADR 021 — Export
+# ADR 022 — Export
 
 ## Status
 
-Proposed (2026-12-04). Builds on ADR 010 (export in the browser), ADR 015 (`renderOffline`) and ADR 017 (Song, Montage, Master).
+Proposed (2026-12-04). Builds on ADR 010 (export in the browser), ADR 015 (`renderOffline`), ADR 016 §7 (the export runs the mixer's module in a worker) and ADR 018 (Song, Montage, Master).
 
 ## Context
 
@@ -29,7 +29,7 @@ The export writes one WAV, or an MP4 with the video. Delivering audio means more
 
 ### 2. A report, not hidden fixes
 
-After the export each file lists its integrated loudness, true peak and length against the preset; a file out of spec carries an icon and the reason. Nothing is corrected silently: the fix is **Match target** on Master (ADR 017).
+After the export each file lists its integrated loudness, true peak and length against the preset; a file out of spec carries an icon and the reason. Nothing is corrected silently: the fix is **Match target** on Master (ADR 018).
 
 ### 3. In the background
 
@@ -41,7 +41,7 @@ WAV first. FLAC and MP3 later, with encoders in WASM.
 
 ## Consequences
 
-- `renderOffline` renders a bus alone (stems) and a time range (each song), and the loudness meter of ADR 017 measures each file.
+- `renderOffline` renders a bus alone (stems) and a time range (each song), and the loudness meter of ADR 018 measures each file.
 - The preset's target is the same number as Master's target, so a project mastered for streaming exports in spec without changes.
 
 ## Alternatives considered

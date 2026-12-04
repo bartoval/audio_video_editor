@@ -1,8 +1,8 @@
-# ADR 017 — Music sections, layout and Advanced
+# ADR 018 — Music sections, layout and Advanced
 
 ## Status
 
-Proposed (2026-12-04). Builds on ADR 014 (rows are not tracks), ADR 015 (buses, sends, `tap()`) and ADR 016 (clip effects). Prototypes: the "Music mode", "Advanced" and "Montage" artboards of the design canvas (private to the owner): https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU
+Proposed (2026-12-04). Builds on ADR 014 (rows are not tracks), ADR 015 (buses, sends, `tap()`) and ADR 017 (clip effects). Prototypes: the "Music mode", "Advanced" and "Montage" artboards of the design canvas (private to the owner): https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU
 
 ## Context
 
@@ -67,34 +67,34 @@ The rest of this ADR describes Production. Recording and MIDI come later, also i
 
 - A drawer under the timeline, closed by default, opened from the transport. One strip per bus, then Master.
 - Stems placed from one separation get one bus each (Vocals, Drums, Bass, Other); pieces cut from a stem stay in its bus. Any clip's output is its **To:** field in the Inspector, Master by default.
-- Buses, outputs and sends are those of ADR 015's mix. The limiter lives on Master.
+- Buses, outputs and sends are those of ADR 015's mix; in ADR 016's mixer a voice's output is a bus index and a send is its own record. The limiter lives on Master.
 - **Separating stems** shows its progress on the clip while work goes on. The stems land aligned with the original, one row and one bus each; the original stays, muted, on the row above as the reference (Solo compares it with the stems' mix). Advanced adds a **Residual** stem: the original minus the sum of the stems, so nothing the separation missed is lost.
 - **Sends** come from a clip or a bus: **+ Send** in the Inspector's Output picks a return bus, or **New return** (Reverb, Delay) creates the return bus, its effect and a send at −12 dB in one step. The send level is in the Inspector and, in Advanced, in the strip; pre or post fader is Advanced. Return buses sit before Master in the Mixer.
 
 ### 3b. Automation
 
 - A clip's lane opens under the clip and moves with it (the rows below move down, on request only); a bus has no row, so its lanes sit in a fixed area at the bottom of the timeline, on the same time scale. One lane per object at a time; its header picks the parameter.
-- A lane is opened from the **automate** mark next to a value in the Inspector (Advanced), or appears with its points after an edit in a range (ADR 016).
-- Click adds a point; dragging moves it (time and value, snapped to the grid, Shift for fine); a rectangle selects points; Delete removes them. Each drag is one command on release, one undo step, not through Apply: `clip.setAutomation` and `bus.setAutomation { id, param, points }`.
+- A lane is opened from the **automate** mark next to a value in the Inspector (Advanced), or appears with its points after an edit in a range (ADR 017).
+- Click adds a point; dragging moves it (time and value, snapped to the grid, Shift for fine); a rectangle selects points; Delete removes them. Each drag is one command on release, one undo step, not through Apply: `clip.setAutomation` and `bus.setAutomation { id, param, points }`. The mixer plays the points as frame-stamped, ramped parameter commands (ADR 016 §4).
 - Writing automation by moving a control while playing comes later.
 
 ### 4. Montage: transitions and loudness
 
 - The drawer holds **Transitions** (for each pair of songs that touch: cut, crossfade with length and curve, or gap) and **Loudness per song** (integrated, against a target).
 - **Match all to −14** sets each song clip's volume, in one transaction: visible in its Inspector, undone in one step. No hidden correction.
-- A song clip's Inspector shows tempo and key, volume and fades, effects (ADR 016) and its loudness.
+- A song clip's Inspector shows tempo and key, volume and fades, effects (ADR 017) and its loudness.
 - **Shortening a song** (a radio edit): the song clip shows its parts as markers (Intro, Verse 1, Chorus 1…), set by hand first and detected later; clicking one selects it on the bar grid; Delete removes it and ripples everything after it, on every row, to the left; the join gets a short crossfade on the downbeat and appears in Transitions like any other. Needs the song's beat grid (its tempo and first downbeat).
 
 ### 5. Meters
 
 - **Master** is always in the transport: two bars and the loudness number. A click opens a popover: integrated, short-term, true peak, loudness range, target (Streaming −14, Broadcast −23).
-- **Buses** in the Mixer, **a clip** in its Inspector's Output. Meters use `--fn-volume`. They read `tap()` (ADR 015); loudness and true peak come with the WASM meters.
+- **Buses** in the Mixer, **a clip** in its Inspector's Output. Meters use `--fn-volume`. They read `tap()` (ADR 015); loudness and true peak come as module code (ADR 016 §4).
 
 ### 5b. Mastering
 
 - **The Master chain:** a new Master starts with EQ → Compressor → Limiter (ceiling −1.0 dBTP). Effects can be added before the limiter; the limiter stays last.
 - **Target** (Streaming −14, Broadcast −23, or a number) in Master's Inspector; **Match target** sets the gain into the limiter to reach it: one command, one undo step.
-- **Before/After** (ADR 016) works on Master too, loudness-matched.
+- **Before/After** (ADR 017) works on Master too, loudness-matched.
 - **Reference:** Master's Inspector picks one library file (several in Advanced). **Ref** in the transport switches to it at the same position, loudness-matched; it bypasses the Master chain and never reaches the export.
 - **Fades and crossfades on the timeline:** handles at a clip's top corners set its fades; on an overlap, dragging the edges sets the crossfade's length and dragging its middle its curve; a double click opens its row in Transitions. Each drag is one command on release.
 
@@ -104,7 +104,7 @@ A switch in the header, **on by default**. It adds controls where they belong an
 
 | Area | Advanced adds |
 |---|---|
-| Transport | snap, Mono, **Ref** (a reference track, loudness-matched as in ADR 016), short-term / integrated / true peak |
+| Transport | snap, Mono, **Ref** (a reference track, loudness-matched as in ADR 017), short-term / integrated / true peak |
 | Timeline | the automation lane of the parameter being automated |
 | Mixer | insert slots, sends, pan and width, dB scale and peak, phase invert, return buses |
 | Montage | tempo, key and loudness on clips, true peak, bass swap, tempo ramps, exact gaps, track markers |
@@ -123,7 +123,7 @@ A switch in the header, **on by default**. It adds controls where they belong an
 - The Inspector becomes "the selected object's panel": its presenter picks a clip or a bus view.
 - The project gains buses, outputs and sends (ADR 015 already reserves them) and, with its own ADR, songs inside a montage.
 - `ProjectKind` (`services/api.js`) gains `production`, with its entry in `App`'s `LAYOUTS`; the new-project picker shows three choices.
-- Recording and MIDI fit without tracks: a bus gets a source (an audio input, or an instrument that MIDI clips play), and a recording loop adds takes (ADR 018). Their controls (arm, monitoring, latency) are Advanced.
+- Recording and MIDI fit without tracks: a bus gets a source (an audio input, or an instrument that MIDI clips play), and a recording loop adds takes (ADR 019). Their controls (arm, monitoring, latency) are Advanced.
 
 ## Alternatives considered
 
