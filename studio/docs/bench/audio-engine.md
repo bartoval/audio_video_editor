@@ -1,41 +1,43 @@
 # Audio engine benchmark
 
-How far today's engine (ADR 015: native Web Audio nodes, every source decoded in memory) goes before memory or the audio thread give out. Run it with `npm run bench:audio` (the dev server on :8081); options in `tools/bench/run-audio-bench.mjs`.
+How far the engine (ADR 015: native Web Audio nodes, every source decoded in memory) goes before memory or the audio thread give out. Run it with `npm run bench:audio` (the dev server on :8081); options in `tools/bench/run-audio-bench.mjs`.
 
 ## Setup
 
-- **Project:** N sources × 4 stems, each a clip over a whole 240 s stereo source at 48 kHz, every clip with a 4-band EQ. The sources are synthetic; each is decoded on its own, as distinct library files are.
-- **Machine:** AMD Ryzen 7 7840HS (16 threads), 32 GB RAM, Fedora, Linux 7.3.6.
-- **Browser:** Google Chrome 160.0.8187.0 canary, headless, audio muted. One run per N, each in a fresh browser.
-
-What each column measures:
+- **Profiles.** *worst*: N sources × 4 stems, every clip from start to end of a 240 s project. *spread*: a realistic arrangement, 40 sources of 30 s one after the other, each starting 3.75 s after the previous, so at most 8 play at once (176 s); its playback is measured from 30 s, once 8 overlap.
+- **EQ.** Each profile with an EQ on every clip and without any. The EQ has four bands with real gain, so no band is flat: low shelf −2 dB at 80 Hz, peak −3 dB at 120 Hz (Q 1.4), peak +2 dB at 3 kHz, high shelf +1.5 dB at 10 kHz. Without it a clip still has its source, two gains for fades and volume, the EQ's input and output gains and analyser, and its panner.
+- **Sources** are synthetic stereo 48 kHz, each decoded on its own, as distinct library files are.
+- **Machine:** AMD Ryzen 7 7840HS (16 threads), 32 GB RAM, Fedora, Linux 7.3.6. **Browser:** Google Chrome 160.0.8187.0 canary, headless, audio muted. One run per row, each in a fresh browser, kept awake (`systemd-inhibit`).
 
 | Column | How |
 |---|---|
 | Decoded audio | the engine's decoded buffers (`BufferCache`) |
-| Memory taken | how much the system's available memory dropped during the load. `measureUserAgentSpecificMemory` sees only JavaScript and the DOM (3 MB here), not audio buffers |
+| Browser memory | proportional set size of every process of the browser, after loading |
 | Load | from the mix sent to every clip ready (read and decoded) |
-| Play to sound | from `play()` to the first non-silent frame at the output, through a probe worklet and `getOutputTimestamp()` |
-| Late seconds, audio behind | over 60 s of playback, a probe worklet compares each second of audio with the wall clock (`currentFrame` against `Date.now()`). A second of audio that takes over 1.05 s is late. This Chrome has neither `renderCapacity` nor `playoutStats` |
-| Export | `renderOffline` of the whole 240 s. Its time over 240 s is how much of real time the graph needs on one thread |
+| Play to sound | from `play()` to the first non-silent frame at the output (a probe worklet and `getOutputTimestamp()`); 80 ms of it are the scheduling lookahead |
+| Late seconds, audio behind | over 60 s of playback, a probe worklet compares each second of audio with the wall clock (`currentFrame` against `Date.now()`): a second that takes over 1.05 s is late. This Chrome has neither `renderCapacity` nor `playoutStats` |
+| Export | `renderOffline` of the whole project; × real time is the project's length over that time |
 
-## Results (2026-12-03)
+## Before the fixes (2026-12-04)
 
-| N | Clips | Decoded audio | Memory taken | Load | Play to sound | Late seconds | Audio behind after 60 s | Export (× real time) |
-|---|---|---|---|---|---|---|---|---|
-| 5 | 20 | 1.84 GB | 1.74 GB | 2.5 s | 176 ms | 0 of 60 | 48 ms | 67.5 s (0.28) |
-| 10 | 40 | 3.69 GB | 3.78 GB | 4.1 s | 173 ms | 0 of 60 | 48 ms | 132.0 s (0.55) |
-| 20 | 80 | 7.37 GB | 7.65 GB | 9.7 s | 147 ms | 48 of 48 | 11.2 s | 290.2 s (1.21) |
-| 40 | 160 | not run: needs 14.7 GB | | | | | | |
-| 80 | 320 | not run: needs 29.5 GB | | | | | | |
+| Profile | EQ | Clips | Length | Decoded audio | Browser memory | Load | Play to sound | Late seconds | Audio behind | Export (× real time) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| worst | yes | 20 | 240 s | 1.84 GB | 2.44 GB | 2.3 s | 170 ms | 0 of 60 | 46 ms | 65.7 s (3.7×) |
+| worst | no | 20 | 240 s | 1.84 GB | 2.44 GB | 2.4 s | 172 ms | 0 of 60 | 49 ms | 36.7 s (6.5×) |
+| worst | yes | 40 | 240 s | 3.69 GB | 4.28 GB | 3.9 s | 123 ms | 0 of 60 | −11 ms | 134.2 s (1.8×) |
+| worst | no | 40 | 240 s | 3.69 GB | 4.28 GB | 3.9 s | 181 ms | 0 of 60 | 48 ms | 76.9 s (3.1×) |
+| worst | yes | 80 | 240 s | 7.37 GB | 7.97 GB | 6.9 s | 167 ms | 52 of 52 | 7.7 s | 270.7 s (0.9×) |
+| worst | no | 80 | 240 s | 7.37 GB | 7.97 GB | 7.5 s | 171 ms | 0 of 60 | 48 ms | 152.2 s (1.6×) |
+| spread | yes | 40 | 176 s | 0.46 GB | 0.88 GB | 0.6 s | 171 ms | 0 of 60 | 52 ms | 22.1 s (8.0×) |
+| spread | no | 40 | 176 s | 0.46 GB | 0.88 GB | 0.6 s | 168 ms | 0 of 60 | 45 ms | 13.3 s (13.3×) |
+
+160 and 320 clips were not run: they need 14.7 and 29.5 GB decoded.
 
 ## Reading
 
-- **Memory grows with project length**: 92 MB per stereo stem of 4 minutes, all of it held while the project is open. On this 32 GB machine 80 clips still fit. On an 8 GB laptop 20 clips (1.8 GB), or a few 10-minute stems, already take a large share; 40 and 80 sources could not be run here.
-- **The audio thread gives out between 40 and 80 clips**, each with a 4-band EQ: about 1.4% of real time per clip (export 0.28 at 20 clips, 1.21 at 80). At 80 clips the playback falls behind every second, 11 s in a minute. Each clip runs 4 biquads, 2 gains, a panner and an `AnalyserNode` for the Inspector's spectrum, even when nothing reads it.
-- **Starting playback is quick**: 150–180 ms to the first sound at every size, 80 ms of them the scheduling lookahead. Loading grows with decoding (about 0.12 s per clip).
-- **The export is slow for long projects**: it renders on one thread at the cost above, 67 s for 4 minutes of 20 clips.
-
-## Next step
-
-**Streaming first.** Memory is the limit that does not depend on the machine's speed and grows with every minute of audio, and the engine's interface already leaves room for it (ADR 015, section 7). The audio thread's limit comes later and has cheaper fixes to try first: an analyser only while a spectrum is read, no filter for a flat band. DSP in WASM would not make the biquads cheaper (they are native already); it is for what Web Audio lacks (dynamics, meters).
+- **Memory grows with project length:** 92 MB per 4-minute stereo stem, all of it held while the project is open, plus about 0.5 GB of browser. 20 clips of 4 minutes take 2.4 GB; the spread project, 40 clips of 30 s, 0.9 GB.
+- **Per clip the cost is mostly fixed per node.** Export time per clip, as a share of real time: 0.0078 without EQ (7 nodes), 0.0140 with it (11 nodes), the same at 20, 40 and 80 clips. A biquad adds about 0.0015, much like any other node (about 0.0011): what a clip costs is mostly the number of its nodes, not the filtering. A single mixing worklet would remove that per-node cost; a native biquad by itself would not get cheaper in WASM.
+- **The audio thread gives out near 1× real time.** At 80 clips with EQ (export 0.9×, so 1.1 of real time needed) playback falls behind every second; at 80 without EQ (0.63 of real time) it keeps up.
+- **Clips that are not playing cost little.** The spread project's 40 clips, at most 8 at once, cost 0.125 of real time with EQ, about what 8 clips playing all along cost (0.11): Chrome already skips most of the work of silent nodes.
+- **Starting playback** takes about 170 ms everywhere, 80 ms of it the lookahead.
+- **The export** renders on one thread: 3.7× real time for 20 clips with EQ, below the ≥ 10× target; the spread project reaches 8×.

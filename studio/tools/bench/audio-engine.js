@@ -59,34 +59,76 @@ function stemWav(stem, seconds) {
 }
 
 /**
- * A project of `sources` × 4 stems, each a clip over the whole source with a 4-band EQ
- * @param {number} sources
+ * The EQ of every clip, unless a run has none: four bands with real gain, as a mix has them, so
+ * that dropping flat bands cannot remove them
+ */
+const EQ = {
+  ...createEq(),
+  bands: [
+    { type: 'lowshelf', frequency: 80, gain: -2, q: 0.71, on: true },
+    { type: 'peaking', frequency: 120, gain: -3, q: 1.4, on: true },
+    { type: 'peaking', frequency: 3000, gain: 2, q: 1, on: true },
+    { type: 'highshelf', frequency: 10000, gain: 1.5, q: 0.71, on: true }
+  ]
+};
+
+/** Clips with the EQ above, or without any */
+let withEq = true;
+
+/**
+ * A project of clips, each over a whole source of `seconds`: [audio id, timeline start]
+ * @param {Array<[string, number]>} placed
  * @param {number} seconds
  */
-function benchProject(sources, seconds) {
-  const project = createProject();
-  const eq = { ...createEq(), bands: createEq().bands.map(band => ({ ...band, gain: 3 })) };
+function projectOf(placed, seconds) {
   const clips = {};
   const rows = [];
 
-  for (let source = 0; source < sources; source++) {
-    for (const stem of STEMS) {
-      const id = `${source}-${stem}`;
-      rows.push({ id });
-      clips[id] = createClip({
-        id,
-        rowId: id,
-        audioId: `${source}:${stem}`,
-        start: 0,
-        source: { start: 0, end: seconds },
-        gain: 0.1,
-        eq
-      });
-    }
-  }
+  placed.forEach(([audioId, start], index) => {
+    const id = `clip-${index}`;
+    rows.push({ id });
+    clips[id] = createClip({
+      id,
+      rowId: id,
+      audioId,
+      start,
+      source: { start: 0, end: seconds },
+      gain: 0.1,
+      eq: withEq ? EQ : null
+    });
+  });
 
-  return { ...project, rows, clips };
+  return { ...createProject(), rows, clips };
 }
+
+/**
+ * The worst case: `sources` × 4 stems, every clip playing from 0 to the end
+ * @param {number} sources
+ * @param {number} seconds
+ */
+const allAtOnce = (sources, seconds) =>
+  projectOf(
+    Array.from({ length: sources }, (_, source) =>
+      STEMS.map(stem => /** @type {[string, number]} */ ([`${source}:${stem}`, 0]))
+    ).flat(),
+    seconds
+  );
+
+/**
+ * A realistic arrangement: `sources` one after the other, each starting `seconds / overlap`
+ * after the previous one, so at most `overlap` play at once
+ * @param {number} sources
+ * @param {number} seconds
+ * @param {number} overlap
+ */
+const spread = (sources, seconds, overlap) =>
+  projectOf(
+    Array.from({ length: sources }, (_, source) => [
+      `${source}:${STEMS[source % STEMS.length]}`,
+      (source * seconds) / overlap
+    ]),
+    seconds
+  );
 
 /** Resolves when every clip of the engine is ready (or failed), with the failures */
 const allReady = (engine, ids) =>
@@ -124,23 +166,34 @@ async function pageMemory() {
 /** The engine and project of the run in progress */
 let run = null;
 
-/** Load: every clip read and decoded */
-window.loadBench = async ({ sources, seconds }) => {
+/**
+ * Load: every clip read and decoded
+ * @param {{ profile: 'worst' | 'spread', sources: number, seconds: number, overlap?: number, eq?: boolean }} options
+ */
+window.loadBench = async ({ profile, sources, seconds, overlap = 8, eq = true }) => {
+  withEq = eq;
   const wavs = Object.fromEntries(STEMS.map(stem => [stem, stemWav(stem, seconds)]));
   // Every source decodes its own copy, as distinct library files would
   const engine = createEngine({
     loader: { loadFromCache: async id => decode(wavs[id.split(':')[1]]) }
   });
-  const project = benchProject(sources, seconds);
-  run = { engine, project, seconds };
+  const project =
+    profile === 'spread' ? spread(sources, seconds, overlap) : allAtOnce(sources, seconds);
+  const length = Math.max(
+    ...Object.values(project.clips).map(clip => clip.start + clip.source.end)
+  );
+  run = { engine, project, length };
 
   const start = performance.now();
   engine.setMix(mix(project));
   const failedClips = await allReady(engine, Object.keys(project.clips));
 
   return {
+    profile,
+    eq,
     sources,
-    clips: sources * STEMS.length,
+    clips: Object.keys(project.clips).length,
+    length,
     failedClips,
     loadMs: performance.now() - start,
     decodedBytes: BufferCache.totalBytes,
@@ -149,7 +202,7 @@ window.loadBench = async ({ sources, seconds }) => {
 };
 
 /** Play: the time to the first sound, then how the audio clock keeps up for playSeconds */
-window.playBench = async playSeconds => {
+window.playBench = async ({ playSeconds, from = 0 }) => {
   const { engine } = run;
   const context = audioContext();
   await context.audioWorklet.addModule(new URL('./probe-worklet.js', import.meta.url));
@@ -168,7 +221,7 @@ window.playBench = async playSeconds => {
   });
 
   const start = performance.now();
-  engine.play(0);
+  engine.play(from);
   const heardAt = await firstSound;
   const stamp = context.getOutputTimestamp();
   const firstSoundMs =
@@ -195,9 +248,9 @@ window.playBench = async playSeconds => {
 
 /** Export: the whole project, offline */
 window.exportBench = async () => {
-  const { engine, project, seconds } = run;
+  const { engine, project, length } = run;
   const start = performance.now();
-  await engine.renderOffline(mix(project), { end: seconds });
+  await engine.renderOffline(mix(project), { end: length });
 
   return { exportMs: performance.now() - start };
 };

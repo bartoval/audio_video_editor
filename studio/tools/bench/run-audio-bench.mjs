@@ -1,18 +1,28 @@
 #!/usr/bin/env node
 /**
- * Audio engine benchmark (ADR 015): for each N, a fresh browser loads N sources × 4 stems
- * (every clip with a 4-band EQ), plays them and exports them, through tools/bench/audio-engine.html.
- * Prints a Markdown table for docs/bench/audio-engine.md. Manual, not in CI.
+ * Audio engine benchmark (ADR 015), through tools/bench/audio-engine.html. Every clip has a
+ * 4-band EQ. Two profiles, each run in a fresh browser:
+ *
+ * - worst:  for each N, N sources × 4 stems, all playing from start to end;
+ * - spread: a realistic arrangement, 40 sources one after the other, at most 8 at once.
+ *
+ * Each with the EQ (4 bands with real gain) and without any (--eq on,off), to tell the filters'
+ * cost from the fixed cost of a clip's nodes.
+ *
+ * Each run loads, plays (60 s) and exports; prints a Markdown table for
+ * docs/bench/audio-engine.md. Manual, not in CI.
  *
  *   npm run dev                    (another terminal: the page is served by Vite on :8081)
- *   npm run bench:audio            sizes 5,10,20,40,80, sources 240 s, 60 s of playback
+ *   npm run bench:audio            both profiles: sizes 5,10,20,40,80 of 240 s; spread 40 × 30 s
+ *   npm run bench:audio -- --profiles spread --play 20
  *   npm run bench:audio -- --sizes 5,10 --seconds 60 --play 10 --max-gb 4
  *
- * N whose decoded audio would pass --max-gb (default 8) are not run: they would exhaust the
+ * Runs whose decoded audio would pass --max-gb (default 8) are not run: they would exhaust the
  * machine's memory. Env: BENCH_URL (default http://127.0.0.1:8081/), CHROMIUM_PATH (a browser
  * binary, e.g. /usr/bin/google-chrome; default: Playwright's Chromium).
  */
-import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import process from 'node:process';
 import { parseArgs } from 'node:util';
@@ -20,14 +30,19 @@ import { chromium } from 'playwright';
 
 const { values } = parseArgs({
   options: {
+    profiles: { type: 'string', default: 'worst,spread' },
     sizes: { type: 'string', default: '5,10,20,40,80' },
     seconds: { type: 'string', default: '240' },
+    'spread-sources': { type: 'string', default: '40' },
+    'spread-seconds': { type: 'string', default: '30' },
+    overlap: { type: 'string', default: '8' },
+    eq: { type: 'string', default: 'on,off' },
     play: { type: 'string', default: '60' },
     'max-gb': { type: 'string', default: '8' }
   }
 });
-const sizes = values.sizes.split(',').map(Number);
-const seconds = Number(values.seconds);
+const profiles = values.profiles.split(',');
+const eqs = values.eq.split(',').map(value => value === 'on');
 const playSeconds = Number(values.play);
 const maxBytes = Number(values['max-gb']) * 1e9;
 const url = new URL(
@@ -35,59 +50,114 @@ const url = new URL(
   process.env.BENCH_URL ?? 'http://127.0.0.1:8081/'
 );
 
+/** The runs: what to load, and where playback starts; each with the EQ, then without */
+const layouts = [
+  ...(profiles.includes('worst')
+    ? values.sizes.split(',').map(size => ({
+        load: { profile: 'worst', sources: Number(size), seconds: Number(values.seconds) },
+        clips: Number(size) * 4,
+        from: 0
+      }))
+    : []),
+  ...(profiles.includes('spread')
+    ? [
+        {
+          load: {
+            profile: 'spread',
+            sources: Number(values['spread-sources']),
+            seconds: Number(values['spread-seconds']),
+            overlap: Number(values.overlap)
+          },
+          clips: Number(values['spread-sources']),
+          // Once the first clip is over, as many play as ever will
+          from: Number(values['spread-seconds'])
+        }
+      ]
+    : [])
+];
+const runs = layouts.flatMap(layout =>
+  eqs.map(eq => ({ ...layout, load: { ...layout.load, eq } }))
+);
+
 /** Decoded stereo float32 at 48 kHz */
-const decodedBytes = sources => sources * 4 * seconds * 48000 * 2 * 4;
+const decodedBytes = run => run.clips * run.load.seconds * 48000 * 2 * 4;
 const gb = bytes => (bytes == null ? 'n/a' : `${(bytes / 1e9).toFixed(2)} GB`);
 const ms = value => (value == null ? 'n/a' : `${Math.round(value)} ms`);
 const s = value => (value == null ? 'n/a' : `${(value / 1000).toFixed(1)} s`);
+const name = run => `${run.load.profile} ${run.clips}${run.load.eq ? '' : ' no EQ'}`;
 
-/** Memory the system could still give, bytes (Linux) */
-const available = () => {
-  const line = readFileSync('/proc/meminfo', 'utf8').match(/MemAvailable:\s+(\d+) kB/);
-  return line ? Number(line[1]) * 1024 : null;
+/** A readable /proc file, or '' (a process may end while it is read) */
+const proc = path => {
+  try {
+    return readFileSync(`/proc/${path}`, 'utf8');
+  } catch {
+    return '';
+  }
 };
 
-const launch = () =>
+/**
+ * Memory of the browser launched with this mark and of every process it started: their
+ * proportional set size (shared pages split among the processes sharing them), bytes. Linux.
+ * @param {string} mark
+ */
+const browserMemory = mark => {
+  const pids = readdirSync('/proc').filter(name => /^\d+$/.test(name));
+  const parent = new Map(pids.map(pid => [pid, proc(`${pid}/stat`).split(') ')[1]?.split(' ')[1]]));
+  const root = pids.find(pid => proc(`${pid}/cmdline`).includes(mark));
+  if (!root) return null;
+  const inTree = pid => pid === root || (parent.has(pid) && pid !== '1' && inTree(parent.get(pid)));
+  const kb = pids
+    .filter(inTree)
+    .map(pid => Number(proc(`${pid}/smaps_rollup`).match(/^Pss:\s+(\d+) kB/m)?.[1] ?? 0))
+    .reduce((sum, value) => sum + value, 0);
+  return kb * 1024;
+};
+
+/** Each browser carries a mark of its own on its command line, to find its processes */
+const launch = mark =>
   chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined,
-    args: ['--autoplay-policy=no-user-gesture-required']
+    args: ['--autoplay-policy=no-user-gesture-required', `--bench-run=${mark}`]
   });
 
 const rows = [];
 let browserVersion = '';
 
-for (const sources of sizes) {
-  if (decodedBytes(sources) > maxBytes) {
-    rows.push({ sources, skipped: `not run: needs ${gb(decodedBytes(sources))} decoded` });
-    console.log(`N=${sources}: skipped (${gb(decodedBytes(sources))} > --max-gb)`);
+for (const run of runs) {
+  if (decodedBytes(run) > maxBytes) {
+    rows.push({ run, skipped: `not run: needs ${gb(decodedBytes(run))} decoded` });
+    console.log(`${name(run)}: skipped (${gb(decodedBytes(run))} > --max-gb)`);
     continue;
   }
 
-  const browser = await launch();
+  const mark = randomUUID();
+  const browser = await launch(mark);
   browserVersion = browser.version();
   const page = await browser.newPage();
   page.setDefaultTimeout(0);
-  console.log(`N=${sources}: running…`);
+  console.log(`${name(run)}: running…`);
 
   try {
     await page.goto(url.href, { waitUntil: 'load' });
     await page.waitForFunction(() => 'loadBench' in window);
-    const before = available();
-    const loaded = await page.evaluate(options => window.loadBench(options), { sources, seconds });
-    const after = available();
-    const played = await page.evaluate(play => window.playBench(play), playSeconds);
+    const loaded = await page.evaluate(options => window.loadBench(options), run.load);
+    const memory = browserMemory(mark);
+    const played = await page.evaluate(options => window.playBench(options), {
+      playSeconds,
+      from: run.from
+    });
     const exported = await page.evaluate(() => window.exportBench());
     const result = {
       ...loaded,
-      systemMemoryBytes: before != null && after != null ? before - after : null,
+      browserMemoryBytes: memory,
       ...played,
       ...exported
     };
-    rows.push(result);
+    rows.push({ run, result });
     console.log(JSON.stringify(result));
   } catch (error) {
-    rows.push({ sources, skipped: `failed: ${error.message.split('\n')[0]}` });
-    console.log(`N=${sources}: failed: ${error.message}`);
+    rows.push({ run, skipped: `failed: ${error.message.split('\n')[0]}` });
+    console.log(`${name(run)}: failed: ${error.message}`);
   } finally {
     await browser.close();
   }
@@ -96,17 +166,19 @@ for (const sources of sizes) {
 console.log(
   `\nMachine: ${os.cpus()[0].model}, ${os.cpus().length} threads, ${gb(os.totalmem())} RAM, ${os.type()} ${os.release()}`
 );
-console.log(`Browser: ${browserVersion}; sources ${seconds} s, ${playSeconds} s of playback\n`);
+console.log(`Browser: ${browserVersion}; ${playSeconds} s of playback\n`);
 console.log(
-  '| N | Clips | Decoded audio | Memory taken | JS memory | Load | Play to sound | Late seconds | Audio behind | Export (× real time) |'
+  '| Profile | EQ | Clips | Length | Decoded audio | Browser memory | Load | Play to sound | Late seconds | Audio behind | Export (× real time) |'
 );
-console.log('|---|---|---|---|---|---|---|---|---|---|');
-for (const result of rows) {
-  if (result.skipped) {
-    console.log(`| ${result.sources} | ${result.sources * 4} | ${result.skipped} ||||||||`);
+console.log('|---|---|---|---|---|---|---|---|---|---|---|');
+for (const { run, result, skipped } of rows) {
+  if (skipped) {
+    console.log(
+      `| ${run.load.profile} | ${run.load.eq ? 'yes' : 'no'} | ${run.clips} | | ${skipped} |||||||`
+    );
     continue;
   }
   console.log(
-    `| ${result.sources} | ${result.clips} | ${gb(result.decodedBytes)} | ${gb(result.systemMemoryBytes)} | ${gb(result.jsMemoryBytes)} | ${s(result.loadMs)} | ${ms(result.firstSoundMs)} | ${result.lateSeconds} of ${result.measuredSeconds} | ${ms(result.behindMs)} | ${s(result.exportMs)} (${(result.exportMs / 1000 / seconds).toFixed(3)}) |`
+    `| ${result.profile} | ${result.eq ? 'yes' : 'no'} | ${result.clips} | ${Math.round(result.length)} s | ${gb(result.decodedBytes)} | ${gb(result.browserMemoryBytes)} | ${s(result.loadMs)} | ${ms(result.firstSoundMs)} | ${result.lateSeconds} of ${result.measuredSeconds} | ${ms(result.behindMs)} | ${s(result.exportMs)} (${(result.length / (result.exportMs / 1000)).toFixed(1)}×) |`
   );
 }
