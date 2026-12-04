@@ -27,7 +27,8 @@
     "lint:css": "node scripts/check-css.mjs",
     "visual:baseline": "playwright test --update-snapshots=all",
     "visual:check": "playwright test",
-    "bench:audio": "node tools/bench/run-audio-bench.mjs"
+    "bench:audio": "node tools/bench/run-audio-bench.mjs",
+    "build:dsp": "node dsp/build.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

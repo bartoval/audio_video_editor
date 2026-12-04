@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Mixer determinism</title>
+  </head>
+  <body>
+    <p>The WASM mixer's fixture, hashed: driven by tools/bench/mixer/run-determinism.mjs.</p>
+    <script type="module">
+      import { createMixer } from '../../../src/lib/audio/mixer/module.js';
+
+      const hex = buffer =>
+        [...new Uint8Array(buffer)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+
+      /** The fixture rendered here, from `from` for `seconds`: the SHA-256 of its bytes */
+      window.fixtureHashes = async () => {
+        const bytes = await (await fetch('../../../src/lib/audio/mixer/mixer.wasm')).arrayBuffer();
+        const mixer = createMixer(bytes);
+        const hash = async (from, seconds) => {
+          const pointer = mixer.exports.fx_render(from, seconds) >>> 0;
+          const frames = mixer.exports.fx_frames();
+          // A copy out of the shared memory: digest() reads a plain buffer
+          const copy = new Uint8Array(new Uint8Array(mixer.memory.buffer, pointer, frames * 8));
+          return hex(await crypto.subtle.digest('SHA-256', copy));
+        };
+        return {
+          'fixture 0-8 s': await hash(0, 8),
+          'fixture 1.5-5.5 s': await hash(1.5, 4),
+          crossOriginIsolated,
+          userAgent: navigator.userAgent
+        };
+      };
+    </script>
+  </body>
+</html>

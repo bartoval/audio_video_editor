@@ -44,3 +44,4 @@ __pycache__/
 *.flac
 
 CLAUDE.md
+studio/dsp/build/
