@@ -142,6 +142,7 @@ Steps 1 and 2 of the plan are done; the goldens stayed bit-identical after each 
 - **Clicks at clip edges** (`EdgeClicks.integration.test.js`): a clip cut away from a zero crossing, without fades, steps by the full sample there (−13.5 dBFS for a 0.3 sine at its peak, 12 times its steepest slope). Whether to add micro-fades is open.
 - **A/V sync** (`AvSync.integration.test.js`), started as `PlaybackCommands` starts them: the sound comes 135–198 ms after the picture in headless Chromium, steady over a minute. The video starts at once, the audio after its lookahead and the output's latency; nothing makes up for it. To measure on a machine with speakers and a screen; it is what the audio clock as master (section 7) is for.
 - **Resampling** (`Resampling.integration.test.js`), 44.1 to 48 kHz: the browser's decoder reaches THD+N −90 to −67 dB (worst at 20 kHz, image at −71 dB); the stems' resampler (julius' windowed sinc) about −89 dB up to 10 kHz and −102 to −123 dB of image below 15 kHz, but −65 dB at 20 kHz (its cutoff is 20.8 kHz). Neither reaches the −120 dB of a pro resampler.
+- **Other browsers** (`GoldensAcrossBrowsers.integration.test.js`, manual): Firefox renders every golden clip without EQ within 6e-8 of Chromium (one float32 bit), but the noise clip with an EQ differs by 1.4e-2 (−31 dB under its peak): their biquads are not the same filters. WebKit was not run: on this Fedora machine it lacks Ubuntu's libicu74 and libjpeg-turbo8.
 
 ## Consequences
 
