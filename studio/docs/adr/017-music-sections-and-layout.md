@@ -14,12 +14,24 @@ The goal is a professional DAW that does not look like one from the 2000s: every
 
 ## Decision
 
+### 0. Three kinds of project
+
+A new project is one of three kinds:
+
+| Kind | Hint | What it opens |
+|---|---|---|
+| **Music** | Arrange and edit audio on the timeline | today's Music mode, unchanged |
+| **Production** | Edit, mix and master songs and stems, with every professional tool | the Song and Montage sections below, Advanced on |
+| **Video editing** | Put music and sound to a video, in sync | today's Video mode; its own section, designed later |
+
+The rest of this ADR describes Production. Recording and MIDI come later, also in Production (section Consequences).
+
 ### 1. Two sections, one shell
 
 - **Song**: one song, its parts and stems, the Mixer.
 - **Montage**: several songs as clips, the transitions between them, their loudness.
 - Opening a song clip (double click, or **Open song** in the Inspector) enters its Song section; the breadcrumb `Project / Montage › Song` goes back. A song can also be opened alone, without a montage, and used in one later.
-- How a montage clip holds a song (a clip whose audio is a song) is a project-model change with its own ADR. Open there: whether two clips of the same song share it or copy it, and what is chosen when a project is created.
+- How a montage clip holds a song (a clip whose audio is a song) is a project-model change with its own ADR. Open there: whether two clips of the same song share it or copy it.
 
 ### 2. The shell
 
@@ -79,6 +91,8 @@ A switch in the header, **on by default**. It adds controls where they belong an
 - Session state gains the open section, the open drawer and Advanced (`uiStore`).
 - The Inspector becomes "the selected object's panel": its presenter picks a clip or a bus view.
 - The project gains buses, outputs and sends (ADR 015 already reserves them) and, with its own ADR, songs inside a montage.
+- `ProjectKind` (`services/api.js`) gains `production`, with its entry in `App`'s `LAYOUTS`; the new-project picker shows three choices.
+- Recording and MIDI fit without tracks: a bus gets a source (an audio input, or an instrument that MIDI clips play), and a recording loop adds takes (ADR 018). Their controls (arm, monitoring, latency) are Advanced.
 
 ## Alternatives considered
 
