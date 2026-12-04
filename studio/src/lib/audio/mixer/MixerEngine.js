@@ -376,8 +376,8 @@ export class MixerEngine {
 
   /**
    * The loudness of a range of a mix, measured offline as the export renders it (ADR 024): the
-   * master's, or a clip's after its gain, fades and EQ, the clip alone (muted or not). The meters
-   * take whole blocks: up to 127 frames past `end`.
+   * master's, or a clip's after its gain, fades and EQ, the clip alone (muted or not), from
+   * `start` to `end` exactly.
    * @param {Mix} mix
    * @param {{ start?: number, end: number, target?: string, signal?: AbortSignal }} range -
    *   seconds; target: 'master' (by default) or a clip's id

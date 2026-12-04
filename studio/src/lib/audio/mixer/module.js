@@ -6,7 +6,7 @@
  * layout mirrors dsp/src/abi.h; ABI_VERSION must equal the module's.
  */
 
-export const ABI_VERSION = 5;
+export const ABI_VERSION = 6;
 export const BLOCK = 128;
 
 export const RECORD = Object.freeze({
@@ -30,7 +30,8 @@ export const RECORD = Object.freeze({
   AUDITION_PLAY: 22,
   AUDITION_STOP: 23,
   LOOP: 24,
-  METER: 25
+  METER: 25,
+  METER_END: 26
 });
 
 /** The loudness meters (abi.h, Meters): the master's, then the tapped voice's */

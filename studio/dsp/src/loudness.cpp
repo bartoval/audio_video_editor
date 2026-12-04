@@ -192,22 +192,24 @@ void Meter::reset() {
   gates.clear();
   ranges.clear();
   frames = 0;
+  ended = false;
   momentary = short_term = integrated = momentary_max = short_term_max = 0;
   range_low = range_high = 0;
   true_peak = sample_peak = 0;
   for (v2d &frame : history) frame = splat(0);
 }
 
-void Meter::add(const v2d *input) {
+void Meter::add(const v2d *input, int count) {
+  if (ended || count <= 0) return;
   // The frames before the step under way closes, then the rest, each in one pass
   int remaining = STEP_FRAMES - step_frames;
-  bool closes = remaining <= BLOCK_FRAMES;
-  int split = closes ? remaining : BLOCK_FRAMES;
+  bool closes = remaining <= count;
+  int split = closes ? remaining : count;
   Filter filter = {x1, x2, y1, y2, z1, z2};
   v2d head = splat(0), tail = splat(0);
   double left = 0, right = 0;
   weigh(input, 0, split, filter, head, left, right);
-  weigh(input, split, BLOCK_FRAMES, filter, tail, left, right);
+  weigh(input, split, count, filter, tail, left, right);
   x1 = filter.in1;
   x2 = filter.in2;
   y1 = filter.pre1;
@@ -217,16 +219,20 @@ void Meter::add(const v2d *input) {
 
   double before = head[0] + head[1], after = tail[0] + tail[1];
   double block_sum = before + after;
-  frames += BLOCK_FRAMES;
+  frames += count;
   step_sum += before;
   if (closes) {
     step();
     step_sum = after;
-    step_frames = BLOCK_FRAMES - split;
+    step_frames = count - split;
   } else {
-    step_frames += BLOCK_FRAMES;
+    step_frames += count;
   }
-  peaks(input, left > right ? left : right);
+  peaks(input, count, left > right ? left : right);
+  if (count < BLOCK_FRAMES) {
+    ended = true;
+    return;
+  }
   // The windows slide a block; every 3 s their sums are added up again, so that rounding never
   // builds up (nor leaves a trace of a loud passage in a silence)
   int at = block_count % SHORT_TERM_BLOCKS;
@@ -292,18 +298,21 @@ void Meter::gate() {
 
 // The block's sample peak, and its true peak where it may rise above the highest so far: no
 // phase gives more than the largest input it reads times its gain (peak_gain, the largest)
-void Meter::peaks(const v2d *input, double highest) {
+void Meter::peaks(const v2d *input, int count, double highest) {
   if (highest > sample_peak) sample_peak = highest;
   if (highest > true_peak) true_peak = highest;
   double near = highest;
   for (const v2d &frame : history)
     if (larger(frame) > near) near = larger(frame);
-  if (near * peak_gain > true_peak) filter_peaks(input);
-  for (int i = 0; i < 11; i++) history[i] = input[BLOCK_FRAMES - 11 + i];
+  if (near * peak_gain > true_peak) filter_peaks(input, count);
+  // After a block cut short nothing more is added: the history is only for whole blocks
+  if (count == BLOCK_FRAMES)
+    for (int i = 0; i < 11; i++) history[i] = input[BLOCK_FRAMES - 11 + i];
 }
 
-// The 4x over-sampled block, at the frames whose 12 inputs can give more than the true peak
-void Meter::filter_peaks(const v2d *input) {
+// The 4x over-sampled block's first `count` frames, at those whose 12 inputs can give more than
+// the true peak
+void Meter::filter_peaks(const v2d *input, int count) {
   constexpr int INPUTS = 11 + BLOCK_FRAMES;
   v2d line[INPUTS];
   for (int i = 0; i < 11; i++) line[i] = history[i];
@@ -321,6 +330,13 @@ void Meter::filter_peaks(const v2d *input) {
   for (int shift = 1; shift < 12; shift++) {
     frames_to_filter[0] |= above[0] >> shift | above[1] << (64 - shift);
     frames_to_filter[1] |= above[1] >> shift | above[2] << (64 - shift);
+  }
+  // Only the frames counted: those before them read no input past them
+  if (count < 64) {
+    frames_to_filter[0] &= (uint64_t{1} << count) - 1;
+    frames_to_filter[1] = 0;
+  } else if (count < BLOCK_FRAMES) {
+    frames_to_filter[1] &= (uint64_t{1} << (count - 64)) - 1;
   }
 
   double peak = true_peak;

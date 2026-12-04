@@ -9,8 +9,8 @@
  * From the page: { type: 'start', bytes, sampleRate, records, sources, rings, first, length,
  * tap }, answered by { type: 'ready', method }; then { type: 'next' }, answered by
  * { type: 'piece', left, right, done } (the arrays transferred), or once { type: 'measure' },
- * answered by { type: 'measured', master, voice }: the loudness meters' readings at the end of
- * the range (ADR 024; `tap`: the voice whose meter runs, -1 for none). Any failure:
+ * answered by { type: 'measured', master, voice }: the loudness meters' readings over the range,
+ * to its last frame (ADR 024; `tap`: the voice whose meter runs, -1 for none). Any failure:
  * { type: 'failed', message }.
  */
 import {
@@ -164,7 +164,11 @@ async function start({
     if (!ringsWanted) break;
     addRings(ringsWanted);
   }
-  mixer.apply([record(RECORD.PLAY, -1, [0], first)]);
+  // The play starts with the next block: the meters stop where the range ends, inside its block
+  mixer.apply([
+    record(RECORD.PLAY, -1, [0], first),
+    record(RECORD.METER_END, -1, [job.block * BLOCK + length])
+  ]);
   return method;
 }
 
@@ -189,7 +193,7 @@ async function next() {
   return { channels, done };
 }
 
-/** The meters' readings after every block of the range: whole blocks, up to 127 frames past it */
+/** The meters' readings after every block of the range (they stop at its last frame) */
 async function measure() {
   const current = /** @type {Export} */ (job);
   for (; current.rendered < current.length; current.rendered += BLOCK) await step();

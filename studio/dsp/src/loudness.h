@@ -34,8 +34,9 @@ class Meter {
 
   // Measuring from nothing
   void reset();
-  // One block of the signal, left and right
-  void add(const meter_v2d *frames);
+  // One block of the signal, left and right: its first `count` frames. A block cut short ends
+  // the measure (the windows move by whole blocks): nothing is added after it until a reset.
+  void add(const meter_v2d *frames, int count = BLOCK_FRAMES);
   // Its readings, under their sequence
   void publish(MeterReading &out) const;
 
@@ -61,8 +62,8 @@ class Meter {
 
   void step();
   void gate();
-  void peaks(const meter_v2d *frames, double highest);
-  void filter_peaks(const meter_v2d *frames);
+  void peaks(const meter_v2d *frames, int count, double highest);
+  void filter_peaks(const meter_v2d *frames, int count);
 
   // K-weighting, direct form I, per channel: the last two inputs, pre-filter outputs and outputs
   meter_v2d x1, x2, y1, y2, z1, z2;
@@ -80,6 +81,7 @@ class Meter {
   Histogram ranges;  // short-term energies, for the loudness range
 
   int64_t frames;
+  bool ended;  // a block cut short was added
   double momentary, short_term, integrated, momentary_max, short_term_max;
   double range_low, range_high;
   double true_peak, sample_peak;

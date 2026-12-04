@@ -74,12 +74,12 @@ const sine = ({ frames = RATE, period, peak, degrees }) => {
 
 /**
  * The signal played through the mixer, `each(seconds, master)` after every block with the
- * master's meter; `resets` (frames) start the meter again there. The last loudness read, with
- * the reading it comes from (`raw`)
+ * master's meter; `resets` (frames) start the meter again there; `end` (a frame) stops it. The
+ * last loudness read, with the reading it comes from (`raw`)
  * @param {{ length: number, data: Float32Array }} signal
- * @param {{ each?: (seconds: number, loudness: import('../../src/lib/audio/mixer/loudness.js').Loudness) => void, resets?: number[], tail?: number }} [options]
+ * @param {{ each?: (seconds: number, loudness: import('../../src/lib/audio/mixer/loudness.js').Loudness) => void, resets?: number[], tail?: number, end?: number }} [options]
  */
-function play(signal, { each, resets = [], tail = 0 } = {}) {
+function play(signal, { each, resets = [], tail = 0, end } = {}) {
   const mixer = new OfflineMixer(module, {
     sampleRate: RATE,
     maxBytes: signal.length * 8 + (64 << 20)
@@ -102,7 +102,9 @@ function play(signal, { each, resets = [], tail = 0 } = {}) {
       solo: null
     }),
     sourceRecord(0, address, 2, signal.length, true),
-    record(RECORD.PLAY, -1, [0], 0)
+    record(RECORD.PLAY, -1, [0], 0),
+    // The play starts with the first block, at context frame 0
+    ...(end === undefined ? [] : [record(RECORD.METER_END, -1, [end])])
   ]);
   const link = new MixerLink(mixer.memory, mixer.instance.layout);
   const read = () => loudnessOf(link.meters().master, RATE);
@@ -447,5 +449,31 @@ describe('gating and loudness range against a direct computation', () => {
     expect(Math.abs(lufs(reading.rangeHigh) - lufs(expected.rangeHigh))).toBeLessThanOrEqual(
       0.0051
     );
+  });
+
+  it('stops at the frame it is told, inside a block: nothing after it counts', () => {
+    const segments = Array.from({ length: 30 }, () => [0.5 + random(), -50 + 40 * random()]);
+    const program = tones(segments);
+    const end = 20 * RATE + 77; // 77 frames into a block, 2477 into a step
+    const length = end + RATE;
+    // The programme, its last 250 ms a tone at -1 dBFS (the true peak's filter runs up to the
+    // end); after the end a full-scale tone, or silence
+    const before = i =>
+      i < end - RATE / 4
+        ? (program.data[i] ?? 0)
+        : 0.89 * Math.sin((2 * Math.PI * 1000 * i) / RATE);
+    const loud = Float32Array.from({ length }, (_, i) =>
+      i < end ? before(i) : Math.sin((2 * Math.PI * 3000 * i) / RATE)
+    );
+    const quiet = Float32Array.from({ length }, (_, i) => (i < end ? before(i) : 0));
+    const reading = play({ length, data: loud }, { end }).raw;
+    const expected = direct(loud, end);
+    let largest = 0;
+    for (let i = 0; i < end; i++) largest = Math.max(largest, Math.abs(loud[i]));
+
+    expect(reading.frames).toBe(end);
+    expect(reading).toEqual(play({ length, data: quiet }, { end }).raw);
+    expect(reading.samplePeak).toBe(largest);
+    expect(Math.abs(lufs(reading.integrated) - lufs(expected.integrated))).toBeLessThan(0.001);
   });
 });

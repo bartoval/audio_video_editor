@@ -268,6 +268,18 @@ describe('loudness', () => {
     expect(offline.master.truePeak).toBeGreaterThanOrEqual(offline.master.samplePeak);
   });
 
+  it('measures from start to end exactly: a clip 10 frames past the end is not heard', async () => {
+    const [start, end] = [0.25 + 33 / RATE, 1 + 77 / RATE]; // both inside a block
+    const quiet = { audioId: 'tone.wav', start: 0, source: { start: 0, end: 2 }, gain: 0.2 };
+    const late = { audioId: 'noise.wav', start: end + 10 / RATE, source: { start: 0, end: 1 } };
+    const alone = await engine.measure(mix(project([quiet])), { start, end });
+    const followed = await engine.measure(mix(project([quiet, late])), { start, end });
+
+    expect(alone.seconds).toBe((Math.round(end * RATE) - Math.round(start * RATE)) / RATE);
+    expect(followed).toEqual(alone);
+    expect(alone.samplePeak).toBeCloseTo(20 * Math.log10(0.1), 3);
+  });
+
   it("starts a meter again when asked: the master's, then the tapped clip's", async () => {
     engine.setMix(mix(fixture()));
     await ready(engine, ['c0', 'c1']);

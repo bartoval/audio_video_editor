@@ -144,6 +144,7 @@ Rings shared_rings;
 // Loudness (ADR 024): the master's, always; the tapped voice's, from its frames after its EQ
 Meter master_meter, voice_meter;
 Meters published_meters;
+int64_t meter_end = -1;  // the context frame the meters stop at; -1: never
 v2d tapped_block[BLOCK];
 
 v2d input[BLOCK], previous[BLOCK];
@@ -1227,6 +1228,9 @@ void apply_record(const Record &record) {
       if (index != 1) master_meter.reset();
       if (index != 0) voice_meter.reset();
       break;
+    case METER_END:
+      meter_end = static_cast<int64_t>(record.v[0]);
+      break;
     case PLAY: {
       int64_t wait = static_cast<int64_t>(record.v[0]);
       if (transport == STOPPED || transport == WAITING) {
@@ -1491,6 +1495,7 @@ void init(double sample_rate) {
   master_meter.reset();
   voice_meter.reset();
   published_meters = Meters{};
+  meter_end = -1;
   for (v2d &frame : tapped_block) frame = splat(0);
   ramp_frames = static_cast<int32_t>(to_frames(0.005));
   xfade_frames = static_cast<int32_t>(to_frames(0.010));
@@ -1616,13 +1621,15 @@ const float *process(int64_t context_frame) {
   }
   __atomic_store_n(&tap_rings.master_written, written + BLOCK, __ATOMIC_SEQ_CST);
 
-  // Loudness of what plays, and of the tapped voice
+  // Loudness of what plays, and of the tapped voice, up to where they stop
+  int64_t metered = meter_end < 0 ? BLOCK : meter_end - context_frame;
+  int measured = metered < 0 ? 0 : metered > BLOCK ? BLOCK : static_cast<int>(metered);
   v2d heard_block[BLOCK];
   for (int i = 0; i < BLOCK; i++) heard_block[i] = v2d{output[i], output[BLOCK + i]};
-  master_meter.add(heard_block);
+  master_meter.add(heard_block, measured);
   master_meter.publish(published_meters.master);
   if (tap_voice >= 0) {
-    voice_meter.add(tapped_block);
+    voice_meter.add(tapped_block, measured);
     voice_meter.publish(published_meters.voice);
   }
   for (int i = 0; i < BLOCK; i++) tapped_block[i] = splat(0);

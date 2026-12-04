@@ -25,15 +25,16 @@ ITU-R BS.1770-5, EBU Tech 3341 (meter) and Tech 3342 (loudness range), in the mo
 - **The master**, always: what plays, after the transport's declick. While stopped it measures silence, which the gates leave out.
 - **One voice**, the tapped one (the spectrum's tap, ADR 016 §4): after its gain, fades and EQ, before its pan. One clip at a time: tapping another moves the tap and starts its meter again.
 - **Starting again:** both meters when a play starts, the voice's when an audition starts or the tap moves, and either on demand (record `METER`: the master, the voice or both).
+- **Stopping:** record `METER_END` gives the context frame both meters stop at, inside a block too: the frames after it never count. A block cut short ends the measure; the windows move by whole blocks, so the last momentary and short-term values are those of the last whole block.
 
 ### 3. Published as energies
 
-After each block the module publishes both readings under a sequence (`Meters` in `abi.h`, 2 × 88 bytes; ABI 5): energies and linear peaks, no logarithm in the module. The page reads them at display rate and converts them to LUFS, LU and dB (`lib/audio/mixer/loudness.js`).
+After each block the module publishes both readings under a sequence (`Meters` in `abi.h`, 2 × 88 bytes; ABI 6): energies and linear peaks, no logarithm in the module. The page reads them at display rate and converts them to LUFS, LU and dB (`lib/audio/mixer/loudness.js`).
 
 ### 4. The engine's calls (ADR 015)
 
 - `tap('master' | clipId, 'loudness')` → `{ read(), reset() }`. `read()` gives a `Loudness`, or null while there is no mixer or, for a clip, until its meter runs.
-- `measure(mix, { start, end, target })` → `Loudness`: the export's module in a worker (ADR 016 §7) plays the range with no output kept. `target` is `'master'` (by default) or a clip, measured alone, muted or not. The meters take whole blocks: up to 127 frames past `end`.
+- `measure(mix, { start, end, target })` → `Loudness`: the export's module in a worker (ADR 016 §7) plays the range with no output kept. `target` is `'master'` (by default) or a clip, measured alone, muted or not. It measures from `start` to `end` exactly, as Match loudness and the export's report compare exact ranges.
 - `Loudness`: `momentary`, `shortTerm`, `integrated`, `momentaryMax`, `shortTermMax` (LUFS), `range` (LU; null before 3 s), `truePeak` (dBTP), `samplePeak` (dBFS), `seconds` measured.
 
 ### 5. Checks
@@ -42,6 +43,7 @@ After each block the module publishes both readings under a sequence (`Meters` i
 - **Not covered:** Tech 3341 case 6 (five channels), cases 7 and 8 and Tech 3342 cases 5 and 6 (EBU's programme files, not in the repository).
 - **Against a direct computation:** a programme spread over 55 LU, gated and ranked by sorting every block: the integrated loudness within 10⁻¹¹ LU, the percentiles within half a bin.
 - **The same everywhere:** the module's fixture with a voice tapped gives the same readings in Node, the native build (ASan and UBSan), Chromium and Firefox (one file, `dsp/tests/__snapshots__/fixture-meters.json`); each golden fixture is measured to the same snapshot in both browsers.
+- **Exact ranges:** a measure stopped inside a block reads the same whether loud audio or silence follows, and its integrated loudness is the direct computation's over the frames before the stop; `measure()` does not hear a clip that starts 10 frames after `end`.
 - **Live equals offline:** after playing a range, the master's and a clip's integrated loudness, maxima, range and peaks equal `measure()` over it, to the bit.
 
 ## Not decided yet

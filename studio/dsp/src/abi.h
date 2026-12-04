@@ -7,7 +7,7 @@
 
 namespace mixer {
 
-constexpr int32_t ABI_VERSION = 5;
+constexpr int32_t ABI_VERSION = 6;
 
 constexpr int BLOCK = 128;
 constexpr int MAX_VOICES = 1024;
@@ -51,8 +51,10 @@ enum RecordType : uint32_t {
   AUDITION_PLAY = 22, // index: the voice, frame: frames into it, v0: frames to wait for its audio
   AUDITION_STOP = 23,
   LOOP = 24,          // v0: 1 on; frame: its first timeline frame, v1: its end (exclusive)
-  METER = 25          // index: 0 the master's loudness meter, 1 the tapped voice's, -1 both:
+  METER = 25,         // index: 0 the master's loudness meter, 1 the tapped voice's, -1 both:
                       // it starts again (each also starts again when a play or an audition does)
+  METER_END = 26      // v0: the context frame both meters stop at (they measure the frames
+                      // before it, within a block too), -1: never
 };
 
 struct Record {
