@@ -4,8 +4,11 @@
  * for (rings.js) from the conformed copies in OPFS, float32 frames at their place in the file.
  * It knows sources by index only; the page says which file each index is.
  *
- * Reads take no exclusive lock: read-only sync access handles where the browser has them (many
- * can be open on a file, and they read at once), else getFile() and slice(), a snapshot read.
+ * Reads take no exclusive lock, and do not wait for the page's thread (measured in stage 3):
+ * - 'sync': read-only sync access handles, where many can be open on a file (Chromium);
+ * - 'reader': else getFile() and a slice read with FileReaderSync (Firefox, where a slice's
+ *   arrayBuffer() is served only when the page's thread is free);
+ * - 'slice': getFile() and a slice's arrayBuffer(), where there is neither.
  * It wakes when the mixer asks for a ring (the mixer notifies the pool's wake word) and at least
  * every WAKE ms, to refill the rings that slide.
  *
@@ -22,6 +25,8 @@ import { createRingFiller, wakeView } from './rings.js';
  */
 const scope = /** @type {WorkerScope} */ (/** @type {unknown} */ (globalThis));
 
+/** FileReaderSync, a worker's own (not in the page's types) */
+const SyncReader = /** @type {any} */ (globalThis).FileReaderSync;
 /** How long it waits for a request before it looks at the rings again, ms */
 const WAKE = 10;
 const FOLDER = 'audio';
@@ -38,7 +43,7 @@ const CONFORMED = 'conformed';
 
 /** @type {Map<number, Source>} */
 const sources = new Map();
-/** @type {'sync' | 'slice'} */
+/** @type {'sync' | 'slice' | 'reader'} */
 let method = 'slice';
 /** @type {ReturnType<typeof createRingFiller> | null} */
 let filler = null;
@@ -116,8 +121,12 @@ function read(source, frame, count) {
     const got = source.handle.read(samples, { at });
     return got === bytes ? samples : samples.subarray(0, Math.floor(got / 4));
   }
-  return /** @type {File} */ (source.file)
-    .slice(at, at + bytes)
+  const slice = /** @type {File} */ (source.file).slice(at, at + bytes);
+  if (method === 'reader') {
+    const buffer = new SyncReader().readAsArrayBuffer(slice);
+    return new Float32Array(buffer, 0, Math.floor(buffer.byteLength / 4));
+  }
+  return slice
     .arrayBuffer()
     .then(buffer => new Float32Array(buffer, 0, Math.floor(buffer.byteLength / 4)));
 }
@@ -163,7 +172,8 @@ scope.onmessage = async ({ data }) => {
   if (data.type === 'start') {
     const mine = ++run;
     if (data.method) method = data.method;
-    else method = (await sharedHandles()) ? 'sync' : 'slice';
+    else if (await sharedHandles()) method = 'sync';
+    else method = SyncReader ? 'reader' : 'slice';
     if (mine !== run) return;
     filler = createRingFiller(data.memory, data.rings, {
       lowWater: data.lowWater,

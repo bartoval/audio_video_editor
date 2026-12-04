@@ -1,0 +1,293 @@
+/**
+ * The mixer's rings in a browser (ADR 016, stage 3): the reader worker reading conformed files
+ * from OPFS, the mixer on the audio thread, measured at the master's output.
+ * - A loop over a click track is exact to the sample over 100 wraps: a short loop, played from a
+ *   window filled once, and one longer than a ring, on a fresh ring each wrap.
+ * - A reader stalled for 200 ms is absorbed; stalled for 3 s it starves the mixer, which fades
+ *   out and back in: no step steeper than the signal's own slope (as C3 measures clicks).
+ * - How long a new request takes to be served by each way of reading (read-only sync access
+ *   handles, getFile and a slice read with FileReaderSync, or its arrayBuffer), with the page
+ *   idle and busy: the reader's choice must not wait for the page. Numbers in
+ *   .visual/measures/rings-<browser>.json.
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { commands, userEvent } from 'vitest/browser';
+import { createClip } from '../../src/project';
+import { PROJECT_VERSION } from '../../src/project/model';
+import { mix } from '../../src/project/mix';
+import { createEngine, PROJECT_RATE } from '../../src/lib/audio/engine';
+import { readRequest, readWritten, ringCount } from '../../src/lib/audio/mixer/rings';
+import BufferLoader from '../../src/services/local/BufferLoader';
+import { storeLibrary } from './conformedLibrary';
+
+const RATE = PROJECT_RATE;
+const browser = /Firefox/.test(navigator.userAgent) ? 'firefox' : 'chromium';
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const measures = { browser };
+
+const makeAudio = (seconds, sample) => {
+  const buffer = new AudioBuffer({ length: seconds * RATE, numberOfChannels: 2, sampleRate: RATE });
+  for (let channel = 0; channel < 2; channel++) {
+    const data = buffer.getChannelData(channel);
+    for (let index = 0; index < data.length; index++) data[index] = sample(channel, index);
+  }
+  return buffer;
+};
+
+const HZ = 220;
+const LEVEL = 0.5;
+const LIBRARY = {
+  // A click every 100 frames, each of its own level, over a quiet ramp: no two frames alike nearby
+  'clicks.wav': makeAudio(12, (channel, index) =>
+    index % 100 === 0
+      ? 0.3 + ((index / 100) % 1000) / 2500
+      : ((index % 977) / 977 - 0.5) * 0.01 * (channel + 1)
+  ),
+  'sine.wav': makeAudio(30, (_, index) => LEVEL * Math.sin((2 * Math.PI * HZ * index) / RATE))
+};
+const loader = new BufferLoader();
+
+const project = clip => ({
+  version: PROJECT_VERSION,
+  edgeFades: false,
+  video: null,
+  bpm: 120,
+  rows: [{ id: 'r' }],
+  clips: { c: createClip({ id: 'c', rowId: 'r', ...clip }) },
+  markers: []
+});
+
+const ready = engine =>
+  new Promise(resolve => {
+    const check = status => {
+      if (status.clips.c?.state !== 'ready') return;
+      unsubscribe();
+      resolve();
+    };
+    const unsubscribe = engine.status.subscribe(check);
+    check(engine.status.get());
+  });
+
+/** What the master played while `run` ran, as one signal by context frame */
+const record = async (engine, run) => {
+  const capture = engine.tap('master', 'capture');
+  await capture.start();
+  await run();
+  const recording = await capture.stop();
+  const first = recording.blocks[0].frame;
+  const left = new Float32Array(recording.blocks.at(-1).frame - first + 128);
+  recording.blocks.forEach(block => left.set(block.channels[0], block.frame - first));
+  return { left, blocks: recording.blocks };
+};
+
+beforeAll(async () => {
+  // A click: the browser lets the audio context run only after a gesture
+  await userEvent.click(document.body);
+  await storeLibrary('rings-test', LIBRARY);
+});
+
+afterAll(() =>
+  commands.writeFile(`.visual/measures/rings-${browser}.json`, JSON.stringify(measures, null, 2))
+);
+
+describe(`rings, in ${browser}`, () => {
+  // Small rings, so that a loop longer than one is still short: 8192 stereo frames, 170 ms
+  const small = {
+    samples: 1 << 14,
+    priming: 2048,
+    horizon: 12000,
+    margin: 1024,
+    lowWater: 4096,
+    chunk: 4096
+  };
+
+  it.each([
+    ['a short loop, from a window filled once', 2400, 6],
+    ['a loop longer than a ring, on a fresh ring each wrap', 12000, 27]
+  ])('wraps %s on the sample, 100 times', { timeout: 60000 }, async (_, length, seconds) => {
+    const engine = createEngine({ loader, mixer: true, rings: small });
+    engine.setMix(mix(project({ audioId: 'clicks.wav', start: 0, source: { start: 0, end: 12 } })));
+    await ready(engine);
+    const start = 4800;
+    engine.setLoop({ start: start / RATE, end: (start + length) / RATE });
+
+    const { left, blocks } = await record(engine, async () => {
+      engine.play(start / RATE);
+      await wait(seconds * 1000);
+      engine.pause(0);
+    });
+
+    // From the first frame heard, the output repeats every `length` frames, bit for bit: the
+    // loop's fades fall on the same frames of every pass
+    const first = blocks.find(block => block.timeline !== null).frame - blocks[0].frame;
+    const wraps = 100;
+    let different = 0;
+    // The first pass starts with the play's own fade-in, the others with the loop's: from the second
+    for (let n = first + length; n < first + wraps * length; n++) {
+      if (left[n] !== left[n + length]) different++;
+    }
+    expect(different).toBe(0);
+    // And it is the click track: a click each 100 frames, at its level
+    const pass = left.subarray(first + 2 * length, first + 3 * length);
+    const source = LIBRARY['clicks.wav'].getChannelData(0);
+    for (let n = 400; n < length - 400; n++) expect(pass[n]).toBe(source[start + n]);
+
+    const rings = engine.ringStatus();
+    expect(rings.starvedFrames).toBe(0);
+    measures[`loop of ${length} frames`] = {
+      wraps,
+      starvedFrames: rings.starvedFrames,
+      method: rings.method
+    };
+  });
+
+  /** The steepest step in a signal, over the sine's own steepest */
+  const steepest = signal => {
+    const slope = LEVEL * 2 * Math.sin((Math.PI * HZ) / RATE);
+    let worst = 0;
+    for (let n = 1; n < signal.length; n++)
+      worst = Math.max(worst, Math.abs(signal[n] - signal[n - 1]));
+    return worst / slope;
+  };
+
+  it(
+    'absorbs a reader stalled for 200 ms, and survives one stalled for 3 s without a click',
+    { timeout: 60000 },
+    async () => {
+      const engine = createEngine({ loader, mixer: true });
+      const fixture = project({ audioId: 'sine.wav', start: 0, source: { start: 0, end: 30 } });
+      engine.setMix(mix(fixture));
+      await ready(engine);
+
+      const short = await record(engine, async () => {
+        engine.play(0);
+        await wait(600);
+        engine.stallReader(200);
+        await wait(1200);
+      });
+      expect(engine.ringStatus().starvedFrames).toBe(0);
+      expect(steepest(short.left)).toBeLessThan(1.01);
+
+      const long = await record(engine, async () => {
+        engine.stallReader(3000);
+        await wait(4500);
+      });
+      const starved = engine.ringStatus().starvedFrames;
+      engine.pause(0);
+
+      expect(starved).toBeGreaterThan(0);
+      // It fell silent, and came back at its level
+      const silent = long.left.findIndex(
+        (value, n) => n > 4800 && value === 0 && long.left[n + 1] === 0
+      );
+      expect(silent).toBeGreaterThan(0);
+      expect(Math.max(...long.left.subarray(long.left.length - 4800))).toBeGreaterThan(
+        LEVEL * 0.99
+      );
+      // The sine's own slope, plus a 4 ms fade's step at most
+      const worst = steepest(long.left);
+      expect(worst).toBeLessThan(
+        1 + LEVEL / 192 / (LEVEL * 2 * Math.sin((Math.PI * HZ) / RATE)) + 0.01
+      );
+      measures.stalls = {
+        'starved frames after 200 ms': 0,
+        'starved frames after 3 s': starved,
+        'steepest step over the sine own, 3 s stall': Number(worst.toFixed(4))
+      };
+    }
+  );
+
+  it('serves a new request within a few milliseconds', { timeout: 60000 }, async () => {
+    /** A turn of the event loop, without a timer's delay */
+    const channel = new MessageChannel();
+    const turn = () =>
+      new Promise(resolve => {
+        channel.port1.onmessage = resolve;
+        channel.port2.postMessage(0);
+      });
+
+    /**
+     * ms from a request appearing in a ring's header to its first frames being written, over 30
+     * seeks; `busy`: the page does not yield while it waits, to see whether reads need it
+     */
+    const serveTimes = async (engine, busy = false) => {
+      const { memory, rings } = engine.ringMemory();
+      const times = [];
+      times.asked = 0;
+      for (let seek = 0; seek < 30; seek++) {
+        const before = Array.from(
+          { length: ringCount(memory, rings) },
+          (_, ring) => readRequest(memory, rings, ring)?.generation
+        );
+        // Far from where it stands: past what its ring holds, so a fresh one is asked for
+        engine.seek((seek % 2 ? 4 : 20) + seek * 0.01);
+        const deadline = performance.now() + 300;
+        let asked = null;
+        let ring = -1;
+        while (asked === null && performance.now() < deadline) {
+          for (let index = 0; index < before.length && asked === null; index++) {
+            const request = readRequest(memory, rings, index);
+            if (request && request.source >= 0 && request.generation !== before[index]) {
+              asked = performance.now();
+              ring = index;
+            }
+          }
+          if (!busy) await turn();
+        }
+        if (asked !== null) times.asked++;
+        while (asked !== null && performance.now() < deadline) {
+          const request = readRequest(memory, rings, ring);
+          const written = readWritten(memory, rings, ring);
+          if (
+            request &&
+            written.generation === (request.generation & 0xffffff) &&
+            written.frames > 0
+          ) {
+            times.push(performance.now() - asked);
+            break;
+          }
+          if (!busy) await turn();
+        }
+        await wait(60);
+      }
+      return Object.assign(
+        times.sort((a, b) => a - b),
+        { asked: times.asked }
+      );
+    };
+    const summary = times => ({
+      asked: times.asked,
+      served: times.length,
+      medianMs: times.length ? Number(times[Math.floor(times.length / 2)].toFixed(2)) : null,
+      worstMs: times.length ? Number(times.at(-1).toFixed(2)) : null
+    });
+    const fixture = project({ audioId: 'sine.wav', start: 0, source: { start: 0, end: 30 } });
+
+    const engine = createEngine({ loader, mixer: true });
+    engine.setMix(mix(fixture));
+    await ready(engine);
+    await wait(300);
+    const chosen = engine.ringStatus().method;
+    const times = { [chosen]: summary(await serveTimes(engine)) };
+    // With the page busy the whole time: served only if reads do not need the page's thread
+    times[`${chosen}, page busy`] = summary(await serveTimes(engine, true));
+
+    // The other ways to read
+    for (const method of ['reader', 'slice'].filter(name => name !== chosen)) {
+      const other = createEngine({ loader, mixer: true, rings: { method } });
+      other.setMix(mix(fixture));
+      await ready(other);
+      await wait(300);
+      times[method] = summary(await serveTimes(other));
+      times[`${method}, page busy`] = summary(await serveTimes(other, true));
+    }
+    measures.serve = { chosen, ...times };
+
+    // The reader's own choice serves every request in a few ms, the page busy or not
+    for (const run of [chosen, `${chosen}, page busy`]) {
+      expect(times[run].served).toBe(30);
+      expect(times[run].medianMs).toBeLessThan(10);
+      expect(times[run].worstMs).toBeLessThan(50);
+    }
+  });
+});

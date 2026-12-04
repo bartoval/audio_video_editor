@@ -71,7 +71,7 @@ import WORKLET_URL from './mixer-worklet.js?worker&url';
  * @property {number} [margin] - kept behind the playhead in a ring that slides
  * @property {number} [lowWater] - a sliding ring is refilled below this much ahead
  * @property {number} [chunk] - read at a time
- * @property {'sync' | 'slice'} [method] - how files are read; the reader's choice by default
+ * @property {'sync' | 'slice' | 'reader'} [method] - how files are read; the reader's choice by default
  */
 
 const MODULE_URL = new URL('./mixer.wasm', import.meta.url);
@@ -116,7 +116,7 @@ const fetchModule = () =>
 export class MixerEngine {
   /** @type {AudioLoader} */
   #loader;
-  /** @type {Required<Omit<RingOptions, 'method'>> & { method?: 'sync' | 'slice' }} */
+  /** @type {Required<Omit<RingOptions, 'method'>> & { method?: 'sync' | 'slice' | 'reader' }} */
   #rings;
   /** @type {Map<string, Voice>} */
   #voices = new Map();
@@ -144,7 +144,7 @@ export class MixerEngine {
   #mixer = null;
   /** @type {Worker | null} */
   #reader = null;
-  /** @type {'sync' | 'slice' | null} how the reader reads files, once it has started */
+  /** @type {'sync' | 'slice' | 'reader' | null} how the reader reads files, once it has started */
   #readMethod = null;
   /** @type {Promise<void> | null} */
   #starting = null;
@@ -1006,6 +1006,14 @@ export class MixerEngine {
    */
   stallReader(ms) {
     this.#reader?.postMessage({ type: 'stall', ms });
+  }
+
+  /**
+   * For tests and measures: the mixer's memory and where its rings are, to read their headers
+   * (rings.js); null before it runs
+   */
+  ringMemory() {
+    return this.#mixer && { memory: this.#mixer.memory, rings: this.#mixer.link.layout.rings };
   }
 
   /** How the mixer stands: its pool, what it wanted, how the reader reads; null before it runs */
