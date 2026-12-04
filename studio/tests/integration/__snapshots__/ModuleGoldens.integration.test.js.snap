@@ -1,5 +1,38 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`Module goldens > renders each clip of "channels" and the whole mix as recorded 1`] = `
+{
+  "c0": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.472464,
+    "rms": 0.106414,
+    "sha256": "87b1fab5c69aff14a747b2bcb6c45aa8ca996ac8acc17cdcd73ae7e65112b099",
+  },
+  "c1": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.273191,
+    "rms": 0.06308,
+    "sha256": "b429250a1d8be61052731f1223f105337c981b7e1e9a20e12dd55aff8bd65e7c",
+  },
+  "c2": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.2,
+    "rms": 0.089264,
+    "sha256": "c8226db9b5e68bcf77a4b3c5fc8589d35f5fcaa60e163e188da33b309e5c506e",
+  },
+  "mix": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.585893,
+    "rms": 0.176,
+    "sha256": "7f5c9a00199eb14f27f67709fcc1e0c91346659380cba7a48bec043c78ada4e8",
+  },
+}
+`;
+
 exports[`Module goldens > renders each clip of "eq" and the whole mix as recorded 1`] = `
 {
   "c0": {
