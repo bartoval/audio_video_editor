@@ -1,7 +1,8 @@
 /**
  * Seeded random use of the rings (ADR 016, stage 3), for the rig of rig.js: play, pause, seek,
  * loops turned on, moved and off, clips added, moved, trimmed, given another source, muted and
- * removed, auditions, and a reader that sometimes stalls. The rig checks every block; a sequence
+ * removed, auditions, steps back under the margin a sliding ring keeps, and a reader that
+ * sometimes stalls. The rig checks every block; a sequence
  * ends with everything stopped and every ring free again.
  */
 import { RECORD, record } from '../../src/lib/audio/mixer/module.js';
@@ -128,6 +129,15 @@ export async function runSequence(rig, seed, log) {
       rig.audition(slot, int(0, voices.get(slot).length - 1), int(4, 40) * 128);
     },
     unaudition: () => rig.stopAudition(),
+    // Steps back in a row, each under the margin (the rig's: 256 frames), once the reader has
+    // filled the rings to their limit: some fall within what the ring keeps, some below it
+    backsteps: () => {
+      rig.run(int(4, 12));
+      for (let step = int(2, 5); step > 0; step--) {
+        rig.play(Math.max(0, rig.link.status().timelineFrame - int(1, 255)));
+        rig.run(int(0, 2));
+      }
+    },
     stall: () => {
       rig.reader.paused = true;
       rig.run(int(1, 40));
@@ -148,6 +158,7 @@ export async function runSequence(rig, seed, log) {
     'remove',
     ...Array(2).fill('audition'),
     'unaudition',
+    ...Array(2).fill('backsteps'),
     'stall'
   ];
 

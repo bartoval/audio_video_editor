@@ -124,6 +124,31 @@ describe('rings', () => {
     }
   );
 
+  // A sliding ring's frames below the highest it consumed may hold later audio already: a step
+  // back is read from it only above that, else from a fresh ring. Overwritten frames are valid
+  // audio, so only the reference's bits can tell
+  it('steps back under the margin twice in a row, the reader at its write limit', () => {
+    const rig = createRig(bytes);
+    const source = rig.addSource(2, 40000, noise(9));
+    rig.voice(0, { source, start: 0, length: 40000 });
+    rig.play(0);
+    rig.run(100);
+    const steps = [];
+    for (const back of [200, 200, 200, 255, 100, 255]) {
+      const requests = rig.stats.requests;
+      rig.play(Math.max(0, rig.link.status().timelineFrame - back));
+      rig.run(1);
+      steps.push(rig.stats.requests - requests);
+    }
+    const { blocks } = rig.run(40);
+
+    // Some steps reuse the ring, some take a fresh one; all sound as the reference does
+    expect(steps).toContain(0);
+    expect(steps.some(count => count > 0)).toBe(true);
+    expect(blocks.at(-1).status.underruns).toBe(0);
+    expect(rig.stats.compared).toBe(rig.stats.blocks);
+  });
+
   it('seeks while it plays and while it stands, on fresh rings', () => {
     const rig = createRig(bytes, { latency: () => 2 });
     const a = rig.addSource(2, 60000, noise(4));
