@@ -21,6 +21,7 @@ import { fadesToVolumeData, withEdgeFades } from '../../../project/fades';
  * @property {import('../eq').EqChain} eq
  * @property {Pan} pan
  * @property {(when: number, offset?: number, duration?: number) => void} start
+ * @property {(when: number) => void} stopAt - stop the source at a context time
  * @property {() => void} release - stop and disconnect
  */
 
@@ -103,6 +104,9 @@ export function wireClip(context, destination, { buffer, gain, pan, eq, solo = n
       started = true;
       source.start(when, offset, duration);
     },
+    stopAt(when) {
+      if (started) source.stop(when);
+    },
     release() {
       source.onended = null;
       if (started) source.stop();
@@ -113,6 +117,20 @@ export function wireClip(context, destination, { buffer, gain, pan, eq, solo = n
       panner.removeNode();
     }
   };
+}
+
+/** How long the transport fades a start inside the timeline in, and a stop out, s */
+export const DECLICK = 0.004;
+
+/**
+ * Fade the transport in from silence at a context time: playback starting inside the timeline
+ * does not jump from silence to a full sample
+ * @param {AudioParam} gain - the transport's
+ * @param {number} at - context seconds
+ */
+export function declickIn(gain, at) {
+  gain.setValueAtTime(0, at);
+  gain.linearRampToValueAtTime(1, at + DECLICK);
 }
 
 /**

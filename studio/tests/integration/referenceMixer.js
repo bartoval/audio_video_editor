@@ -9,6 +9,8 @@
  *   straight lines, held after the last; with the project's edge fades (`withEdgeFades`, 4 ms)
  *   unless it turns them off.
  * - Pan is equal-power, as a StereoPannerNode defines it, for one or two channels.
+ * - Played from inside the timeline (from past frame 0), the whole mix fades in linearly over its
+ *   first 4 ms.
  */
 import { fadesToVolumeData, withEdgeFades } from '../../src/project/fades';
 import { EDGE_FADE } from '../../src/project/mix';
@@ -85,6 +87,14 @@ export function referenceMix(project, library, { from = 0, to, sampleRate }) {
       const [l, r] = panFrame(left, right, channels.length, clip.pan);
       out[0][frame] += l;
       out[1][frame] += r;
+    }
+  }
+
+  if (fromFrame > 0) {
+    const declick = Math.round(0.004 * sampleRate);
+    for (let frame = 0; frame < Math.min(declick, length); frame++) {
+      out[0][frame] *= frame / declick;
+      out[1][frame] *= frame / declick;
     }
   }
 

@@ -6,12 +6,23 @@ const fake = vi.hoisted(() => ({
     currentTime: 10,
     sampleRate: 48000,
     destination: { name: 'speakers' },
-    createGain: () => ({ gain: { value: 1 }, connect() {}, disconnect() {} })
+    createGain: () => {
+      const gain = {
+        value: 1,
+        setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+        cancelScheduledValues: vi.fn()
+      };
+      fake.gains.push(gain);
+      return { context: fake.context, gain, connect() {}, disconnect() {} };
+    }
   },
   /** Every clip wired, in order */
   wired: [],
   /** Every audio loaded, in order */
-  loaded: []
+  loaded: [],
+  /** Every gain made: the master, the transport */
+  gains: []
 }));
 
 vi.mock('../context', () => ({
@@ -20,12 +31,14 @@ vi.mock('../context', () => ({
 }));
 
 vi.mock('../graph', async importOriginal => {
-  const { eqOf, fadesOf, toFrames } = await importOriginal();
+  const { eqOf, fadesOf, toFrames, declickIn, DECLICK } = await importOriginal();
 
   return {
     eqOf,
     fadesOf,
     toFrames,
+    declickIn,
+    DECLICK,
     wireClip: vi.fn((context, destination, options) => {
       const nodes = {
         options,
@@ -39,6 +52,7 @@ vi.mock('../graph', async importOriginal => {
         eq: { set: vi.fn(), listen: vi.fn(), spectrum: vi.fn(() => [-20]) },
         source: { onended: null },
         start: vi.fn(),
+        stopAt: vi.fn(),
         release: vi.fn()
       };
       fake.wired.push(nodes);
@@ -121,6 +135,7 @@ describe('AudioEngine', () => {
     fake.context.currentTime = 10;
     fake.wired.length = 0;
     fake.loaded.length = 0;
+    fake.gains.length = 0;
     engine = new AudioEngine({ loader: { loadFromCache: async () => null } });
   });
 
@@ -188,12 +203,12 @@ describe('AudioEngine', () => {
       await settle();
       expect(fake.wired).toHaveLength(1);
 
-      // b is ready 0.5 s later, past the start (10.08): a is stopped, both start again together
+      // b is ready 0.5 s later, past the start (10.08): a fades out, both start again together
       fake.context.currentTime = 10.5;
       fake.loaded[1].ready();
       await settle();
 
-      expect(fake.wired[0].release).toHaveBeenCalled();
+      expect(fake.wired[0].stopAt).toHaveBeenCalledWith(10.524);
       const [, a, b] = fake.wired;
       [a, b].forEach(nodes => {
         expect(nodes.timing.originFrame).toBe(483840 - 2 * 48000);
@@ -265,7 +280,37 @@ describe('AudioEngine', () => {
       expect(fake.wired[0].timing.from).toBe(3);
 
       engine.pause(4);
+      expect(fake.wired[0].stopAt).toHaveBeenCalledWith(10.024);
+      expect(fake.wired[0].release).not.toHaveBeenCalled();
+      await new Promise(resolve => setTimeout(resolve, 80));
       expect(fake.wired[0].release).toHaveBeenCalled();
+    });
+
+    it('fades the transport in at a start inside the timeline, and out at a pause', async () => {
+      await engineWith(clip('a'));
+      engine.play(0);
+      await settle();
+      const [, transport] = fake.gains;
+      // From the start: nothing plays before, nothing to fade
+      expect(transport.setValueAtTime).toHaveBeenLastCalledWith(1, 483840 / 48000);
+      expect(transport.linearRampToValueAtTime).not.toHaveBeenCalled();
+
+      // A moment from now, the audio thread being ahead, from the level it has then
+      fake.context.currentTime = 11;
+      engine.pause(1);
+      expect(transport.cancelScheduledValues).toHaveBeenLastCalledWith(11.02);
+      expect(transport.setValueAtTime).toHaveBeenLastCalledWith(1, 11.02);
+      expect(transport.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, 11.024);
+
+      fake.context.currentTime = 10;
+      engine.play(2);
+      expect(transport.setValueAtTime).toHaveBeenLastCalledWith(0, 483840 / 48000);
+      expect(transport.linearRampToValueAtTime).toHaveBeenLastCalledWith(1, 483840 / 48000 + 0.004);
+
+      // Paused halfway through the fade-in: the fade-out starts from half
+      fake.context.currentTime = 483840 / 48000 + 0.002 - 0.02;
+      engine.pause(2);
+      expect(transport.setValueAtTime.mock.lastCall[0]).toBeCloseTo(0.5, 9);
     });
 
     it('follows changes while it plays: gain, pan and EQ in place, the fades scheduled again', async () => {

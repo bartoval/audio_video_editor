@@ -1,7 +1,7 @@
 // @ts-check
 
 import { audioContext, resume } from './context';
-import { eqOf, fadesOf, startClip, toFrames, wireClip } from './graph';
+import { DECLICK, declickIn, eqOf, fadesOf, startClip, toFrames, wireClip } from './graph';
 import { loadClipAudio, regionOf } from './sources';
 import { renderOffline } from './renderOffline';
 import { mediaBands } from './media';
@@ -68,6 +68,12 @@ const LOAD_CHECK = 1000;
 /** A second of audio that took longer than this, in seconds of wall clock, ran late */
 const LATE = 1.05;
 
+/**
+ * How far ahead a stop's fade starts, s: the audio thread renders ahead of `currentTime`, so a
+ * fade starting now would already be over when it arrives, and the clips would stop at once
+ */
+const STOP_MARGIN = 0.02;
+
 /** How fast the audition follows a change, s: quick, without clicks */
 const RAMP = 0.01;
 
@@ -102,6 +108,11 @@ export class AudioEngine {
   /** Everything heard passes here on its way to the speakers */
   /** @type {GainNode | null} */
   #masterNode = null;
+  /** The timeline's clips pass here on their way to the master: starts and stops fade */
+  /** @type {GainNode | null} */
+  #transportNode = null;
+  /** When the transport opened (context seconds), and whether it faded in */
+  #opened = { at: 0, fading: false };
   /** @type {Promise<void> | null} */
   #captureModule = null;
   /** @type {Set<(status: EngineStatus) => void>} */
@@ -178,6 +189,7 @@ export class AudioEngine {
     this.#position = time;
     const startsAt = Math.ceil((currentTime + LOOKAHEAD) * sampleRate);
     this.#originFrame = startsAt - toFrames(time, sampleRate);
+    this.#open(startsAt / sampleRate, toFrames(time, sampleRate) > 0);
     this.#scheduleFrom(time);
     this.#watchLoad();
   }
@@ -188,7 +200,8 @@ export class AudioEngine {
    */
   pause(time) {
     clearInterval(this.#loadCheck);
-    this.#voices.forEach(voice => this.#stopVoice(voice));
+    if (this.#playing) this.#fadeOut([...this.#voices.values()]);
+    else this.#voices.forEach(voice => this.#stopVoice(voice));
     this.#playing = false;
     this.#position = time;
   }
@@ -546,9 +559,10 @@ export class AudioEngine {
 
     Promise.all(starting).then(() => {
       if (!late || schedule !== this.#schedule || !this.#playing) return;
-      voices.forEach(voice => this.#stopVoice(voice));
+      this.#fadeOut(voices);
       const { currentTime, sampleRate } = context;
       const now = Math.ceil((currentTime + LOOKAHEAD) * sampleRate);
+      this.#open(now / sampleRate, true);
       this.#scheduleFrom((now - this.#originFrame) / sampleRate);
     });
   }
@@ -583,7 +597,7 @@ export class AudioEngine {
   #startVoice(voice, buffer, from) {
     const { clip } = this.#heard(voice);
     const context = audioContext();
-    voice.nodes = wireClip(context, this.#master(), {
+    voice.nodes = wireClip(context, this.#transport(), {
       buffer,
       gain: clip.gain,
       pan: clip.pan,
@@ -612,6 +626,58 @@ export class AudioEngine {
     this.#auditionToken++;
     this.#audition?.nodes.release();
     this.#audition = null;
+  }
+
+  /**
+   * Stop clips without a click: the transport fades out over DECLICK, a moment from now (the
+   * audio thread is ahead), the clips stop as it ends and their nodes go a little after
+   * @param {Voice[]} voices
+   */
+  #fadeOut(voices) {
+    const start = audioContext().currentTime + STOP_MARGIN;
+    const end = start + DECLICK;
+    const { gain } = this.#transport();
+    // From the level it has then (cancelAndHoldAtTime let a ramp jump in Chrome)
+    const { at, fading } = this.#opened;
+    const level = start < at ? 0 : fading ? Math.min(1, (start - at) / DECLICK) : 1;
+    gain.cancelScheduledValues(start);
+    gain.setValueAtTime(level, start);
+    gain.linearRampToValueAtTime(0, end);
+
+    const leaving = voices.flatMap(voice => {
+      voice.token++;
+      const { nodes } = voice;
+      voice.nodes = null;
+      nodes?.stopAt(end);
+      return nodes ? [nodes] : [];
+    });
+    setTimeout(
+      () => leaving.forEach(nodes => nodes.release()),
+      (STOP_MARGIN + DECLICK) * 1000 + 50
+    );
+  }
+
+  /**
+   * Open the transport at a context time: at once from the timeline's start, with a fade inside
+   * it (clips already sounding there would jump from silence)
+   * @param {number} at - context seconds
+   * @param {boolean} fading
+   */
+  #open(at, fading) {
+    const { gain } = this.#transport();
+    if (fading) declickIn(gain, at);
+    else gain.setValueAtTime(1, at);
+    this.#opened = { at, fading };
+  }
+
+  /** The timeline's bus, before the master */
+  #transport() {
+    const master = this.#master();
+    if (this.#transportNode?.context !== master.context) {
+      this.#transportNode = master.context.createGain();
+      this.#transportNode.connect(master);
+    }
+    return this.#transportNode;
   }
 
   /** The master bus, made with the app's context */

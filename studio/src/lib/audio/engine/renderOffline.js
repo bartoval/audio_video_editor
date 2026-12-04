@@ -1,7 +1,7 @@
 // @ts-check
 
 import { PROJECT_RATE } from './context';
-import { eqOf, fadesOf, startClip, toFrames, wireClip } from './graph';
+import { declickIn, eqOf, fadesOf, startClip, toFrames, wireClip } from './graph';
 import { loadClipAudio } from './sources';
 
 /**
@@ -34,11 +34,14 @@ export async function renderOffline(mix, { start = 0, end, sampleRate = PROJECT_
 
   try {
     const audios = await Promise.all(buffers.map(buffer => buffer.get()));
-    // The master bus, as playback has it
+    // The master and transport buses, as playback has them: a start inside the timeline fades in
     const master = context.createGain();
     master.connect(context.destination);
+    const transport = context.createGain();
+    transport.connect(master);
+    if (first > 0) declickIn(transport.gain, 0);
     clips.forEach((clip, index) => {
-      const nodes = wireClip(context, master, {
+      const nodes = wireClip(context, transport, {
         buffer: audios[index],
         gain: clip.gain,
         pan: clip.pan,
