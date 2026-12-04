@@ -33,6 +33,39 @@ exports[`Module goldens > renders each clip of "channels" and the whole mix as r
 }
 `;
 
+exports[`Module goldens > renders each clip of "dynamics" and the whole mix as recorded 1`] = `
+{
+  "c0": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.292238,
+    "rms": 0.041503,
+    "sha256": "468b86878e9ae745f375d5150b111caba9b1c41816ab3eeb5126dd7cdf56fa6d",
+  },
+  "c1": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.186476,
+    "rms": 0.038886,
+    "sha256": "cee0f9837c507616543602f761d86f8c551d59b0dd5e518aaea9cc24f3e10a4d",
+  },
+  "c2": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.00168,
+    "rms": 0.000009,
+    "sha256": "6372b8215d981ac055fd5b0e85b7952f55e781b468df892dc35d6d94386b7d36",
+  },
+  "mix": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.292238,
+    "rms": 0.05702,
+    "sha256": "9a3deb05e5e3e8662c869aee2e3288a9d43c8b7940a47862879e476467586d32",
+  },
+}
+`;
+
 exports[`Module goldens > renders each clip of "eq" and the whole mix as recorded 1`] = `
 {
   "c0": {
@@ -175,6 +208,168 @@ exports[`Module goldens > renders each clip of "placement" and the whole mix as 
     "peak": 1.196388,
     "rms": 0.185838,
     "sha256": "0f8ab7c7cb0378ef02f6d26f9db7c8773707de49c7993d6629a37f3330f6ec0f",
+  },
+}
+`;
+
+exports[`Module loudness > measures "channels", the master and its first clip, as recorded 1`] = `
+{
+  "clip": {
+    "integrated": -14.379442284247762,
+    "momentary": -161.07030525761544,
+    "momentaryMax": -13.657311403705947,
+    "range": null,
+    "samplePeak": -9.608710658528128,
+    "seconds": 2.5,
+    "shortTerm": -18.45366653671717,
+    "shortTermMax": -18.45366653671717,
+    "truePeak": -9.59536620644901,
+  },
+  "master": {
+    "integrated": -12.142420182866132,
+    "momentary": -Infinity,
+    "momentaryMax": -9.926556575582698,
+    "range": null,
+    "samplePeak": -4.643635947551198,
+    "seconds": 2.5,
+    "shortTerm": -13.659528802355187,
+    "shortTermMax": -13.659528802355187,
+    "truePeak": -4.630756605208323,
+  },
+}
+`;
+
+exports[`Module loudness > measures "dynamics", the master and its first clip, as recorded 1`] = `
+{
+  "clip": {
+    "integrated": -21.34864406700535,
+    "momentary": -Infinity,
+    "momentaryMax": -20.43540738626244,
+    "range": null,
+    "samplePeak": -10.685263802778792,
+    "seconds": 2.5,
+    "shortTerm": -23.815373359902317,
+    "shortTermMax": -23.815373359902317,
+    "truePeak": -10.685263802778792,
+  },
+  "master": {
+    "integrated": -20.115515502135498,
+    "momentary": -167.7998234089856,
+    "momentaryMax": -19.0073611347457,
+    "range": null,
+    "samplePeak": -10.685263689841904,
+    "seconds": 2.5,
+    "shortTerm": -21.985136915876083,
+    "shortTermMax": -21.985136915876083,
+    "truePeak": -10.685263689841904,
+  },
+}
+`;
+
+exports[`Module loudness > measures "eq", the master and its first clip, as recorded 1`] = `
+{
+  "clip": {
+    "integrated": -14.330874980148062,
+    "momentary": -167.74398312532801,
+    "momentaryMax": -13.844432991885666,
+    "range": null,
+    "samplePeak": -8.330843660390078,
+    "seconds": 2.5,
+    "shortTerm": -16.888385421625642,
+    "shortTermMax": -16.888385421625642,
+    "truePeak": -7.769348969170884,
+  },
+  "master": {
+    "integrated": -14.324507255317604,
+    "momentary": -Infinity,
+    "momentaryMax": -13.839224672378611,
+    "range": null,
+    "samplePeak": -6.022835195380711,
+    "seconds": 2.5,
+    "shortTerm": -16.882647734752233,
+    "shortTermMax": -16.882647734752233,
+    "truePeak": -5.340863397029587,
+  },
+}
+`;
+
+exports[`Module loudness > measures "fades", the master and its first clip, as recorded 1`] = `
+{
+  "clip": {
+    "integrated": -10.579982058143528,
+    "momentary": -157.98300198274165,
+    "momentaryMax": -9.062634131454262,
+    "range": null,
+    "samplePeak": -10.457612526628852,
+    "seconds": 2.5,
+    "shortTerm": -15.836766847254648,
+    "shortTermMax": -15.836766847254648,
+    "truePeak": -6.012789590927989,
+  },
+  "master": {
+    "integrated": -9.613207247708669,
+    "momentary": -15.883706442918816,
+    "momentaryMax": -8.906520323755222,
+    "range": null,
+    "samplePeak": -7.077955186383379,
+    "seconds": 2.5,
+    "shortTerm": -10.817097809057477,
+    "shortTermMax": -10.817097809057477,
+    "truePeak": -4.918363487215346,
+  },
+}
+`;
+
+exports[`Module loudness > measures "gain and pan", the master and its first clip, as recorded 1`] = `
+{
+  "clip": {
+    "integrated": -17.313389413440746,
+    "momentary": -171.1837529462671,
+    "momentaryMax": -15.734328021911931,
+    "range": null,
+    "samplePeak": -12.041199826559248,
+    "seconds": 2.5,
+    "shortTerm": -23.55072280052792,
+    "shortTermMax": -23.55072280052792,
+    "truePeak": -12.02841944073187,
+  },
+  "master": {
+    "integrated": -9.578248569919953,
+    "momentary": -Infinity,
+    "momentaryMax": -6.19188306532219,
+    "range": null,
+    "samplePeak": -2.6063765215370234,
+    "seconds": 2.5,
+    "shortTerm": -11.261760903160413,
+    "shortTermMax": -11.261760903160413,
+    "truePeak": -2.593595770362259,
+  },
+}
+`;
+
+exports[`Module loudness > measures "placement", the master and its first clip, as recorded 1`] = `
+{
+  "clip": {
+    "integrated": -10.431884175572657,
+    "momentary": -Infinity,
+    "momentaryMax": -9.713728108632306,
+    "range": null,
+    "samplePeak": -6.020599913279624,
+    "seconds": 2.5,
+    "shortTerm": -14.502347053989816,
+    "shortTermMax": -14.502347053989816,
+    "truePeak": -6.007819527452246,
+  },
+  "master": {
+    "integrated": -8.365299740933956,
+    "momentary": -167.9038960341422,
+    "momentaryMax": -6.354405260826484,
+    "range": null,
+    "samplePeak": 1.5574384151666973,
+    "seconds": 2.5,
+    "shortTerm": -11.64581294812183,
+    "shortTermMax": -11.64581294812183,
+    "truePeak": 1.631494604896886,
   },
 }
 `;

@@ -1,4 +1,4 @@
-// The module's own math: sin, cos and exp from fdlibm's kernels, written with IEEE operations
+// The module's own math: sin, cos, exp and log from fdlibm's kernels, written with IEEE operations
 // only (+ - * /, sqrt, floor), so WASM, every browser and a native build compute the same bits.
 // Arguments here are small (filter angles up to pi, fade and pan angles up to pi/2, exponents of
 // a few units): a two-part Cody-Waite reduction is exact enough for them.
@@ -93,5 +93,62 @@ inline double exp(double x) {
 
 // 10^x
 inline double pow10(double x) { return exp(x * LN10); }
+
+// Natural logarithm, fdlibm's __ieee754_log: log(1) is exactly 0; 0 gives -infinity, a negative
+// number NaN
+inline double log(double x) {
+  constexpr double LN2_HI = 6.93147180369123816490e-01, LN2_LO = 1.90821492927058770002e-10,
+                   TWO54 = 1.80143985094819840000e+16;
+  constexpr double LG1 = 6.666666666666735130e-01, LG2 = 3.999999999940941908e-01,
+                   LG3 = 2.857142874366239149e-01, LG4 = 2.222219843214978396e-01,
+                   LG5 = 1.818357216161805012e-01, LG6 = 1.531383769920937332e-01,
+                   LG7 = 1.479819860511658591e-01;
+  uint64_t bits = __builtin_bit_cast(uint64_t, x);
+  int32_t hx = static_cast<int32_t>(bits >> 32);
+  uint32_t lx = static_cast<uint32_t>(bits);
+  int32_t k = 0;
+  if (hx < 0x00100000) {  // below 2^-1022
+    if (((hx & 0x7fffffff) | lx) == 0) return -__builtin_inf();
+    if (hx < 0) return __builtin_nan("");
+    k -= 54;  // a subnormal, scaled up
+    x *= TWO54;
+    bits = __builtin_bit_cast(uint64_t, x);
+    hx = static_cast<int32_t>(bits >> 32);
+  }
+  if (hx >= 0x7ff00000) return x + x;
+  k += (hx >> 20) - 1023;
+  hx &= 0x000fffff;
+  int32_t i = (hx + 0x95f64) & 0x100000;
+  // x or x/2 normalized into [sqrt(2)/2, sqrt(2))
+  bits = (static_cast<uint64_t>(static_cast<uint32_t>(hx | (i ^ 0x3ff00000))) << 32) |
+         (bits & 0xffffffffu);
+  x = __builtin_bit_cast(double, bits);
+  k += i >> 20;
+  double f = x - 1.0;
+  double dk = static_cast<double>(k);
+  if ((0x000fffff & (2 + hx)) < 3) {  // |f| < 2^-20
+    if (f == 0.0) return k == 0 ? 0.0 : dk * LN2_HI + dk * LN2_LO;
+    double r = f * f * (0.5 - 0.33333333333333333 * f);
+    return k == 0 ? f - r : dk * LN2_HI - ((r - dk * LN2_LO) - f);
+  }
+  double s = f / (2.0 + f);
+  double z = s * s;
+  i = hx - 0x6147a;
+  double w = z * z;
+  int32_t j = 0x6b851 - hx;
+  double t1 = w * (LG2 + w * (LG4 + w * LG6));
+  double t2 = z * (LG1 + w * (LG3 + w * (LG5 + w * LG7)));
+  i |= j;
+  double r = t2 + t1;
+  if (i > 0) {
+    double hfsq = 0.5 * f * f;
+    return k == 0 ? f - (hfsq - s * (hfsq + r))
+                  : dk * LN2_HI - ((hfsq - (s * (hfsq + r) + dk * LN2_LO)) - f);
+  }
+  return k == 0 ? f - s * (f - r) : dk * LN2_HI - ((s * (f - r) - dk * LN2_LO) - f);
+}
+
+// log10 of x
+inline double log10(double x) { return log(x) / LN10; }
 
 }  // namespace dmath

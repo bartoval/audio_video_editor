@@ -7,7 +7,7 @@
 
 namespace mixer {
 
-constexpr int32_t ABI_VERSION = 4;
+constexpr int32_t ABI_VERSION = 7;
 
 constexpr int BLOCK = 128;
 constexpr int MAX_VOICES = 1024;
@@ -50,7 +50,20 @@ enum RecordType : uint32_t {
   PAUSE = 21,         // frame: timeline frame to stand at
   AUDITION_PLAY = 22, // index: the voice, frame: frames into it, v0: frames to wait for its audio
   AUDITION_STOP = 23,
-  LOOP = 24           // v0: 1 on; frame: its first timeline frame, v1: its end (exclusive)
+  LOOP = 24,          // v0: 1 on; frame: its first timeline frame, v1: its end (exclusive)
+  METER = 25,         // index: 0 the master's loudness meter, 1 the tapped voice's, -1 both:
+                      // it starts again (each also starts again when a play or an audition does)
+  METER_END = 26,     // v0: the context frame both meters stop at (they measure the frames
+                      // before it, within a block too), -1: never
+  // A voice's dynamics (ADR 024). v0 0 switches a slot off and leaves its other values as they
+  // were (its fade-out runs with them); a slot switching on or off, or the compressor moving,
+  // crossfades over 10 ms while the voice is heard
+  VOICE_GATE = 27,        // v0: 1 on, v1: threshold dB, v2: depth dB, v3: attack ms, v4: hold ms,
+                          // v5: release ms
+  VOICE_COMPRESSOR = 28,  // v0: 1 on after the EQ, 2 on before it; v1: threshold dB, v2: ratio,
+                          // v3: knee dB, v4: attack ms, v5: release ms
+  VOICE_MAKEUP = 29,      // v0: the compressor's makeup, dB (ramped over 5 ms)
+  VOICE_DEESSER = 30      // v0: 1 on, v1: frequency Hz, v2: amount dB (0: off)
 };
 
 struct Record {
@@ -145,6 +158,41 @@ struct Rings {
   int32_t wake;
   int32_t reserved[13];
   RingHeader ring[MAX_RINGS];
+};
+
+// A loudness meter's readings (ITU-R BS.1770-5, EBU Tech 3341 and 3342; ADR 024). Loudness as
+// energy: the mean square of the K-weighted channels added up with their weights (1 for left and
+// right), which the page turns into LUFS as -0.691 + 10 log10; 0: nothing measured. Peaks are
+// linear. `sequence` is odd while the mixer writes them.
+struct MeterReading {
+  int32_t sequence;
+  int32_t reserved;
+  int64_t frames;          // measured since it last started
+  double momentary;        // the last 400 ms
+  double short_term;       // the last 3 s
+  double integrated;       // gated: blocks of 400 ms above -70 LUFS, then above that loudness - 10 LU
+  double momentary_max;
+  double short_term_max;
+  double range_low;        // loudness range: the 10th and 95th percentiles of the short-term
+  double range_high;       //   loudness above -70 LUFS, then above its mean - 20 LU; 0: none yet
+  double true_peak;        // 4x oversampled through the standard's FIR
+  double sample_peak;
+};
+static_assert(sizeof(MeterReading) == 88, "a meter reading is 88 bytes");
+
+// The master's meter (what plays, always) and the tapped voice's (after its EQ, while tapped)
+struct Meters {
+  MeterReading master;
+  MeterReading voice;
+};
+
+// The tapped voice's dynamics, block by block: the most each slot reduced (dB, 0 or more), in a
+// ring the page reads from where it last stopped (ADR 024)
+constexpr uint32_t REDUCTION_BLOCKS = 256;
+struct Reductions {
+  uint32_t written;  // blocks written, ever
+  uint32_t reserved;
+  float blocks[REDUCTION_BLOCKS][3];  // gate, compressor, de-esser
 };
 
 }  // namespace mixer

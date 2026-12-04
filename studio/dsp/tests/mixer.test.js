@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
+  MixerLink,
   OfflineMixer,
   RECORD,
   copySource,
@@ -19,7 +20,7 @@ import {
   sourceRecord,
   voiceRecords
 } from '../../src/lib/audio/mixer/module.js';
-import { referenceMix } from '../../tests/integration/referenceMixer.js';
+import { referenceMix, sectionCoefficients } from '../../tests/integration/referenceMixer.js';
 import { createClip, createProject } from '../../src/project';
 import { EDGE_FADE } from '../../src/project/mix';
 import { bandResponse, bandSections } from '../../src/lib/audio/eq';
@@ -311,22 +312,6 @@ describe('the EQ against lib/audio/eq.js', () => {
   );
 });
 
-/** Cookbook coefficients of one section, as eq.js computes them, normalized */
-function sectionCoefficients({ type, frequency, gain, q }) {
-  const w0 = (2 * Math.PI * Math.min(frequency, RATE / 2)) / RATE;
-  const [c, s, A] = [Math.cos(w0), Math.sin(w0), 10 ** (gain / 40)];
-  let k;
-  if (type === 'lowpass' || type === 'highpass') {
-    const alpha = s / (2 * q);
-    const b = type === 'lowpass' ? (1 - c) / 2 : (1 + c) / 2;
-    k = [b, type === 'lowpass' ? 1 - c : -(1 + c), b, 1 + alpha, -2 * c, 1 - alpha];
-  } else {
-    const alpha = s / (2 * q);
-    k = [1 + alpha * A, -2 * c, 1 - alpha * A, 1 + alpha / A, -2 * c, 1 - alpha / A];
-  }
-  return k.map(value => value / k[3]);
-}
-
 describe('tails', () => {
   it('rings on after its source until its filters fall below 1e-10, then is released', () => {
     const bands = [
@@ -363,7 +348,7 @@ describe('tails', () => {
     }
 
     // The same filters in plain JS double precision, run far longer
-    const sections = bands.flatMap(bandSections).map(sectionCoefficients);
+    const sections = bands.flatMap(bandSections).map(section => sectionCoefficients(section, RATE));
     const length = released + 48000 * 10;
     const signal = new Float64Array(length);
     signal[0] = 1;
@@ -404,6 +389,36 @@ describe("the module's own math", () => {
     }
     expect(worst).toBeLessThan(5e-16);
   });
+
+  it('computes log within a unit of the last place of JS Math, exactly at the known values', () => {
+    const { dm_log, dm_exp } = mixer.instance.exports;
+    expect(dm_log(1)).toBe(0);
+    expect(Object.is(dm_log(1), 0)).toBe(true);
+    expect(dm_exp(0)).toBe(1);
+    expect(dm_log(2)).toBe(Math.LN2);
+    expect(dm_log(10)).toBe(Math.LN10);
+    expect(dm_log(0)).toBe(-Infinity);
+    expect(dm_log(-1)).toBeNaN();
+    expect(dm_log(Infinity)).toBe(Infinity);
+    // The smallest subnormal: scaled up before the kernel
+    expect(dm_log(5e-324)).toBeCloseTo(Math.log(5e-324), 12);
+
+    // Levels a detector reads, from 1e-30 to 1e3, and their neighbours of 1
+    let worst = 0;
+    for (let i = 0; i <= 40000; i++) {
+      const x = 10 ** (-30 + (i / 40000) * 33);
+      worst = Math.max(
+        worst,
+        Math.abs(dm_log(x) - Math.log(x)) / Math.max(1, Math.abs(Math.log(x)))
+      );
+      const near = 1 + (i - 20000) * 1e-9;
+      worst = Math.max(
+        worst,
+        Math.abs(dm_log(near) - Math.log(near)) / Math.abs(Math.log(near) || 1)
+      );
+    }
+    expect(worst).toBeLessThan(2.3e-16);
+  });
 });
 
 describe('determinism', () => {
@@ -416,6 +431,10 @@ describe('determinism', () => {
     // A copy out of the shared memory: hashing reads a plain buffer
     return Uint8Array.from(new Uint8Array(fixtures.memory.buffer, pointer, frames * 8));
   };
+  // The meters' readings after the last render, as bytes and as values
+  const meterBytes = () =>
+    Uint8Array.from(new Uint8Array(fixtures.memory.buffer, fixtures.layout.meters, 2 * 88));
+  const meters = () => new MixerLink(fixtures.memory, fixtures.layout).meters();
   const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
   it('renders the fixture to the same bytes every time, and writes their hash', () => {
@@ -437,10 +456,12 @@ describe('determinism', () => {
       execFileSync(path.join(build, 'native-fixture'), files, { stdio: 'inherit' });
       const pairs = [
         [fixture(0, 8), readFileSync(files[0])],
-        [fixture(1.5, 4), readFileSync(files[1])]
+        [meterBytes(), readFileSync(`${files[0]}.meters`)],
+        [fixture(1.5, 4), readFileSync(files[1])],
+        [meterBytes(), readFileSync(`${files[1]}.meters`)]
       ];
 
-      for (const [wasm, native] of pairs) {
+      for (const [wasm, native] of pairs.filter((_, i) => i % 2 === 0)) {
         const a = new Float32Array(wasm.buffer, wasm.byteOffset, wasm.length / 4);
         const b = new Float32Array(native.buffer, native.byteOffset, native.length / 4);
         let differing = 0;
@@ -452,6 +473,23 @@ describe('determinism', () => {
         console.log(`native vs WASM: ${differing} of ${a.length} samples differ, max ${max}`);
         expect(hash(wasm)).toBe(hash(native));
       }
+      for (const [wasm, native] of pairs.filter((_, i) => i % 2 === 1)) {
+        expect(hash(wasm)).toBe(hash(native));
+      }
     }
   );
+
+  // The browsers read the same file (tests/integration/ModuleGoldens): one set of readings for
+  // Node, Chromium and Firefox. Record again only after a change to the meters: `-u`
+  it('meters the fixture to the readings every runtime gives', async () => {
+    fixture(0, 8);
+    const { master, voice } = meters();
+
+    expect(master.frames).toBe(8 * RATE);
+    expect(voice.frames).toBe(8 * RATE);
+    expect(master.integrated).toBeGreaterThan(voice.integrated);
+    await expect(JSON.stringify({ master, voice }, null, 2) + '\n').toMatchFileSnapshot(
+      './__snapshots__/fixture-meters.json'
+    );
+  });
 });

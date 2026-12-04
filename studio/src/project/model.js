@@ -28,6 +28,9 @@ import { DEFAULT_FADE_CURVE, FADE_CURVES } from './fades';
  * @property {FadeCurve} fadeInCurve
  * @property {FadeCurve} fadeOutCurve
  * @property {import('./eq').Eq | null} eq - its EQ, null for none (ADR 014)
+ * @property {import('./dynamics').Gate | null} gate - its dynamics' slots, null for none (ADR 017)
+ * @property {import('./dynamics').Compressor | null} compressor
+ * @property {import('./dynamics').Deesser | null} deesser
  */
 
 /**
@@ -40,7 +43,8 @@ import { DEFAULT_FADE_CURVE, FADE_CURVES } from './fades';
 
 /**
  * @typedef {Object} Project
- * @property {4} version - 3: pan is a StereoPannerNode position; 4: edge fades (ADR 015)
+ * @property {5} version - 3: pan is a StereoPannerNode position; 4: edge fades (ADR 015);
+ *   5: clips have gate, compressor and de-esser slots (ADR 017)
  * @property {{ duration: number, displayAspectRatio: string } | null} video - facts of the
  *   video file, read from it when the project opens (not saved)
  * @property {number} bpm
@@ -51,7 +55,7 @@ import { DEFAULT_FADE_CURVE, FADE_CURVES } from './fades';
  *   cut clicks (ADR 015)
  */
 
-export const PROJECT_VERSION = 4;
+export const PROJECT_VERSION = 5;
 
 export const LIMITS = {
   MIN_STRETCH: TRACKS.MIN_STRETCH_FACTOR,
@@ -95,6 +99,9 @@ export const createClip = fields => ({
   fadeInCurve: DEFAULT_FADE_CURVE,
   fadeOutCurve: DEFAULT_FADE_CURVE,
   eq: null,
+  gate: null,
+  compressor: null,
+  deesser: null,
   ...fields,
   source: { ...fields.source }
 });

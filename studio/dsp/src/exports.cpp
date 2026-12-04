@@ -39,6 +39,11 @@ EXPORT(mx_queue) uintptr_t mx_queue() { return reinterpret_cast<uintptr_t>(mixer
 
 EXPORT(mx_status) uintptr_t mx_status() { return reinterpret_cast<uintptr_t>(mixer::status()); }
 
+EXPORT(mx_meters) uintptr_t mx_meters() { return reinterpret_cast<uintptr_t>(mixer::meters()); }
+EXPORT(mx_reductions) uintptr_t mx_reductions() {
+  return reinterpret_cast<uintptr_t>(mixer::reductions());
+}
+
 EXPORT(mx_taps) uintptr_t mx_taps() { return reinterpret_cast<uintptr_t>(mixer::taps()); }
 
 EXPORT(mx_rings) uintptr_t mx_rings() { return reinterpret_cast<uintptr_t>(mixer::rings()); }

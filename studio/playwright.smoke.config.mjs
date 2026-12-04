@@ -26,7 +26,8 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${PORT}/`,
     browserName: 'chromium',
     launchOptions: {
-      args: ['--autoplay-policy=no-user-gesture-required'],
+      // A fake audio output, as the integration tests: never this machine's speakers
+      args: ['--autoplay-policy=no-user-gesture-required', '--disable-audio-output'],
       ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {})
     }
   }

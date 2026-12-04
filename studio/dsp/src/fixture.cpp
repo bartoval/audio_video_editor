@@ -1,11 +1,13 @@
 // A fixture built and rendered inside the module, so every runtime (Node, each browser, a native
 // build) mixes exactly the same plan from exactly the same sources: what it renders is compared
 // byte for byte. It touches every feature: mono and stereo, every fade curve, edge fades, pans
-// left to right, clips starting and ending inside a block, every EQ band type and slope, tails.
+// left to right, clips starting and ending inside a block, every EQ band type and slope, tails,
+// gate, compressor (after and before the EQ) and de-esser.
 #include <stddef.h>
 #include <stdint.h>
 
 #include "dmath.h"
+#include "dynamics.h"
 #include "mixer.h"
 
 #if defined(__wasm__)
@@ -122,7 +124,7 @@ EXPORT(fx_render) uintptr_t fx_render(double from, double seconds) {
   for (int s = 0; s < SOURCES; s++) sources[s] = make_source(s, s == 5 ? 1 : 2, lengths[s]);
 
   // The plan: one group, as a whole plan is loaded
-  Record *plan = static_cast<Record *>(take(sizeof(Record) * (2 + COUNT * 9)));
+  Record *plan = static_cast<Record *>(take(sizeof(Record) * (3 + COUNT * 13)));
   int n = 0;
   plan[n++] = make(mixer::EDGE, -1, 0.004);
   for (int c = 0; c < COUNT; c++) {
@@ -149,7 +151,17 @@ EXPORT(fx_render) uintptr_t fx_render(double from, double seconds) {
         plan[n++] = make(mixer::VOICE_BAND, c, band[0], band[1], band[2], band[3], band[4], band[5]);
       }
     }
+    // Dynamics: a compressor on the first clip, a gate on the second, a de-esser on the third,
+    // all three on the tapped one, its compressor before its EQ
+    if (c == 1 || c == 3) plan[n++] = make(mixer::VOICE_GATE, c, 1, -30, -40, 1, 20, 80);
+    if (c == 0 || c == 3) {
+      plan[n++] = make(mixer::VOICE_COMPRESSOR, c, c == 3 ? 2 : 1, -24, 4, 6, 5, 80);
+      plan[n++] = make(mixer::VOICE_MAKEUP, c, 2);
+    }
+    if (c == 2 || c == 3) plan[n++] = make(mixer::VOICE_DEESSER, c, 1, 5000, 8);
   }
+  // A voice tapped (one with an EQ), so its meter runs too
+  plan[n++] = make(mixer::TAP, 3);
   plan[n++] = Record{mixer::PLAY, -1, frames_of(from), {0, 0, 0, 0, 0, 0}};
   mixer::apply(plan, static_cast<uint32_t>(n));
 
@@ -174,3 +186,56 @@ EXPORT(fx_release) void fx_release() { release_all(); }
 EXPORT(dm_sin) double dm_sin(double x) { return dmath::sin(x); }
 EXPORT(dm_cos) double dm_cos(double x) { return dmath::cos(x); }
 EXPORT(dm_exp) double dm_exp(double x) { return dmath::exp(x); }
+EXPORT(dm_log) double dm_log(double x) { return dmath::log(x); }
+
+// --- The dynamics alone, in double, for the tests against the JavaScript references ---
+
+namespace {
+
+double *dynamics_frames = nullptr;  // [left, right] for each frame, then each frame's reduction
+
+// The slot over every frame, one at a time: each frame's reduction kept
+template <class Slot>
+void run_frames(Slot &slot, uint32_t frames) {
+  auto *buffer = reinterpret_cast<mixer::dynamics_v2d *>(dynamics_frames);
+  double *reduction = dynamics_frames + 2 * static_cast<size_t>(frames);
+  for (uint32_t i = 0; i < frames; i++) {
+    int at = static_cast<int>(i);
+    reduction[i] = slot.process(buffer, at, at + 1);
+  }
+}
+
+}  // namespace
+
+// Room for `frames` stereo frames and their reductions: 3 doubles a frame
+EXPORT(fx_dynamics_buffer) uintptr_t fx_dynamics_buffer(uint32_t frames) {
+  release_all();
+  dynamics_frames = static_cast<double *>(take(static_cast<size_t>(frames) * 3 * sizeof(double)));
+  return reinterpret_cast<uintptr_t>(dynamics_frames);
+}
+
+EXPORT(fx_gate) void fx_gate(uint32_t frames, double threshold, double depth, double attack,
+                             double hold, double release, double rate) {
+  mixer::Gate gate{};
+  gate.set(threshold, depth, attack, hold, release, rate);
+  gate.clear();
+  run_frames(gate, frames);
+}
+
+EXPORT(fx_compressor) void fx_compressor(uint32_t frames, double threshold, double ratio,
+                                         double knee, double attack, double release,
+                                         double makeup, double rate) {
+  mixer::Compressor compressor{};
+  compressor.set(threshold, ratio, knee, attack, release, rate);
+  compressor.set_makeup(makeup, 0);
+  compressor.clear();
+  run_frames(compressor, frames);
+}
+
+EXPORT(fx_deesser) void fx_deesser(uint32_t frames, double frequency, double amount, double rate) {
+  mixer::Deesser deesser{};
+  deesser.set(frequency, amount, rate);
+  deesser.clear();
+  run_frames(deesser, frames);
+}
+

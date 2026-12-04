@@ -13,6 +13,17 @@ import { clipDuration } from './selectors';
  * @typedef {import('./model').Clip} Clip
  * @typedef {import('./fades').FadeCurve} FadeCurve
  * @typedef {import('./eq').Eq} Eq
+ * @typedef {import('./dynamics').Gate} Gate
+ * @typedef {import('./dynamics').Compressor} Compressor
+ * @typedef {import('./dynamics').Deesser} Deesser
+ */
+
+/**
+ * An effect a clip plays through (ADR 015), in the clip's slot order (ADR 017)
+ * @typedef {{ id: 'gate', type: 'gate', params: Gate }
+ *   | { id: 'eq', type: 'eq', params: Eq }
+ *   | { id: 'compressor', type: 'compressor', params: Compressor }
+ *   | { id: 'deesser', type: 'deesser', params: Deesser }} Insert
  */
 
 /**
@@ -34,7 +45,8 @@ import { clipDuration } from './selectors';
  * @property {number} pan
  * @property {boolean} muted
  * @property {{ in: number, out: number, inCurve: FadeCurve, outCurve: FadeCurve }} fades
- * @property {Array<{ id: string, type: 'eq', params: Eq }>} inserts
+ * @property {Insert[]} inserts - gate, EQ, compressor (or compressor, EQ), de-esser: those that
+ *   are set and on, and the EQ whenever it is set
  * @property {string} output - a bus id
  */
 
@@ -64,6 +76,38 @@ import { clipDuration } from './selectors';
  * @returns {Eq | null}
  */
 export const eqOf = clip => clip.inserts.find(insert => insert.type === 'eq')?.params ?? null;
+
+/**
+ * A clip's dynamics slot, from its inserts: null when it is empty or off
+ * @template {'gate' | 'compressor' | 'deesser'} T
+ * @param {ClipMix} clip
+ * @param {T} type
+ * @returns {Extract<Insert, { type: T }>['params'] | null}
+ */
+export const insertOf = (clip, type) =>
+  /** @type {any} */ (clip.inserts.find(insert => insert.type === type)?.params ?? null);
+
+/**
+ * The clip's slots in signal order: gate → EQ ⇄ compressor → de-esser (ADR 017). The EQ is
+ * there whenever it is set (its own switch is a bypass the mixer plays); the dynamics only on.
+ * @param {Clip} clip
+ * @returns {Insert[]}
+ */
+const insertsOf = ({ gate, eq, compressor, deesser }) => {
+  /** @type {Insert[]} */
+  const inserts = [];
+  const compressing = compressor?.on ? compressor : null;
+  if (gate?.on) inserts.push({ id: 'gate', type: 'gate', params: gate });
+  if (compressing?.place === 'beforeEq') {
+    inserts.push({ id: 'compressor', type: 'compressor', params: compressing });
+  }
+  if (eq) inserts.push({ id: 'eq', type: 'eq', params: eq });
+  if (compressing && compressing.place !== 'beforeEq') {
+    inserts.push({ id: 'compressor', type: 'compressor', params: compressing });
+  }
+  if (deesser?.on) inserts.push({ id: 'deesser', type: 'deesser', params: deesser });
+  return inserts;
+};
 
 export const MASTER = 'master';
 
@@ -111,7 +155,7 @@ export function clipMix(clip) {
         inCurve: clip.fadeInCurve,
         outCurve: clip.fadeOutCurve
       },
-      inserts: clip.eq ? [{ id: 'eq', type: /** @type {const} */ ('eq'), params: clip.eq }] : [],
+      inserts: insertsOf(clip),
       output: MASTER
     }
   };

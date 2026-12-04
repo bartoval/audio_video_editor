@@ -1,6 +1,8 @@
 #include "mixer.h"
 
 #include "dmath.h"
+#include "dynamics.h"
+#include "loudness.h"
 
 namespace mixer {
 namespace {
@@ -63,6 +65,13 @@ struct Voice {
   EqSet eq[2];
   int32_t active;          // the set heard; the other fades out over a crossfade
   int32_t xfade_left;
+  // Its dynamics (ADR 024): the gate before the EQ, the compressor after it ([0]) or before it
+  // ([1]), the de-esser last; each heard through its wet ramp: 1 on, 0 off, 10 ms between
+  Gate gate;
+  Compressor compressor[2];
+  Deesser deesser;
+  Ramp gate_wet, compressor_wet[2], deesser_wet;
+  int32_t compressor_place;  // 0 after the EQ, 1 before it
   Run run;
 };
 
@@ -140,8 +149,17 @@ Queue command_queue;
 Status published;
 Taps tap_rings;
 Rings shared_rings;
+// Loudness (ADR 024): the master's, always; the tapped voice's, from its frames after its EQ
+Meter master_meter, voice_meter;
+Meters published_meters;
+int64_t meter_end = -1;  // the context frame the meters stop at; -1: never
+// The tapped voice's dynamics: the most each slot reduced in this block (gate, compressor,
+// de-esser), published at its end
+double tapped_reduction[3];
+Reductions published_reductions;
+v2d tapped_block[BLOCK];
 
-v2d input[BLOCK], previous[BLOCK];
+v2d input[BLOCK], previous[BLOCK], dry[BLOCK];
 double timeline_l[BLOCK], timeline_r[BLOCK], master_l[BLOCK], master_r[BLOCK];
 float output[2 * BLOCK];
 
@@ -369,12 +387,61 @@ void redesign(Voice &voice, bool is_audition) {
   }
 }
 
+// Its dynamics from rest: no reduction, the gate closed, no slot halfway on or off. A voice
+// that starts or jumps does, in playback and in the export alike.
+void rest_dynamics(Voice &voice) {
+  voice.gate.rest();
+  voice.compressor[0].rest();
+  voice.compressor[1].rest();
+  voice.deesser.rest();
+  ramp_to(voice.gate_wet, voice.gate_wet.target, 0);
+  ramp_to(voice.compressor_wet[0], voice.compressor_wet[0].target, 0);
+  ramp_to(voice.compressor_wet[1], voice.compressor_wet[1].target, 0);
+  ramp_to(voice.deesser_wet, voice.deesser_wet.target, 0);
+}
+
+// And its de-esser's filters silent too, as its EQ's
+void clear_dynamics(Voice &voice) {
+  voice.deesser.clear();
+  rest_dynamics(voice);
+}
+
+// A slot switched on or off: crossfaded while the voice is heard, at once otherwise. One that
+// comes on from off starts from nothing.
+template <class Slot>
+void switch_slot(Voice &voice, Slot &slot, Ramp &wet, bool on, bool is_audition) {
+  double target = on ? 1 : 0;
+  if (wet.target == target) return;
+  if (on && wet.value == 0 && wet.left == 0) slot.clear();
+  ramp_to(wet, target, sounding(voice, is_audition) && audible(voice) ? xfade_frames : 0);
+}
+
+// A slot over block indices [first, end) of `input`: its output, mixed with what came in while
+// it fades in or out; the most it reduced. Off and still, it does not run.
+template <class Slot>
+double run_slot(Slot &slot, Ramp &wet, int first, int end) {
+  if (wet.value == 0 && wet.left == 0) return 0;
+  bool mixing = wet.left > 0 || wet.value != 1;
+  if (mixing)
+    for (int i = first; i < end; i++) dry[i] = input[i];
+  double most = slot.process(input, first, end);
+  if (mixing) {
+    for (int i = first; i < end; i++) {
+      double w = advance(wet);
+      input[i] = dry[i] + splat(w) * (input[i] - dry[i]);
+    }
+    if (wet.value == 0 && wet.left == 0) slot.clear();
+  }
+  return most;
+}
+
 // A voice ready to start a play: no state from before, its values reached
 void restart(Voice &voice) {
   voice.run = NOT_YET;
   voice.level = -1;
   clear(voice.eq[0]);
   clear(voice.eq[1]);
+  clear_dynamics(voice);
   voice.xfade_left = 0;
   ramp_to(voice.gain, voice.gain.target, 0);
   ramp_to(voice.pan, voice.pan.target, 0);
@@ -836,6 +903,12 @@ void render_voice(Voice &voice, int64_t rel, int a, int b, bool fades, bool tapp
   bool any_input = ready > first;
   for (int i = ready; i < b; i++) input[i] = splat(0);
 
+  // The chain in its order (ADR 017): gate, compressor before the EQ, the EQ, compressor after
+  // it, de-esser
+  double reduced[3];
+  reduced[0] = run_slot(voice.gate, voice.gate_wet, first, b);
+  reduced[1] = run_slot(voice.compressor[1], voice.compressor_wet[1], first, b);
+
   // The EQ, crossfaded from the previous one while a change settles
   EqSet &heard = voice.eq[voice.active];
   if (voice.xfade_left > 0) {
@@ -851,7 +924,12 @@ void render_voice(Voice &voice, int64_t rel, int a, int b, bool fades, bool tapp
     }
   }
 
+  reduced[1] = max(reduced[1], run_slot(voice.compressor[0], voice.compressor_wet[0], first, b));
+  reduced[2] = run_slot(voice.deesser, voice.deesser_wet, first, b);
+
   if (tapped) {
+    for (int k = 0; k < 3; k++) tapped_reduction[k] = max(tapped_reduction[k], reduced[k]);
+    for (int i = first; i < b; i++) tapped_block[i] = input[i];
     uint32_t written = tap_rings.voice_written;
     for (int i = first; i < b; i++, written++) {
       uint32_t slot = (written & (VOICE_TAP_FRAMES - 1)) * 2;
@@ -876,9 +954,11 @@ void render_voice(Voice &voice, int64_t rel, int a, int b, bool fades, bool tapp
     for (int s = 0; s < 2; s++)
       for (int k = 0; k < voice.eq[s].count; k++)
         state = max(state, max(peak(voice.eq[s].s1[k]), peak(voice.eq[s].s2[k])));
+    state = max(state, voice.deesser.ringing());
     if (state < TAIL_SILENCE) {
       clear(voice.eq[0]);
       clear(voice.eq[1]);
+      clear_dynamics(voice);
       voice.run = OVER;
     } else {
       voice.run = RINGING;
@@ -946,6 +1026,9 @@ void try_start() {
     if (voice.silenced) silenced_count++;
   }
   transport = PLAYING;
+  // Loudness since the play's start
+  master_meter.reset();
+  voice_meter.reset();
   position = play_from;
   cursor = play_from;
   declick_left = play_from > 0 ? declick_frames : 0;
@@ -971,6 +1054,7 @@ void try_audition() {
     return;
   }
   audition_state = AUDITIONING;
+  voice_meter.reset();
 }
 
 // --- Records ---
@@ -1054,6 +1138,7 @@ void apply_voice(Voice &voice, const Record &record, bool is_audition) {
         voice.level = -1;
         clear(voice.eq[0]);
         clear(voice.eq[1]);
+        clear_dynamics(voice);
         if (sounding(voice, false)) {
           ramp_to(voice.presence, 0, 0);
           ramp_to(voice.presence, on ? 1 : 0, declick_frames);
@@ -1094,6 +1179,48 @@ void apply_voice(Voice &voice, const Record &record, bool is_audition) {
       voice.listen_q = v[2];
       voice.eq_dirty = true;
       break;
+    case VOICE_GATE: {
+      bool on = v[0] != 0;
+      if (on) voice.gate.set(v[1], v[2], v[3], v[4], v[5], rate);
+      switch_slot(voice, voice.gate, voice.gate_wet, on, is_audition);
+      break;
+    }
+    case VOICE_COMPRESSOR: {
+      int32_t was = voice.compressor_place;
+      if (v[0] == 0) {
+        switch_slot(voice, voice.compressor[was], voice.compressor_wet[was], false, is_audition);
+        break;
+      }
+      int32_t place = v[0] == 2 ? 1 : 0;
+      voice.compressor[0].set(v[1], v[2], v[3], v[4], v[5], rate);
+      voice.compressor[1].set(v[1], v[2], v[3], v[4], v[5], rate);
+      if (place != was && voice.compressor_wet[was].target == 1) {
+        // It moves in the chain: it goes on from where it was, while its old place fades out
+        voice.compressor[place].take_state(voice.compressor[was]);
+        int32_t frames = sounding(voice, is_audition) && audible(voice) ? xfade_frames : 0;
+        ramp_to(voice.compressor_wet[place], 1, frames);
+        ramp_to(voice.compressor_wet[was], 0, frames);
+      } else {
+        switch_slot(voice, voice.compressor[place], voice.compressor_wet[place], true,
+                    is_audition);
+      }
+      voice.compressor_place = place;
+      break;
+    }
+    case VOICE_MAKEUP: {
+      // Ramped like the gain where it is heard
+      int32_t frames = sounding(voice, is_audition) && audible(voice) ? ramp_frames : 0;
+      voice.compressor[0].set_makeup(v[0], frames);
+      voice.compressor[1].set_makeup(v[0], frames);
+      break;
+    }
+    case VOICE_DEESSER: {
+      // No amount: a bypass, the input as it is
+      bool on = v[0] != 0 && v[2] > 0;
+      if (on) voice.deesser.set(v[1], v[2], rate);
+      switch_slot(voice, voice.deesser, voice.deesser_wet, on, is_audition);
+      break;
+    }
     default:
       break;
   }
@@ -1119,6 +1246,7 @@ void settle(Voice &voice, bool is_audition) {
   voice.xfade_left = 0;
   clear(voice.eq[0]);
   clear(voice.eq[1]);
+  clear_dynamics(voice);
   ramp_to(voice.presence, voice.ready && !voice.muted ? 1 : 0, declick_frames);
 }
 
@@ -1190,6 +1318,10 @@ void apply_record(const Record &record) {
     case VOICE_EQ:
     case VOICE_BAND:
     case VOICE_LISTEN:
+    case VOICE_GATE:
+    case VOICE_COMPRESSOR:
+    case VOICE_MAKEUP:
+    case VOICE_DEESSER:
       if (index < 0 || index >= MAX_VOICES) break;
       apply_voice(voices[index], record, false);
       // The audition hears the voice's sound as it changes, not its place or its mute
@@ -1209,8 +1341,16 @@ void apply_record(const Record &record) {
       if (index == tap_voice) tap_voice = -1;
       break;
     case TAP:
+      if (index != tap_voice) voice_meter.reset();
       tap_voice = index;
       __atomic_store_n(&tap_rings.voice, index, __ATOMIC_RELEASE);
+      break;
+    case METER:
+      if (index != 1) master_meter.reset();
+      if (index != 0) voice_meter.reset();
+      break;
+    case METER_END:
+      meter_end = static_cast<int64_t>(record.v[0]);
       break;
     case PLAY: {
       int64_t wait = static_cast<int64_t>(record.v[0]);
@@ -1424,13 +1564,15 @@ void wrap(int64_t &block_start, int at) {
     if (!voice.used) continue;
     int64_t rel = loop_start - voice.start;
     if (rel >= 0 && rel < voice.length) {
-      // It plays on from another frame of its audio
+      // It plays on from another frame of its audio: its dynamics from rest
       if (voice.run == OVER) voice.run = NOT_YET;
+      rest_dynamics(voice);
       continue;
     }
     // Not under the playhead any more: its tail ends here
     clear(voice.eq[0]);
     clear(voice.eq[1]);
+    clear_dynamics(voice);
     voice.xfade_left = 0;
     voice.level = -1;
     voice.run = rel < 0 ? NOT_YET : OVER;
@@ -1472,6 +1614,14 @@ double fade_gain(int32_t curve, double t) {
 
 void init(double sample_rate) {
   rate = sample_rate;
+  init_loudness();
+  master_meter.reset();
+  voice_meter.reset();
+  published_meters = Meters{};
+  meter_end = -1;
+  published_reductions = Reductions{};
+  for (double &reduced : tapped_reduction) reduced = 0;
+  for (v2d &frame : tapped_block) frame = splat(0);
   ramp_frames = static_cast<int32_t>(to_frames(0.005));
   xfade_frames = static_cast<int32_t>(to_frames(0.010));
   declick_frames = static_cast<int32_t>(to_frames(0.004));
@@ -1596,6 +1746,28 @@ const float *process(int64_t context_frame) {
   }
   __atomic_store_n(&tap_rings.master_written, written + BLOCK, __ATOMIC_SEQ_CST);
 
+  // Loudness of what plays, and of the tapped voice, up to where they stop
+  int64_t metered = meter_end < 0 ? BLOCK : meter_end - context_frame;
+  int measured = metered < 0 ? 0 : metered > BLOCK ? BLOCK : static_cast<int>(metered);
+  v2d heard_block[BLOCK];
+  for (int i = 0; i < BLOCK; i++) heard_block[i] = v2d{output[i], output[BLOCK + i]};
+  master_meter.add(heard_block, measured);
+  master_meter.publish(published_meters.master);
+  if (tap_voice >= 0) {
+    voice_meter.add(tapped_block, measured);
+    voice_meter.publish(published_meters.voice);
+  }
+  for (int i = 0; i < BLOCK; i++) tapped_block[i] = splat(0);
+
+  // What the tapped voice's dynamics reduced in this block, for the page to read
+  if (tap_voice >= 0) {
+    uint32_t written = published_reductions.written;
+    float *entry = published_reductions.blocks[written & (REDUCTION_BLOCKS - 1)];
+    for (int k = 0; k < 3; k++) entry[k] = static_cast<float>(tapped_reduction[k]);
+    __atomic_store_n(&published_reductions.written, written + 1, __ATOMIC_RELEASE);
+  }
+  for (double &reduced : tapped_reduction) reduced = 0;
+
   // The status, odd while it is written
   int32_t heard = 0;
   for (int i = 0; i < sorted_count; i++)
@@ -1623,5 +1795,7 @@ Queue *queue() { return &command_queue; }
 Status *status() { return &published; }
 Taps *taps() { return &tap_rings; }
 Rings *rings() { return &shared_rings; }
+Meters *meters() { return &published_meters; }
+Reductions *reductions() { return &published_reductions; }
 
 }  // namespace mixer

@@ -19,7 +19,14 @@ export default defineConfig({
       instances: [
         {
           browser: 'chromium',
-          provider: playwright({ launchOptions: executablePath ? { executablePath } : {} })
+          // A fake audio output, as on CI: the tests' timing never waits on this machine's
+          // speakers (a Bluetooth output that drops stalls the AudioContext for seconds)
+          provider: playwright({
+            launchOptions: {
+              args: ['--disable-audio-output'],
+              ...(executablePath ? { executablePath } : {})
+            }
+          })
         },
         // The module's goldens must be the same bytes in Firefox; what it decodes for the import,
         // the import itself and the reader's rings (ADR 016)

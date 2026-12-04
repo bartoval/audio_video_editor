@@ -4,6 +4,8 @@
 
 Proposed (2026-12-04). Builds on ADR 017 (ranges) and ADR 019 (takes).
 
+Requested by users: improving recorded voice (noise, room, clicks, hum). After the level-1 effects; ML models on the stems' path (WebGPU engine, local helper); results arrive as takes (ADR 019).
+
 ## Context
 
 Restoring a source means removing noise, clicks, hum and single events (a cough, a phone, a chair), as iZotope RX does: process, listen, keep. Done as live effects, these would cost CPU on every play and differ between previews and exports.

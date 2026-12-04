@@ -10,14 +10,14 @@ ADR 015 measured the native engine: every node costs about 3 µs per 128-frame b
 
 A spike (branch `spike/wasm-mixer`, `studio/dsp/RESULTS.md`) built one mixer in C++ → WASM and measured it on the same machine and Chrome:
 
-| Profile | EQ | Clips | Native µs per clip per block | WASM µs per clip per block | WASM offline, one thread | WASM on the audio thread |
-|---|---|---|---|---|---|---|
-| worst | yes | 20 | 29.0 | 1.79 | 74.5× | 0 late s, 1.9% busy |
-| worst | no | 20 | 11.7 | 0.34 | 395× | 0 late s, 0.6% |
-| worst | yes | 80 | 30.3 (1 late s in 60) | 1.83 | 18.3× | 0 late s, 7.2% |
-| worst | no | 80 | 11.9 | 0.37 | 90.5× | 0 late s, 1.5% |
-| worst | yes | 320 | not run (29.5 GB) | 1.73 | 4.8× | 0 late s, 22–24% |
-| spread | yes | 40 | 264 µs per block | 10.6 µs per block | 251× | 0 late s, 0.9% |
+| Profile | EQ  | Clips | Native µs per clip per block | WASM µs per clip per block | WASM offline, one thread | WASM on the audio thread |
+| ------- | --- | ----- | ---------------------------- | -------------------------- | ------------------------ | ------------------------ |
+| worst   | yes | 20    | 29.0                         | 1.79                       | 74.5×                    | 0 late s, 1.9% busy      |
+| worst   | no  | 20    | 11.7                         | 0.34                       | 395×                     | 0 late s, 0.6%           |
+| worst   | yes | 80    | 30.3 (1 late s in 60)        | 1.83                       | 18.3×                    | 0 late s, 7.2%           |
+| worst   | no  | 80    | 11.9                         | 0.37                       | 90.5×                    | 0 late s, 1.5%           |
+| worst   | yes | 320   | not run (29.5 GB)            | 1.73                       | 4.8×                     | 0 late s, 22–24%         |
+| spread  | yes | 40    | 264 µs per block             | 10.6 µs per block          | 251×                     | 0 late s, 0.9%           |
 
 Busy: share of the block's 2.67 ms, mean of 60 s. Every realtime run (headless and headed on the real output, audio in memory or written by a producer worker) had 0 late seconds and 0 underruns. Output bit-identical in Node, Chromium 156, Firefox 159 and a native g++ build; within 1e-6 of the JS reference mixer; EQ within 1.1e-5 dB of `eq.js`. Module: 13.8 KB, no imports but its memory.
 
@@ -25,7 +25,7 @@ Busy: share of the block's 2.67 ms, mean of 60 s. Every realtime run (headless a
 
 ### 1. Structure
 
-- **One AudioWorklet mixer**, C++ built to WASM, holds the whole plan and mixes every clip: ring or memory source → fades → gain → EQ → pan → sum in a fixed order → buses → master → transport declick → output. A reader worker fills ring buffers in the module's shared memory (section 3). The main thread is out of the audio path: it sends plan changes and transport commands, and reads status.
+- **One AudioWorklet mixer**, C++ built to WASM, holds the whole plan and mixes every clip: ring or memory source → fades → gain → gate → EQ ⇄ compressor → de-esser (ADR 024) → pan → sum in a fixed order → buses → master → transport declick → output. A reader worker fills ring buffers in the module's shared memory (section 3). The main thread is out of the audio path: it sends plan changes and transport commands, and reads status.
 - **One instance runs code on that memory, the worklet's** (each instance has its own stack at the same address). The main thread and the reader only write bytes from JS, through single-producer single-consumer structures: one command queue from the main thread, the rings from the reader.
 - **Native stays** for the context, the output and the library player's media element.
 - **ADR 015's interface does not change** for callers: `setMix`, transport, `setPreview`, `listen`, `audition`, `tap`, `status`, `source`, `renderOffline`, `decode`.
@@ -61,21 +61,22 @@ Busy: share of the block's 2.67 ms, mean of 60 s. Every realtime run (headless a
   - `consumed`: how far the mixer has read a sliding window;
   - `written`: the frames written from the first one and the generation they were written for, in one atomic 64-bit store. A voice reads a frame only if that generation is its request's and the frame is written; a read that ends after its request changed is dropped by the reader.
 - **Two kinds of window.**
-  - *Fixed*, when the window fits the ring: filled once, read any number of times, and shared by every voice that asks for the same one (a clip and its audition, a short loop).
-  - *Sliding*, when it is longer: the reader never writes past `consumed` plus the ring's frames. The mixer keeps 0.25 s behind the playhead, so a pause and resume or a small step back reuse the ring.
+  - _Fixed_, when the window fits the ring: filled once, read any number of times, and shared by every voice that asks for the same one (a clip and its audition, a short loop).
+  - _Sliding_, when it is longer: the reader never writes past `consumed` plus the ring's frames. The mixer keeps 0.25 s behind the playhead, so a pause and resume or a small step back reuse the ring.
 - **The window a voice asks for:** its clip's whole region when it fits a ring; else the part a loop plays, when that fits; else a sliding one from the frame it needs to the region's end.
 - **A jump inside the source** (a loop's wrap, a seek, a moved clip) takes a fresh ring: a voice holds its current ring and its next one. The old one is released at the jump, and its request's new generation makes late writes harmless.
 - **Rings are assigned ahead.** At the end of each block the mixer plans what plays within a horizon of 1 s: clips about to start, the pass after an armed loop's wrap. While stopped, rings are primed where the playhead stands, so a play starts within a block.
 - **A ring holds 2^18 samples (1 MiB), interleaved at its source's channels;** its frames are the largest power of two that fits:
 
   | Channels | Frames | Seconds |
-  |---|---|---|
-  | 1 | 262144 | 5.46 |
-  | 2 | 131072 | 2.73 |
-  | 3, 4 | 65536 | 1.37 |
-  | 5 to 8 | 32768 | 0.68 |
+  | -------- | ------ | ------- |
+  | 1        | 262144 | 5.46    |
+  | 2        | 131072 | 2.73    |
+  | 3, 4     | 65536  | 1.37    |
+  | 5 to 8   | 32768  | 0.68    |
 
   In a ring too small for them, the priming and what is kept behind take a half and a quarter of it.
+
 - **The pool** starts at 32 rings and grows by 16 or more when `status` says voices wanted one: in place when the memory has room, else the mixer is rebuilt with more while stopped. Until then those voices are silent, and fade in.
 - **The reader** is a worker. It takes one read per ring at a time, the rings with the least ahead first.
   - It wakes at once on a request (the mixer notifies a word the reader waits on with `Atomics.waitAsync`) and every 10 ms, to refill the sliding rings.
@@ -83,15 +84,15 @@ Busy: share of the block's 2.67 ms, mean of 60 s. Every realtime run (headless a
   - A new request has its first frames in about 1 ms (median 0.6 to 1.0 ms, worst 1.7 ms, the page idle or busy).
 - **Parameters**, measured with a hook that stalls the reader (`docs/bench/audio-engine.md`):
 
-  | Parameter | Value |
-  |---|---|
-  | Ring | 2^18 samples, 1 MiB |
-  | Primed before a play starts | 0.5 s per voice, or its whole window when shorter |
-  | Low-water mark of a sliding ring | 1.5 s, at most half the ring |
-  | Kept behind the playhead | 0.25 s |
-  | Horizon | 1 s |
-  | Read at a time | 16384 frames |
-  | Reader's wake | 10 ms, and at once on a request |
+  | Parameter                        | Value                                             |
+  | -------------------------------- | ------------------------------------------------- |
+  | Ring                             | 2^18 samples, 1 MiB                               |
+  | Primed before a play starts      | 0.5 s per voice, or its whole window when shorter |
+  | Low-water mark of a sliding ring | 1.5 s, at most half the ring                      |
+  | Kept behind the playhead         | 0.25 s                                            |
+  | Horizon                          | 1 s                                               |
+  | Read at a time                   | 16384 frames                                      |
+  | Reader's wake                    | 10 ms, and at once on a request                   |
 
 ### 4. Control
 
@@ -106,11 +107,11 @@ Busy: share of the block's 2.67 ms, mean of 60 s. Every realtime run (headless a
 - **Transport:**
   - The mixer starts a play itself, at the first block where the rings of the voices sounding at its start are primed.
   - A start has a time limit of 2 s: a source that never becomes ready does not hold the transport. Past the limit the play starts with that voice silent, and `status` reports it. A clip whose audio is known not to come (missing on this device, unreadable) is not waited for at all.
-  - **Loops** are the mixer's: a loop record, sent through `setLoop(range)`, an addition to ADR 015's interface (the native engine answers that it does not loop, and the app pauses and plays as before). The wrap is on the sample, inside a block: the mix fades out over the loop's last 4 ms and in over its first 4 ms. A true crossfade of the two ends is a later option.
+  - **Loops** are the mixer's: a loop record, sent through `setLoop(range)`, an addition to ADR 015's interface. The wrap is on the sample, inside a block: the mix fades out over the loop's last 4 ms and in over its first 4 ms. A true crossfade of the two ends is a later option.
   - **The time heard.** Each block of the master publishes the context frame it starts at, the timeline frame it plays, where it wraps and which play it belongs to. `heardTime()` maps the frame at the speakers through those blocks, so it is exact across a wrap and a seek. Frames are 64-bit (the spike's int32 overflows after 12.4 h). `status` is read under a sequence, never half written.
 - **A starved ring never waits and never clicks:** time goes on; the voice fades out over the 4 ms before its last written frame and back in when data returns; `status` counts the starved frames. The same covers a slow disk, a clip added under the playhead, a source still being rendered and a pool without a free ring.
 - **A sounding clip that moves or changes its source** fades out over 4 ms, changes, and fades in at its new place.
-- **Taps:** a tapped voice's post-EQ signal and the master go to small rings read by the main thread. The spectrum is a small FFT on the main thread over the tap ring: drawing is not bit-critical. The tests capture from the same rings. Meters (LUFS, true peak) come later, as module code.
+- **Taps:** a tapped voice's post-EQ signal and the master go to small rings read by the main thread. The spectrum is a small FFT on the main thread over the tap ring: drawing is not bit-critical. The tests capture from the same rings. The loudness meters (ADR 024) are module code: the master's always, the tapped voice's from the same signal, their readings published under a sequence.
 
 ### 5. DSP rules
 
@@ -150,21 +151,19 @@ The plan's binary form leaves room for each, without changing its records:
 - **Buses and sends:** a voice's output is a bus index; a send is its own record (source, bus, gain, pre or post).
 - **Automation:** a parameter command already carries a frame and a ramp; automation is a stream of such commands, or a points block in the plan.
 - **Latency compensation:** an insert record has a latency field; the mixer delays the parallel paths.
-- **Dynamics** (compressor, limiter, gate, de-esser): new insert types, numbered after the EQ, with their own parameter blocks.
+- **A limiter** on the Master bus (ADR 018): gate, compressor and de-esser are built (ADR 024).
 
 ## Stages
 
-Each stage is usable on its own; the native engine stays until the last.
+Each stage is usable on its own; the native engine stayed until the last.
 
 - **2a. The mixer in the app, behind a developer switch**, its sources still in memory: transport, previews, listen, audition, taps, status.
   - Decoded audio is copied into the module's memory, so it takes twice today's RAM: for developers only.
   - Checks: the reference mixer (on the formulas) within 1e-6; a realtime capture bit-identical to the module's offline render; the same bytes in Chromium and Firefox.
 - **2b. Conformed media, OPFS storage and the resampler**, independent of 2a. The license check is done; the C4 check is part of this stage.
 - **3. Reader worker and rings: streaming.** Done: the mixer engine reads every source through rings; memory and starved frames are in `docs/bench/audio-engine.md`.
-- **4a. Export through the module, and the mixer as the default engine.** Done (section 7). The native engine stays, selected by `localStorage['studio.engine'] = 'native'`; its `setLoop` returns false.
-- **4b. The native graph removed**, when the owner says so.
-
-Until stage 4b there are two golden sets side by side, the native engine's and the module's, and a check between the two: within 1e-6 where no fade is under way, within 1e-3 inside fades (formula against sampled curves).
+- **4a. Export through the module, and the mixer as the default engine.** Done (section 7).
+- **4b. The native graph removed.** Done: the native engine (`Engine.js`), its graph wiring and nodes, its offline render and capture worklet, the decoded-audio cache (`BufferCache`), the EQ's chain of `BiquadFilterNode`s (its formulas stay in `eq.js`, for the curve), the switch `studio.engine` and `VITE_ENGINE`; the native goldens and the native-vs-module check. The mixer is the only engine. Native Web Audio stays for the context and its output, the library player's media element, and the import's `decodeAudioData` fallback. The pan of projects saved before version 3 is checked in plain math: Web Audio's equal-power `PannerNode` at (x, 0, 1−|x|) and its migrated pan by the `StereoPannerNode` law give the same gains.
 
 Before the first release (the project is local, with no users yet): a listening pass, and WebKit measured (macOS or a container: Playwright's WebKit does not run on this Fedora machine).
 

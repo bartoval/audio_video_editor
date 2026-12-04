@@ -1,0 +1,26 @@
+{
+  "master": {
+    "frames": 384000,
+    "momentary": 0,
+    "shortTerm": 0,
+    "integrated": 0.050735105801735556,
+    "momentaryMax": 0.09807463400466652,
+    "shortTermMax": 0.06286514242671673,
+    "rangeLow": 0.01540281148071615,
+    "rangeHigh": 0.061461053471952416,
+    "truePeak": 0.8643757124591502,
+    "samplePeak": 0.862846314907074
+  },
+  "voice": {
+    "frames": 384000,
+    "momentary": 0,
+    "shortTerm": 0,
+    "integrated": 0.004927407381685678,
+    "momentaryMax": 0.006609106283866139,
+    "shortTermMax": 0.004440180469693979,
+    "rangeLow": 0.0006555412123990987,
+    "rangeHigh": 0.004442219354710549,
+    "truePeak": 0.1465858652886283,
+    "samplePeak": 0.14638552374293912
+  }
+}

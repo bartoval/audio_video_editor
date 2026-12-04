@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { clipMix, mix, MASTER } from '../mix';
 import { createClip, createProject } from '../model';
 import { createEq } from '../eq';
+import { createCompressor, createDeesser, createGate } from '../dynamics';
 import { renderId } from '../../lib/audio/renderId';
 
 const clip = (fields = {}) =>
@@ -50,6 +51,36 @@ describe('mix', () => {
       pitch: 2
     });
     expect(played).toMatchObject({ source: key, offset: 0, duration: 15 });
+  });
+
+  it('plays the slots in signal order: gate, EQ, compressor, de-esser', () => {
+    const [gate, eq, compressor, deesser] = [
+      createGate(),
+      createEq(),
+      createCompressor(),
+      createDeesser()
+    ];
+    const types = fields => clipMix(clip(fields)).clip.inserts.map(insert => insert.type);
+
+    expect(types({ gate, eq, compressor, deesser })).toEqual([
+      'gate',
+      'eq',
+      'compressor',
+      'deesser'
+    ]);
+    expect(types({ gate, eq, compressor: { ...compressor, place: 'beforeEq' }, deesser })).toEqual([
+      'gate',
+      'compressor',
+      'eq',
+      'deesser'
+    ]);
+    // A slot that is off is not played; the EQ keeps its own switch
+    expect(
+      types({ gate: { ...gate, on: false }, eq: { ...eq, on: false }, compressor, deesser: null })
+    ).toEqual(['eq', 'compressor']);
+    expect(clipMix(clip({ compressor })).clip.inserts).toEqual([
+      { id: 'compressor', type: 'compressor', params: compressor }
+    ]);
   });
 
   it("keeps the project's EQ as an insert, and the fades", () => {

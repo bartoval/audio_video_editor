@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-03). Builds on ADR 004 (waveform sources), ADR 008 (project, renders as a cache), ADR 010 (export in the browser) and ADR 014 (clip EQ).
+Accepted (2026-12-03). Builds on ADR 004 (waveform sources), ADR 008 (project, renders as a cache), ADR 010 (export in the browser) and ADR 014 (clip EQ). Its interface stands; the native graph that played it is replaced by the WASM mixer of ADR 016 (removed in its stage 4b, 2026-12-04): the sections on nodes, their goldens and their measures below are this ADR's history.
 
 ## Context
 
@@ -61,16 +61,17 @@ A pure selector, `mix(project)` (in `project/`, next to the selectors), turns th
 
 One module, `src/lib/audio/engine/`, one entry. Callers know these calls and nothing else:
 
-| Call | Meaning |
-|---|---|
-| `setMix(mix)` | Follow a new mix. The engine compares it with the previous one and changes only what differs: voices created and released as clips come and go, parameters set in place (ramped while playing), a source loaded or rendered when its key changes. |
-| `play(time)`, `pause()`, `seek(time)` | Transport, called by `PlaybackController` with `MasterClock`'s time, as `Scheduler` is today. |
-| `renderOffline(mix, { start, end, sampleRate })` | The export: the same graph builder in an `OfflineAudioContext`. |
-| `source(clipId)` | What a clip plays, for drawing: a `WaveformSource` (ADR 004: duration and min/max columns) and its loading state. Never PCM, so streaming changes no caller. |
-| `status` | A read-only subscription: which sources are ready (renders for stretch and pitch included), underruns, errors. `play()` and the clip's skeleton depend on it. |
-| `tap(target, kind)` | Read-only measures: `spectrum` after a clip's EQ today; meters later. `target` is a clip or a bus. |
-| `decode(blob, { sampleRate })` | The only decoding: library files, peaks, stems. The rate defaults to the project's. |
-| `audition(...)`, `playFile(...)` | Previews outside the timeline (section 3) and the library's mini player. |
+| Call                                             | Meaning                                                                                                                                                                                                                                           |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `setMix(mix)`                                    | Follow a new mix. The engine compares it with the previous one and changes only what differs: voices created and released as clips come and go, parameters set in place (ramped while playing), a source loaded or rendered when its key changes. |
+| `play(time)`, `pause()`, `seek(time)`            | Transport, called by `PlaybackController` with `MasterClock`'s time, as `Scheduler` is today.                                                                                                                                                     |
+| `renderOffline(mix, { start, end, sampleRate })` | The export: the same graph builder in an `OfflineAudioContext`.                                                                                                                                                                                   |
+| `measure(mix, { start, end, target })`           | The loudness of a range, measured offline as the export renders it (ADR 024).                                                                                                                                                                     |
+| `source(clipId)`                                 | What a clip plays, for drawing: a `WaveformSource` (ADR 004: duration and min/max columns) and its loading state. Never PCM, so streaming changes no caller.                                                                                      |
+| `status`                                         | A read-only subscription: which sources are ready (renders for stretch and pitch included), underruns, errors. `play()` and the clip's skeleton depend on it.                                                                                     |
+| `tap(target, kind)`                              | Read-only measures: `spectrum` after a clip's EQ, `loudness` of the master or a clip, `reduction` of a clip's dynamics (ADR 024), `capture` of the master.                                                                                        |
+| `decode(blob, { sampleRate })`                   | The only decoding: library files, peaks, stems. The rate defaults to the project's.                                                                                                                                                               |
+| `audition(...)`, `playFile(...)`                 | Previews outside the timeline (section 3) and the library's mini player.                                                                                                                                                                          |
 
 - **One `AudioContext` for the whole app**, owned by the engine. The timeline, `audition` and `playFile` all play in it.
 - **The project rate.** The context is created at the project rate, 48 kHz (`new AudioContext({ sampleRate })`), the same as the export, and `decode()` decodes at that rate by default. Playback and export then run the same graph on the same samples. A source at another rate is resampled once, by the browser's decoder, and cached decoded. Our own resampler, the same in every browser, is a later step.
