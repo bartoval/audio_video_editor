@@ -14,12 +14,10 @@ const memoryStream = () => {
   return { stream, chunks, bytes };
 };
 
-/** What writeWav reads of an AudioBuffer */
-const audio = (channels, sampleRate = 48000) => ({
-  sampleRate,
-  numberOfChannels: channels.length,
-  length: channels[0].length,
-  getChannelData: channel => Float32Array.from(channels[channel])
+/** Audio in one piece, and its format */
+const audio = channels => ({
+  pieces: [channels.map(channel => Float32Array.from(channel))],
+  format: { sampleRate: 48000, numberOfChannels: channels.length, frames: channels[0].length }
 });
 
 const text = (view, offset) =>
@@ -49,13 +47,11 @@ describe('writeWav', () => {
   it('writes the channels interleaved, clipped to full scale', async () => {
     const { stream, bytes } = memoryStream();
 
-    await writeWav(
-      audio([
-        [0, 1, -1, 2],
-        [0.5, -0.5, 0, -3]
-      ]),
-      stream
-    );
+    const { pieces, format } = audio([
+      [0, 1, -1, 2],
+      [0.5, -0.5, 0, -3]
+    ]);
+    await writeWav(pieces, stream, format);
 
     const file = bytes();
     const samples = new Int16Array(file.buffer.slice(44));
@@ -63,13 +59,30 @@ describe('writeWav', () => {
     expect(Array.from(samples)).toEqual([0, 16383, 32767, -16384, -32768, 0, 32767, -32768]);
   });
 
-  it('writes long audio a second at a time instead of in one copy', async () => {
+  it('writes each piece as it comes, and takes the next only then', async () => {
     const { stream, chunks } = memoryStream();
-    const length = 48000 * 2 + 10;
+    const taken = [];
+    async function* pieces() {
+      for (const length of [48000, 48000, 10]) {
+        // What was taken before this piece is written already
+        taken.push(chunks.length);
+        yield [new Float32Array(length), new Float32Array(length)];
+      }
+    }
 
-    await writeWav(audio([new Float32Array(length), new Float32Array(length)]), stream);
+    await writeWav(pieces(), stream, { sampleRate: 48000, numberOfChannels: 2, frames: 96010 });
 
     expect(chunks.map(chunk => chunk.byteLength)).toEqual([44, 48000 * 4, 48000 * 4, 10 * 4]);
+    expect(taken).toEqual([1, 2, 3]);
+  });
+
+  it('rejects pieces that do not add up to the frames of its header', async () => {
+    const { stream } = memoryStream();
+    const { pieces, format } = audio([[0, 0]]);
+
+    await expect(writeWav(pieces, stream, { ...format, frames: 3 })).rejects.toThrow(
+      'The WAV has 2 frames, not 3'
+    );
   });
 
   it('rejects when the file cannot be written, for example a full disk', async () => {
@@ -77,6 +90,8 @@ describe('writeWav', () => {
       write: () => Promise.reject(new DOMException('No space left', 'QuotaExceededError'))
     });
 
-    await expect(writeWav(audio([[0, 0]]), stream)).rejects.toThrow('No space left');
+    const { pieces, format } = audio([[0, 0]]);
+
+    await expect(writeWav(pieces, stream, format)).rejects.toThrow('No space left');
   });
 });

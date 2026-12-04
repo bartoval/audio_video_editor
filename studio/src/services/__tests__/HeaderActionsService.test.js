@@ -60,8 +60,22 @@ describe('HeaderActionsService.preview', () => {
     expect(LocalExport.exportProject).toHaveBeenCalledWith({
       project,
       duration: 12,
-      withVideo: true
+      withVideo: true,
+      signal: expect.any(AbortSignal)
     });
+  });
+
+  it('stops the export when its preview is closed, and says it was cancelled', async () => {
+    LocalExport.exportProject.mockImplementation(
+      ({ signal }) =>
+        new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+    );
+
+    const running = HeaderActionsService.preview();
+    await HeaderActionsService.closePreview();
+
+    expect(await running).toEqual({ success: false, cancelled: true });
+    expect(LocalExport.discardExport).toHaveBeenCalled();
   });
 
   it('exports the mix alone for a project without video', async () => {

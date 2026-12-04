@@ -235,6 +235,11 @@ export default class HeaderPresenter {
     this.#isExporting = false;
     this.#syncUIState();
 
+    // Closed while it ran: it stopped, and the dialog is gone
+    if (result.cancelled) {
+      return;
+    }
+
     if (!result.success) {
       this.#previewModal.showError(LABEL.EXPORT_FAILED, result.error);
     } else if (result.type === 'video') {

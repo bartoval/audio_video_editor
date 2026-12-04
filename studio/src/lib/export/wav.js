@@ -1,8 +1,5 @@
 // @ts-check
 
-/** Frames written at a time: the mix is never copied whole */
-const FRAMES_PER_CHUNK = 48000;
-
 /**
  * Header of a 16-bit PCM WAV file
  * @param {{ sampleRate: number, numberOfChannels: number, frames: number }} format
@@ -33,34 +30,38 @@ export function wavHeader({ sampleRate, numberOfChannels, frames }) {
 }
 
 /**
- * Write audio as a 16-bit PCM WAV file, a second at a time, and close the stream
- * @param {Pick<AudioBuffer, 'sampleRate' | 'numberOfChannels' | 'length' | 'getChannelData'>} audio
+ * Write audio handed on in pieces as a 16-bit PCM WAV file, each piece as it comes, and close
+ * the stream: the whole audio is never in memory
+ * @param {AsyncIterable<Float32Array[]> | Iterable<Float32Array[]>} pieces - each its channels,
+ *   of the same length
  * @param {WritableStream} writable
+ * @param {{ sampleRate: number, numberOfChannels: number, frames: number }} format - frames: of
+ *   all the pieces, for the header
  */
-export async function writeWav(audio, writable) {
-  const { sampleRate, numberOfChannels, length } = audio;
-  const channels = Array.from({ length: numberOfChannels }, (_, channel) =>
-    audio.getChannelData(channel)
-  );
+export async function writeWav(pieces, writable, format) {
+  const { numberOfChannels, frames } = format;
   const writer = writable.getWriter();
 
   try {
-    await writer.write(wavHeader({ sampleRate, numberOfChannels, frames: length }));
+    await writer.write(wavHeader(format));
 
-    for (let from = 0; from < length; from += FRAMES_PER_CHUNK) {
-      const frames = Math.min(FRAMES_PER_CHUNK, length - from);
-      const pcm = new Int16Array(frames * numberOfChannels);
+    let written = 0;
+    for await (const channels of pieces) {
+      const length = channels[0].length;
+      const pcm = new Int16Array(length * numberOfChannels);
 
-      for (let frame = 0; frame < frames; frame++) {
+      for (let frame = 0; frame < length; frame++) {
         for (let channel = 0; channel < numberOfChannels; channel++) {
-          const sample = Math.max(-1, Math.min(1, channels[channel][from + frame]));
+          const sample = Math.max(-1, Math.min(1, channels[channel][frame]));
           pcm[frame * numberOfChannels + channel] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
         }
       }
 
       // WAV is little-endian, as is every platform browsers run on
       await writer.write(new Uint8Array(pcm.buffer));
+      written += length;
     }
+    if (written !== frames) throw new Error(`The WAV has ${written} frames, not ${frames}`);
 
     await writer.close();
   } catch (error) {

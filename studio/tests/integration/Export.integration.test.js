@@ -1,6 +1,8 @@
 /**
- * Integration test: the export in a real browser — the mix rendered offline through the
- * playback nodes, the MP4 written by mediabunny, and the file kept in OPFS.
+ * Integration test: the export in a real browser — the mix rendered offline by the app's engine
+ * (the mixer's module in a worker, ADR 016) and written as it comes: a WAV, or an MP4 by
+ * mediabunny with the sound as long as the picture; the file kept in OPFS, none left when it
+ * fails or is stopped.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
@@ -22,6 +24,7 @@ import { mix as mixOf } from '../../src/project/mix';
 import { PROJECT_RATE } from '../../src/lib/audio/engine';
 import audioEngine from '../../src/services/audioEngine';
 import { muxVideo } from '../../src/lib/export/muxVideo';
+import * as LocalMedia from '../../src/services/local/LocalMedia';
 import { discardExport, exportProject } from '../../src/services/local/LocalExport';
 
 const RATE = PROJECT_RATE;
@@ -48,6 +51,22 @@ const project = clips => ({
 });
 
 const at = (mix, seconds, channel = 0) => mix.getChannelData(channel)[Math.round(seconds * RATE)];
+
+/** A rendered mix handed on a second at a time, as the engine's renderPieces does */
+async function* piecesOf(mix) {
+  for (let from = 0; from < mix.length; from += RATE) {
+    yield [0, 1].map(channel => mix.getChannelData(channel).slice(from, from + RATE));
+  }
+}
+
+/** Whether the latest export's folder is on this device */
+const exportsFolder = async () => {
+  const root = await navigator.storage.getDirectory();
+  return root.getDirectoryHandle('exports').then(
+    () => true,
+    () => false
+  );
+};
 
 /** A WritableStream like StreamTarget expects (writes at positions), kept in memory */
 const memoryFile = () => {
@@ -144,7 +163,7 @@ describe('Export', () => {
     );
     const file = memoryFile();
 
-    await muxVideo(video, mix, file.stream);
+    await muxVideo(video, piecesOf(mix), { sampleRate: RATE, numberOfChannels: 2 }, file.stream);
 
     const original = new Input({
       source: new BufferSource(await video.arrayBuffer()),
@@ -193,6 +212,71 @@ describe('Export', () => {
     const root = await navigator.storage.getDirectory();
     await expect(root.getDirectoryHandle('exports')).rejects.toThrow();
   });
+
+  it('writes the WAV as the mix is rendered: the samples of the offline render', async () => {
+    const clips = project([
+      { id: 'a', audioId: 'level.wav', start: 0.25, source: { start: 0, end: 1 }, fadeIn: 0.3 }
+    ]);
+    const rendered = await renderMix(clips, 1.5);
+    const result = await exportProject({ project: clips, duration: 1.5, withVideo: false });
+
+    const samples = new Int16Array((await (await fetch(result.url)).arrayBuffer()).slice(44));
+    const expected = new Int16Array(samples.length);
+    for (let frame = 0; frame < rendered.length; frame++) {
+      for (let channel = 0; channel < 2; channel++) {
+        const sample = Math.max(-1, Math.min(1, rendered.getChannelData(channel)[frame]));
+        expected[frame * 2 + channel] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+      }
+    }
+    expect(samples).toEqual(expected);
+    await discardExport();
+  });
+
+  it('gives an MP4 a sound as long as its picture, not the timeline', async () => {
+    const video = await makeVideo();
+    await LocalMedia.importVideo(new File([video], 'clip.webm', { type: 'video/webm' }));
+    const result = await exportProject({
+      project: project([{ id: 'a', audioId: 'level.wav', start: 0, source: { start: 0, end: 1 } }]),
+      duration: 5,
+      withVideo: true
+    });
+
+    const exported = new Input({
+      source: new BufferSource(await (await fetch(result.url)).arrayBuffer()),
+      formats: ALL_FORMATS
+    });
+    const picture = await (await exported.getPrimaryVideoTrack()).computeDuration();
+    const sound = await (await exported.getPrimaryAudioTrack()).computeDuration();
+    // Within the encoder's frame (AAC 1024 samples, Opus 960)
+    expect(picture).toBeCloseTo(2, 2);
+    expect(Math.abs(sound - picture)).toBeLessThan(1024 / RATE);
+    await discardExport();
+  }, 30000);
+
+  it('leaves no file when it is stopped, or fails', async () => {
+    const controller = new AbortController();
+    const running = exportProject({
+      project: project([{ id: 'a', audioId: 'level.wav', start: 0, source: { start: 0, end: 1 } }]),
+      duration: 600,
+      withVideo: false,
+      signal: controller.signal
+    });
+    setTimeout(() => controller.abort(), 100);
+
+    await expect(running).rejects.toThrow();
+    expect(await exportsFolder()).toBe(false);
+
+    await expect(
+      exportProject({
+        project: project([
+          { id: 'a', audioId: 'gone.wav', start: 0, source: { start: 0, end: 1 } }
+        ]),
+        duration: 1,
+        withVideo: false
+      })
+    ).rejects.toThrow('Audio is not on this device');
+    expect(await exportsFolder()).toBe(false);
+  }, 30000);
 
   it('says so when the video file of the project is missing', async () => {
     await expect(
