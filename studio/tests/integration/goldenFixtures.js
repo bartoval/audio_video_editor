@@ -44,7 +44,8 @@ export const LIBRARY = {
 };
 
 const project = clips => ({
-  version: 3,
+  version: 4,
+  edgeFades: true,
   video: null,
   bpm: 120,
   rows: [{ id: 'r' }],
