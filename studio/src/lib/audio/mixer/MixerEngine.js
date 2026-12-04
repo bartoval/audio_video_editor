@@ -22,6 +22,9 @@ import {
   voiceRecords
 } from './module';
 import { FFT_SIZE, createSpectrum } from './spectrum';
+// Bundled with what it imports: as a plain file the build inlines it, and a worklet loaded from a
+// data: URL cannot import ./module.js
+import WORKLET_URL from './mixer-worklet.js?worker&url';
 
 /**
  * @typedef {import('../../../project/mix').Mix} Mix
@@ -53,7 +56,6 @@ import { FFT_SIZE, createSpectrum } from './spectrum';
  */
 
 const MODULE_URL = new URL('./mixer.wasm', import.meta.url);
-const WORKLET_URL = new URL('./mixer-worklet.js', import.meta.url);
 
 /** How long a play waits for the audio of its first second, s (ADR 016) */
 const START_LIMIT = 2;
