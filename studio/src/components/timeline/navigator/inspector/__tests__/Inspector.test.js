@@ -464,6 +464,17 @@ describe('Inspector', () => {
       expect(canApply()).toBe(true);
     });
 
+    it('takes a typed value, the pan as it is shown', () => {
+      fireEvent.click(document.querySelector('[data-ref="panValue"]'));
+      const $entry = document.querySelector('.fader__entry');
+      $entry.value = 'L20';
+      fireEvent.keyDown($entry, { key: 'Enter' });
+
+      expect(mockZone.preview).toHaveBeenLastCalledWith({ pan: -0.2 });
+      expect(document.querySelector('[data-ref="panValue"]').textContent).toBe('L20');
+      expect(canApply()).toBe(true);
+    });
+
     it('displays pitch value', () => {
       const $pitch = document.querySelector('[data-ref="pitch"]');
       const $pitchValue = document.querySelector('[data-ref="pitchValue"]');
@@ -511,6 +522,16 @@ describe('Inspector', () => {
       inspector.open();
       zone = createMockZone();
       inspector.set({ getSelected: () => zone });
+    });
+
+    it('answers the press at once, and stays lit while the preview plays', async () => {
+      await play();
+
+      expect($playBtn().classList.contains('is-pressed')).toBe(true);
+      expect($playBtn().classList.contains('is-playing')).toBe(true);
+
+      fireEvent.click($playBtn());
+      expect($playBtn().classList.contains('is-playing')).toBe(false);
     });
 
     it('plays the selected clip alone, from its start', async () => {

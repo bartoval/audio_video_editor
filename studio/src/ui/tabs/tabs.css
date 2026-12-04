@@ -24,8 +24,8 @@
 /* Animate moves only: the first placement is not a move */
 .tabs--ready .tabs__indicator {
   transition:
-    transform var(--motion-base) var(--ease-enter),
-    width var(--motion-base) var(--ease-enter);
+    transform var(--motion-base) var(--ease-spring-soft),
+    width var(--motion-base) var(--ease-spring-soft);
 }
 
 .tabs__tab {
@@ -95,6 +95,54 @@
     var(--surface-hover) var(--tabs-progress, 0%)
   );
   mask: radial-gradient(circle, transparent 3px, black 3.5px);
+}
+
+/* Keys: each tab a glass key with an LED, lit on the selected one; for a choice that switches
+   what you hear or see (Before/After), like a mixer's buttons */
+.tabs--keys {
+  gap: var(--space-1);
+  padding: 0;
+  background: none;
+}
+
+.tabs--keys .tabs__indicator {
+  display: none;
+}
+
+.tabs--keys .tabs__tab {
+  height: var(--control-sm);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-1);
+  background: var(--glass-control);
+  box-shadow:
+    inset 0 1px 0 var(--border-strong),
+    0 0 0 1px var(--border-subtle);
+  font-size: var(--font-size-2);
+}
+
+.tabs--keys .tabs__tab::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--led-off);
+  transition:
+    background-color var(--motion-base) var(--ease-enter),
+    box-shadow var(--motion-base) var(--ease-enter);
+}
+
+.tabs--keys .tabs__tab[aria-selected='true'] {
+  background: var(--glass-well);
+  box-shadow:
+    var(--glass-well-shadow),
+    0 0 0 1px var(--accent-ring);
+}
+
+.tabs--keys .tabs__tab[aria-selected='true']::before {
+  background: var(--accent-neon-edge);
+  box-shadow:
+    0 0 6px var(--accent-default),
+    0 0 12px var(--accent-glow-value);
 }
 
 @media (prefers-reduced-motion: reduce) {

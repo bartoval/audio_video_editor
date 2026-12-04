@@ -1,7 +1,7 @@
 {
   "hardColors": 0,
   "important": 1,
-  "backdropFilter": 0,
+  "backdropFilter": 1,
   "deepSelectors": 1,
   "rawMotion": 5
 }

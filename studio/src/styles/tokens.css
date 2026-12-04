@@ -29,10 +29,13 @@
   --gray-950: #0e0f12;
 
   /* Iris (accent) */
+  --iris-100: #f1efff;
+  --iris-200: #c4bdff;
   --iris-300: #b3abff;
   --iris-400: #a29aff;
   --iris-500: #8b80ff;
   --iris-500-rgb: 139, 128, 255;
+  --iris-950: #14122a;
 
   /* Functional hues */
   --blue-400: #5cc2ff;
@@ -108,6 +111,8 @@
 
   --playhead: var(--accent-default);
   --fn-volume: var(--blue-400);
+  /* An effect's own hue: its lamp, inside its module only */
+  --fn-eq: var(--teal-300);
   --danger-default: var(--red-400);
   --danger-hover: color-mix(in srgb, var(--danger-default) 85%, white);
   --danger-rgb-value: 255, 99, 99;
@@ -122,9 +127,7 @@
   --elevation-2: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 10px 30px rgba(0, 0, 0, 0.22);
   --elevation-3: 0 18px 44px rgba(0, 0, 0, 0.45);
   --shadow-glow: 0 6px 18px var(--accent-glow-value);
-  /* Floating boxes (tooltips, popovers): a neutral raised surface, lit from above */
-  --surface-floating-top: color-mix(in srgb, var(--surface-raised) 88%, white);
-  --surface-floating: linear-gradient(180deg, var(--surface-floating-top), var(--surface-raised));
+  /* Floating boxes (tooltips, popovers, menus): glass (--glass-window) lifted off the page */
   --elevation-floating: inset 0 1px 0 rgba(255, 255, 255, 0.08), var(--elevation-3);
   /* Draggable handles (slider thumbs, scrubbers), lifted further on hover */
   --shadow-handle: 0 2px 8px rgba(0, 0, 0, 0.4);
@@ -138,12 +141,6 @@
     var(--accent-default) 55%,
     color-mix(in srgb, var(--accent-default) 78%, black) 100%
   );
-  --accent-raised-hover: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--accent-hover) 65%, white) 0%,
-    var(--accent-hover) 55%,
-    color-mix(in srgb, var(--accent-hover) 78%, black) 100%
-  );
   /* Round knobs: the light falls on the upper left */
   --accent-raised-round: radial-gradient(
     circle at 35% 30%,
@@ -152,9 +149,34 @@
     color-mix(in srgb, var(--accent-default) 70%, black) 100%
   );
   --accent-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -2px 3px rgba(0, 0, 0, 0.3);
-  /* The edge under a raised button; pressed, it sinks and the shadow goes inside */
-  --accent-ledge: 0 3px 0 color-mix(in srgb, var(--accent-default) 45%, black);
-  --shadow-pressed: inset 0 2px 5px rgba(0, 0, 0, 0.4);
+  /* Neon: the primary action is a lit tube, dark until there is something to do */
+  --accent-neon-edge: var(--iris-200);
+  --accent-neon-text: var(--iris-100);
+  --accent-neon-on-edge: var(--iris-950);
+  --accent-neon-fill: rgba(var(--iris-500-rgb), 0.14);
+  --accent-neon-fill-hover: rgba(var(--iris-500-rgb), 0.2);
+  --accent-neon-fill-off: rgba(var(--iris-500-rgb), 0.05);
+  --accent-neon-edge-off: rgba(196, 189, 255, 0.3);
+  --accent-neon-text-glow: 0 0 8px rgba(var(--iris-500-rgb), 0.8);
+  --accent-neon-glow:
+    0 0 0 1px rgba(var(--iris-500-rgb), 0.35), 0 0 14px rgba(var(--iris-500-rgb), 0.55),
+    0 0 32px rgba(var(--iris-500-rgb), 0.2), inset 0 0 12px rgba(var(--iris-500-rgb), 0.35);
+  --accent-neon-glow-hover:
+    0 0 0 1px rgba(var(--iris-500-rgb), 0.45), 0 0 18px rgba(var(--iris-500-rgb), 0.7),
+    0 0 44px rgba(var(--iris-500-rgb), 0.3), inset 0 0 14px rgba(var(--iris-500-rgb), 0.45);
+  --accent-neon-glow-pressed:
+    0 0 0 1px rgba(var(--iris-500-rgb), 0.45), 0 0 8px rgba(var(--iris-500-rgb), 0.5),
+    inset 0 0 18px rgba(var(--iris-500-rgb), 0.6);
+
+  /* Glass controls: a light veil with a ring of light, the same material as the windows */
+  --glass-control: linear-gradient(rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.025));
+  --glass-control-hover: linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.05));
+  --glass-control-rim: linear-gradient(
+    170deg,
+    rgba(255, 255, 255, 0.34),
+    rgba(255, 255, 255, 0.06) 60%,
+    rgba(255, 255, 255, 0.12)
+  );
 
   --font-sans:
     'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
@@ -177,6 +199,8 @@
      Rims are drawn as a separate 1px ring so their gradient never tints the glass. */
   --glass-window: linear-gradient(180deg, rgba(32, 34, 39, 0.74), rgba(32, 34, 39, 0.86));
   --glass-blur: blur(22px) saturate(1.6);
+  /* The arrow of a floating box: the glass as it reads over the page, without the blur */
+  --glass-arrow: rgba(32, 34, 39, 0.9);
   --glass-rim: linear-gradient(
     150deg,
     rgba(255, 255, 255, 0.8),
@@ -193,6 +217,20 @@
     rgba(255, 255, 255, 0.08)
   );
   --glass-well: linear-gradient(180deg, rgba(0, 0, 0, 0.24), rgba(0, 0, 0, 0.12));
+  --glass-well-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  /* The light along the top of a glass body */
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 55%);
+  --glass-sheen-strong: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.28),
+    rgba(255, 255, 255, 0) 55%
+  );
+  /* An LED that is off: dark, but there */
+  --led-off: var(--gray-500);
+  /* A fader's neutral point: a notch, lit while the value rests on it */
+  --fader-notch: rgba(255, 255, 255, 0.3);
+  --fader-notch-lit: rgba(255, 255, 255, 0.7);
   --elevation-window: 0 2px 4px rgba(0, 0, 0, 0.3), 0 30px 60px rgba(0, 0, 0, 0.55);
 
   /* Motion (ADR 020): what opens or answers a press springs; what closes is quick */

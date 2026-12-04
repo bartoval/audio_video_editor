@@ -27,6 +27,7 @@
 @import '../ui/popover/popover.css' layer(ui);
 @import '../ui/menu/menu.css' layer(ui);
 @import '../ui/tooltip/tooltip.css' layer(ui);
+@import '../ui/reveal/reveal.css' layer(ui);
 @import './layout.css' layer(base);
 @import '../components/audioLibrary/library.css' layer(components);
 @import '../components/sidePanel/side-panel.css' layer(components);

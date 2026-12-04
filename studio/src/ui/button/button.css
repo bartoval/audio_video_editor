@@ -1,23 +1,21 @@
-/* Button: neutral raised pill by default.
-   Variants: --primary (the accent, one per area), --danger (confirmations only),
-   --danger-quiet (neutral until hover). Size: --sm. State: .active (toggles).
+/* Button: a glass pill by default, with a ring of light drawn apart so it never tints the glass.
+   Variants: --primary (a neon tube, one per area, dark while disabled), --danger (confirmations
+   only), --danger-quiet (neutral until hover). Size: --sm. State: .active (toggles).
    Type and spacing are fixed tokens, not rem: the root size follows the window width. */
 .button {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-1) var(--space-3);
-  font-family: inherit;
-  font-size: var(--font-size-3);
-  font-weight: 400;
-  line-height: 1.5;
+  min-height: var(--control-md);
+  padding: 0 var(--space-3);
+  font: var(--type-label);
   text-align: center;
   text-decoration: none;
   vertical-align: middle;
   cursor: pointer;
   user-select: none;
-  background: var(--surface-raised);
+  background: var(--glass-control);
   color: var(--text-default);
   border: 1px solid transparent;
   border-radius: var(--radius-full);
@@ -26,11 +24,26 @@
     background-color var(--motion-fast) var(--ease-enter),
     color var(--motion-fast) var(--ease-enter),
     box-shadow var(--motion-fast) var(--ease-enter),
+    border-color var(--motion-fast) var(--ease-enter),
     transform var(--motion-fast) var(--ease-enter);
 }
 
+.button:not(.button--primary, .button--danger, .button--ghost)::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--glass-control-rim);
+  mask:
+    linear-gradient(black 0 0) content-box,
+    linear-gradient(black 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
 .button:hover {
-  background: var(--surface-raised-hover);
+  background: var(--glass-control-hover);
   color: var(--text-default);
 }
 
@@ -50,7 +63,7 @@
 
 .button:disabled,
 .button.disabled {
-  background: var(--surface-raised);
+  background: var(--glass-control);
   color: var(--text-subtle);
   box-shadow: none;
   opacity: 0.5;
@@ -59,30 +72,38 @@
 }
 
 .button--sm {
-  padding: 2px var(--space-2);
+  min-height: var(--control-sm);
+  padding: 0 var(--space-2);
   font-size: var(--font-size-2);
 }
 
 .button--primary {
-  /* From the border box: under the transparent border the gradient would start over as a light line */
-  background: var(--accent-raised) border-box;
-  color: var(--text-on-accent);
+  background: var(--accent-neon-fill);
+  border: 1.5px solid var(--accent-neon-edge);
+  color: var(--accent-neon-text);
   font-weight: 600;
-  box-shadow:
-    var(--accent-bevel),
-    var(--accent-ledge),
-    0 8px 18px var(--accent-glow-value);
+  text-shadow: var(--accent-neon-text-glow);
+  box-shadow: var(--accent-neon-glow);
 }
 
 .button--primary:hover {
-  background: var(--accent-raised-hover) border-box;
-  color: var(--text-on-accent);
+  background: var(--accent-neon-fill-hover);
+  color: var(--accent-neon-text);
+  box-shadow: var(--accent-neon-glow-hover);
 }
 
-/* Pressed: the button sinks onto its ledge */
 .button--primary:active:not(:disabled) {
-  transform: translateY(2px);
-  box-shadow: var(--shadow-pressed);
+  box-shadow: var(--accent-neon-glow-pressed);
+}
+
+/* Off: the tube is there but unlit, so the action is found before it can be used */
+.button--primary:disabled,
+.button--primary.disabled {
+  background: var(--accent-neon-fill-off);
+  border-color: var(--accent-neon-edge-off);
+  color: var(--text-subtle);
+  text-shadow: none;
+  opacity: 1;
 }
 
 .button--danger {

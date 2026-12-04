@@ -9,6 +9,18 @@ const formatSeconds = seconds => String(Math.round(seconds * 100) / 100);
 const formatPitch = value => `${Number(value) > 0 ? '+' : ''}${value} st`;
 
 /**
+ * A typed pan, as shown (L20, C, R35) or as a number (-20 is left)
+ * @param {string} text
+ */
+const parsePan = text => {
+  const typed = text.trim().toUpperCase();
+  if (typed === LABEL.PAN_CENTER) return 0;
+  const amount = parseFloat(typed.replace(/^[LR]\s*/, '').replace(',', '.'));
+
+  return typed.startsWith('L') ? -amount : amount;
+};
+
+/**
  * The fades in one line, for the row that opens them: "in 0.5 s smooth · out 1.2 s linear";
  * a side without a fade is left out
  * @param {{ fadeIn?: number, fadeOut?: number, fadeInCurve?: string, fadeOutCurve?: string } | null} fades
@@ -194,7 +206,7 @@ export default class InspectorView extends View {
               <span class="inspector-fades-summary" data-ref="fadesSummary">${LABEL.INSPECTOR_NO_FADES}</span>
               <span class="inspector-fades-chevron">${icon('chevron-right')}</span>
             </button>
-            <div class="inspector-fades" id="inspector-fades" data-ref="fades" hidden>
+            <div class="inspector-fades reveal" id="inspector-fades" data-ref="fades" hidden>
               ${fadeRow('in', LABEL.FADE_IN)}
               ${fadeRow('out', LABEL.FADE_OUT)}
             </div>
@@ -267,16 +279,16 @@ export default class InspectorView extends View {
       ],
       active: 'after',
       label: LABEL.INSPECTOR_HEAR,
-      className: 'inspector-hear',
+      className: 'inspector-hear tabs--keys',
       onSelect: id => this.#onHear(id)
     });
     this.#$panel.querySelector('[data-ref="hear"]').replaceWith(this.#hear.el);
     // Pitch and pan fill from the centre, speed from 100%, volume from silence
     this.#faders = [
-      createFader(this.#$pitchInput, { origin: 0, ticks: 12 }),
-      createFader(this.#$speedInput, { origin: 100, ticks: 6 }),
-      createFader(this.#$gainInput, { ticks: 10 }),
-      createFader(this.#$panInput, { origin: 0, ticks: 8 })
+      createFader(this.#$pitchInput, { origin: 0, $value: this.#$pitchValue }),
+      createFader(this.#$speedInput, { origin: 100, $value: this.#$speedValue }),
+      createFader(this.#$gainInput, { $value: this.#$gainValue }),
+      createFader(this.#$panInput, { origin: 0, $value: this.#$panValue, parse: parsePan })
     ];
     this.#$waveformContainer = this.#$panel.querySelector('[data-ref="waveformContainer"]');
 
@@ -299,6 +311,7 @@ export default class InspectorView extends View {
     this.#$panInput.addEventListener('change', this.#handlePanCommit);
     this.#$panel.addEventListener('change', this.#handleFadeChange);
     this.#$playBtn.addEventListener('click', this.#handlePlayClick);
+    this.#$playBtn.addEventListener('animationend', this.#handlePlayPressed);
     this.#$applyBtn.addEventListener('click', this.#handleApply);
     this.#$cancelBtn.addEventListener('click', this.#handleCancel);
     this.#$fadesToggle.addEventListener('click', this.#handleFadesToggle);
@@ -320,6 +333,7 @@ export default class InspectorView extends View {
     this.#$panInput?.removeEventListener('change', this.#handlePanCommit);
     this.#$panel?.removeEventListener('change', this.#handleFadeChange);
     this.#$playBtn?.removeEventListener('click', this.#handlePlayClick);
+    this.#$playBtn?.removeEventListener('animationend', this.#handlePlayPressed);
     this.#$applyBtn?.removeEventListener('click', this.#handleApply);
     this.#$cancelBtn?.removeEventListener('click', this.#handleCancel);
     this.#$fadesToggle?.removeEventListener('click', this.#handleFadesToggle);
@@ -446,6 +460,7 @@ export default class InspectorView extends View {
     if ($icon) {
       setIcon($icon, isPlaying ? 'pause-fill' : 'play-fill');
     }
+    this.#$playBtn?.classList.toggle('is-playing', isPlaying);
   }
 
   setLoadingState(isLoading) {
@@ -525,7 +540,16 @@ export default class InspectorView extends View {
   };
 
   #handlePlayClick = () => {
+    // The press answers at once, before the audio starts (ADR 020: only a gesture springs)
+    this.#$playBtn.classList.remove('is-pressed');
+    void this.#$playBtn.offsetWidth;
+    this.#$playBtn.classList.add('is-pressed');
     this.#onPlayClick();
+  };
+
+  #handlePlayPressed = (/** @type {AnimationEvent} */ event) => {
+    if (event.animationName === 'inspector-play-press')
+      this.#$playBtn.classList.remove('is-pressed');
   };
 
   #handleApply = () => {

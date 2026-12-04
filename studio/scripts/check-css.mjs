@@ -5,7 +5,7 @@
  * Counts, in every stylesheet under src/ except styles/tokens.css:
  *  - hardColors:     color literals (#hex, rgb()/hsl() with numeric arguments)
  *  - important:      `!important`
- *  - backdropFilter: `backdrop-filter` (the old glass effect)
+ *  - backdropFilter: `backdrop-filter`: glass blurs only floating boxes (ui/floating), with --glass-blur
  *  - deepSelectors:  selectors with 4+ classes/attributes/pseudo-classes, or an id
  *  - rawMotion:      times written in transition/animation declarations, not the motion tokens
  *
@@ -26,9 +26,10 @@ const TOKENS = join(SRC, 'styles', 'tokens.css');
 const HINTS = {
   hardColors: 'use a semantic token from src/styles/tokens.css',
   important: 'put the rule in the right cascade layer (src/styles/index.css) instead',
-  backdropFilter: 'use a solid --surface-* token',
+  backdropFilter:
+    'only floating boxes (ui/floating) are glass; use a --surface-* or --glass-* token',
   deepSelectors: 'layers decide precedence: use a short selector in the right layer',
-  rawMotion: 'use --motion-fast, --motion-base or --motion-slow (ADR 020)'
+  rawMotion: 'use the --motion-* tokens (ADR 020)'
 };
 
 /** Class-level specificity of a selector (ids weigh like ten classes) */

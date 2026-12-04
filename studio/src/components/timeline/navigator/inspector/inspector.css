@@ -138,25 +138,38 @@
   font-size: var(--font-size-2);
 }
 
+/* A section is a card of the panel's own glass: a lighter veil with a ring of light, never a
+   flat block, so the panel reads as one material */
 .inspector-section {
+  position: relative;
   margin-bottom: var(--space-3);
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
+  padding: var(--space-3);
+  border-radius: var(--radius-3);
+  background: var(--glass-raised);
+}
+
+.inspector-section::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--glass-raised-rim);
+  mask:
+    linear-gradient(black 0 0) content-box,
+    linear-gradient(black 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
 }
 
 .inspector-section:last-child {
   margin-bottom: 0;
-  border-bottom: none;
 }
 
-/* A section's name: small capitals, so the settings read first */
 .inspector-heading {
   margin: 0 0 var(--space-2);
-  color: var(--text-faint);
-  font-size: var(--font-size-1);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  color: var(--text-subtle);
+  font: var(--type-heading);
 }
 
 .inspector-heading-row {
@@ -177,14 +190,53 @@
   align-items: center;
   gap: var(--space-2);
   margin-bottom: var(--space-3);
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
 }
 
-/* ui primary icon button: geometry only */
+/* ui primary icon button. Pressed it squashes and springs back with a ring going out; while
+   the preview plays the tube burns brighter */
 .inspector-play-btn {
   flex-shrink: 0;
-  border: 0;
+}
+
+.inspector-play-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--accent-neon-edge);
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.inspector-play-btn.is-pressed {
+  animation: inspector-play-press var(--motion-elastic) var(--ease-spring);
+}
+
+.inspector-play-btn.is-pressed::before {
+  animation: inspector-play-ring var(--motion-elastic) var(--ease-enter);
+}
+
+.inspector-play-btn.is-playing {
+  background: var(--accent-neon-fill-hover);
+  box-shadow: var(--accent-neon-glow-hover);
+}
+
+@keyframes inspector-play-press {
+  from {
+    transform: scale(0.82);
+  }
+}
+
+@keyframes inspector-play-ring {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(2);
+  }
 }
 
 .inspector-play-btn:disabled {
@@ -197,7 +249,8 @@
   max-width: 100%;
   height: 56px;
   border-radius: var(--radius-2);
-  background: var(--surface-inset);
+  background: var(--glass-well);
+  box-shadow: var(--glass-well-shadow);
   overflow: hidden;
 }
 
@@ -220,7 +273,7 @@
   gap: 6px;
   margin: 0;
   color: var(--text-subtle);
-  font-size: var(--font-size-2);
+  font: var(--type-label);
 }
 
 /* A value not applied yet */
@@ -234,8 +287,7 @@
 
 .inspector-value {
   color: var(--text-default);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-2);
+  font: var(--type-value);
   text-align: right;
 }
 
@@ -268,7 +320,7 @@
   justify-self: end;
   color: var(--text-faint);
   font-size: var(--font-size-1);
-  transition: transform var(--motion-fast) var(--ease-enter);
+  transition: transform var(--motion-elastic) var(--ease-spring);
 }
 
 .inspector-fades-toggle[aria-expanded='true'] .inspector-fades-chevron {
@@ -302,12 +354,19 @@
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--border-strong);
-  background: var(--surface-inset);
+  border-top: 1px solid var(--border-subtle);
+  background: transparent;
 }
 
 .inspector-actions__changes {
   flex: 1;
   color: var(--text-subtle);
   font-size: var(--font-size-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inspector-play-btn.is-pressed,
+  .inspector-play-btn.is-pressed::before {
+    animation: none;
+  }
 }

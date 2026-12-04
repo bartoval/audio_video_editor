@@ -119,70 +119,204 @@
   box-shadow: none;
 }
 
-/* Fader (createFader): a mixer's cap on a scale, filled from the neutral value. The cap's
- * centre travels between --_inset from each end; the scale and the fill follow it. */
-.slider--fader {
+/* Fader (createFader): a glass bar in a well, filled from the neutral value, with a lit edge at
+ * the value. The range input lies on top, transparent: it is the control and the whole bar its
+ * handle. --fader-color tints the fill (an effect's own hue inside its module). */
+@property --fader-value {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --fader-span {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+.fader {
+  --fader-color: var(--text-default);
   --_inset: 6px;
-  --_span: calc(100% - 2 * var(--_inset));
-  --_at: calc(var(--_inset) + var(--slider-value, 0) * var(--_span));
-  --_from: calc(var(--_inset) + var(--slider-origin, 0) * var(--_span));
-  --_ticks: repeating-linear-gradient(
-    to right,
-    var(--border-strong) 0 1px,
-    transparent 1px calc((100% - 1px) / var(--slider-ticks, 10))
-  );
+  --_length: calc(100% - 2 * var(--_inset));
+  --_from: min(var(--fader-value), var(--fader-origin, 0));
 
-  height: 28px;
-  background:
-    linear-gradient(
-        to right,
-        transparent calc(var(--_from) - 1px),
-        var(--text-faint) calc(var(--_from) - 1px) calc(var(--_from) + 1px),
-        transparent calc(var(--_from) + 1px)
-      )
-      0 0 / 100% 100% no-repeat,
-    var(--_ticks) var(--_inset) 0 / calc(var(--_span) + 1px) 5px no-repeat,
-    var(--_ticks) var(--_inset) 100% / calc(var(--_span) + 1px) 5px no-repeat;
+  position: relative;
+  display: block;
+  height: var(--control-lg);
+  /* Set in code (Cancel, a typed value) the bar glides there; in the hand it follows at once */
+  transition:
+    --fader-value var(--motion-slow) var(--ease-spring-soft),
+    --fader-span var(--motion-slow) var(--ease-spring-soft);
 }
 
-.slider--fader::-webkit-slider-runnable-track {
-  background:
-    linear-gradient(
-      to right,
-      transparent min(var(--_at), var(--_from)),
-      var(--accent-default) min(var(--_at), var(--_from)) max(var(--_at), var(--_from)),
-      transparent max(var(--_at), var(--_from))
-    ),
-    var(--surface-groove);
+.fader.is-dragging {
+  transition: none;
 }
 
-.slider--fader::-moz-range-track {
-  background:
-    linear-gradient(
-      to right,
-      transparent min(var(--_at), var(--_from)),
-      var(--accent-default) min(var(--_at), var(--_from)) max(var(--_at), var(--_from)),
-      transparent max(var(--_at), var(--_from))
-    ),
-    var(--surface-groove);
+.fader__track {
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  height: var(--control-sm);
+  margin-top: calc(var(--control-sm) / -2);
+  border-radius: var(--radius-1);
+  background: var(--glass-well);
+  box-shadow: var(--glass-well-shadow);
+  transition: box-shadow var(--motion-fast) var(--ease-enter);
 }
 
-/* The cap: taller than wide, with the line a fader's cap has across it */
-.slider--fader::-webkit-slider-thumb {
-  width: 12px;
+.fader__fill {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--_inset) + var(--_from) * var(--_length));
+  width: calc(var(--fader-span) * var(--_length));
+  height: 16px;
+  margin-top: -8px;
+  border-radius: 3px;
+  background:
+    var(--glass-sheen),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--fader-color) 28%, transparent),
+      color-mix(in srgb, var(--fader-color) 10%, transparent)
+    );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--fader-color) 55%, white),
+    inset 0 0 0 1px color-mix(in srgb, var(--fader-color) 38%, transparent),
+    inset 0 -4px 6px -4px color-mix(in srgb, var(--fader-color) 70%, transparent);
+  transition:
+    background-color var(--motion-fast) var(--ease-enter),
+    filter var(--motion-fast) var(--ease-enter);
+}
+
+.fader__origin {
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: calc(var(--_inset) + var(--fader-origin, 0) * var(--_length));
+  width: 1px;
+  background: var(--fader-notch);
+  transition: background-color var(--motion-base) var(--ease-enter);
+}
+
+.fader.is-at-origin .fader__origin {
+  background: var(--fader-notch-lit);
+}
+
+.fader__edge {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--_inset) + var(--fader-value) * var(--_length));
+  width: 2px;
+  height: 18px;
+  margin: -9px 0 0 -1px;
+  border-radius: 1px;
+  background: var(--text-default);
+  box-shadow:
+    0 0 4px var(--fader-color),
+    0 0 10px var(--fader-color);
+  transition:
+    height var(--motion-fast) var(--ease-enter),
+    margin var(--motion-fast) var(--ease-enter),
+    box-shadow var(--motion-fast) var(--ease-enter);
+}
+
+/* The bar's height and a little above and below take the pointer, not just the edge */
+.fader__input {
+  position: absolute;
+  inset: -3px 0;
+  width: 100%;
+  height: calc(100% + 6px);
+  margin: 0;
+  z-index: 1;
+  opacity: 0;
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+.fader.is-dragging .fader__input {
+  cursor: grabbing;
+}
+
+.fader:hover .fader__edge,
+.fader.is-dragging .fader__edge,
+.fader__input:focus-visible ~ .fader__edge {
   height: 22px;
-  margin-top: -9px;
-  background:
-    linear-gradient(to right, transparent 5px, var(--surface-knob) 5px 7px, transparent 7px),
-    var(--accent-raised);
-  border-radius: calc(var(--radius-1) / 2);
+  margin-top: -11px;
+  box-shadow:
+    0 0 6px var(--fader-color),
+    0 0 16px var(--fader-color),
+    0 0 28px color-mix(in srgb, var(--fader-color) 50%, transparent);
 }
 
-.slider--fader::-moz-range-thumb {
-  width: 12px;
-  height: 22px;
+/* In the hand the glass lights up: the same body, brighter */
+.fader.is-dragging .fader__fill,
+.fader__input:focus-visible ~ .fader__fill {
   background:
-    linear-gradient(to right, transparent 5px, var(--surface-knob) 5px 7px, transparent 7px),
-    var(--accent-raised);
-  border-radius: calc(var(--radius-1) / 2);
+    var(--glass-sheen-strong),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--fader-color) 38%, transparent),
+      color-mix(in srgb, var(--fader-color) 14%, transparent)
+    );
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--fader-color) 45%, transparent));
+}
+
+.fader__input:focus-visible ~ .fader__track {
+  box-shadow:
+    var(--glass-well-shadow),
+    0 0 0 2px var(--focus-ring);
+}
+
+/* Reaching or leaving the neutral value: the edge clicks like a detent */
+.fader__edge.is-detent {
+  animation: fader-detent var(--motion-elastic) var(--ease-spring);
+}
+
+@keyframes fader-detent {
+  from {
+    transform: scaleY(1.35);
+  }
+}
+
+.fader__input:disabled {
+  cursor: default;
+}
+
+.fader__input:disabled ~ * {
+  opacity: 0.4;
+}
+
+/* The shown value: click it to type one */
+.fader__value {
+  cursor: text;
+  border-radius: var(--radius-1);
+}
+
+.fader__value:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.fader__entry {
+  width: 100%;
+  min-width: 0;
+  height: var(--control-sm);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--focus-ring);
+  border-radius: var(--radius-1);
+  background: var(--surface-inset);
+  color: var(--text-default);
+  font: var(--type-value);
+  text-align: right;
+}
+
+.fader__entry:focus {
+  outline: none;
+}
+
+@media (pointer: coarse) {
+  .fader {
+    height: 44px;
+  }
 }

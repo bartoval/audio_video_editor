@@ -1,38 +1,187 @@
 // @ts-check
 
+/** Shift slows a drag to a tenth, for fine settings */
+const FINE = 0.1;
+/** Within this share of the range from the origin, a drag rests on the origin */
+const SNAP = 0.02;
+
 /**
  * @typedef {Object} FaderOptions
- * @property {number} [origin] - the neutral value, where the fill starts (default: the minimum),
- *   e.g. 0 for pan, 100 for a speed in percent
- * @property {number} [ticks] - marks along the scale, evenly spaced (default 10)
+ * @property {number} [origin] - the neutral value, where the fill starts and a double-click
+ *   returns (default: the minimum), e.g. 0 for pan, 100 for a speed in percent
+ * @property {HTMLElement} [$value] - the shown value: a click (or Enter) turns it into a field
+ *   to type the value in
+ * @property {(text: string) => number} [parse] - reads a typed value (default: a number, either
+ *   decimal separator)
  */
 
 /**
- * A range input drawn as a mixer fader: a cap on a scale, filled from its neutral value. The
- * input stays the control, read and set as usual; call sync() after setting its value in code.
+ * A range input drawn as a mixer fader: a glass bar filled from its neutral value, with a lit
+ * edge at the value. The input stays the control (keyboard, forms, `input` and `change` events);
+ * the whole bar is its handle and a drag moves the value by how far the pointer travels, so
+ * grabbing never makes it jump. Call sync() after setting the input's value in code.
  * @param {HTMLInputElement} $input
  * @param {FaderOptions} [options]
  */
-export function createFader($input, { origin, ticks = 10 } = {}) {
-  /** Where a value sits along the slider, 0 to 1 */
-  const at = (/** @type {number} */ value) => {
-    const min = Number($input.min || 0);
-    const max = Number($input.max || 100);
+export function createFader($input, { origin, $value, parse = parseNumber } = {}) {
+  const min = () => Number($input.min || 0);
+  const max = () => Number($input.max || 100);
+  const step = () => Number($input.step || 1) || 1;
+  const neutral = () => origin ?? min();
+  /** Where a value sits along the bar, 0 to 1 */
+  const at = (/** @type {number} */ value) =>
+    max() > min() ? Math.min(1, Math.max(0, (value - min()) / (max() - min()))) : 0;
 
-    return max > min ? Math.min(1, Math.max(0, (value - min) / (max - min))) : 0;
+  const $fader = document.createElement('span');
+  $fader.className = 'fader';
+  $fader.innerHTML =
+    '<span class="fader__track"></span><span class="fader__fill"></span>' +
+    '<span class="fader__origin"></span><span class="fader__edge"></span>';
+  $input.replaceWith($fader);
+  // First, so its states can light the parts after it
+  $fader.prepend($input);
+  $input.classList.add('fader__input');
+
+  const $edge = /** @type {HTMLElement} */ ($fader.querySelector('.fader__edge'));
+
+  const sync = () => {
+    const value = Number($input.value);
+    $fader.style.setProperty('--fader-value', String(at(value)));
+    $fader.style.setProperty('--fader-span', String(Math.abs(at(value) - at(neutral()))));
+    $fader.classList.toggle('is-at-origin', value === neutral());
   };
-  const sync = () => $input.style.setProperty('--slider-value', String(at(Number($input.value))));
 
-  $input.classList.add('slider--fader');
-  $input.style.setProperty('--slider-ticks', String(ticks));
-  $input.style.setProperty('--slider-origin', String(at(origin ?? Number($input.min || 0))));
+  /** Sets the value as the user's own: the input reports it like a native drag */
+  const set = (/** @type {number} */ wanted, /** @type {boolean} */ commit) => {
+    const before = Number($input.value);
+    const value = Math.min(max(), Math.max(min(), Math.round(wanted / step()) * step()));
+    $input.value = String(value);
+    if (value === before) return;
+
+    const crossed = Math.sign(before - neutral()) !== Math.sign(value - neutral());
+    if (crossed) detent();
+    sync();
+    $input.dispatchEvent(new Event('input', { bubbles: true }));
+    if (commit) $input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  /** The edge clicks as the value reaches or leaves the origin */
+  const detent = () => {
+    $edge.classList.remove('is-detent');
+    void $edge.offsetWidth;
+    $edge.classList.add('is-detent');
+  };
+
+  /** @type {{ id: number, x: number, value: number, fine: boolean, start: number } | null} */
+  let drag = null;
+
+  const onPointerDown = (/** @type {PointerEvent} */ event) => {
+    if (event.button !== 0 || $input.disabled) return;
+    // The native range would jump to the pointer; the drag below moves it instead
+    event.preventDefault();
+    $input.focus({ preventScroll: true });
+    $input.setPointerCapture?.(event.pointerId);
+    const value = Number($input.value);
+    drag = { id: event.pointerId, x: event.clientX, value, fine: event.shiftKey, start: value };
+    $fader.classList.add('is-dragging');
+  };
+
+  const onPointerMove = (/** @type {PointerEvent} */ event) => {
+    if (!drag || event.pointerId !== drag.id) return;
+    // Pressing or releasing Shift mid-drag starts again from here, so the value never leaps
+    if (event.shiftKey !== drag.fine) {
+      drag = { ...drag, x: event.clientX, value: Number($input.value), fine: event.shiftKey };
+    }
+    const width = $fader.clientWidth || 1;
+    const range = max() - min();
+    let value = drag.value + ((event.clientX - drag.x) / width) * range * (drag.fine ? FINE : 1);
+    if (!drag.fine && Math.abs(value - neutral()) < range * SNAP) value = neutral();
+    set(value, false);
+  };
+
+  const onPointerEnd = (/** @type {PointerEvent} */ event) => {
+    if (!drag || event.pointerId !== drag.id) return;
+    const moved = Number($input.value) !== drag.start;
+    drag = null;
+    $fader.classList.remove('is-dragging');
+    if (moved) $input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  const onDoubleClick = () => {
+    if (!$input.disabled) set(neutral(), true);
+  };
+
+  /** The shown value becomes a field; Enter or leaving it sets the value, Escape keeps it */
+  const edit = () => {
+    if (!$value || $input.disabled || !$value.isConnected) return;
+    const $entry = document.createElement('input');
+    $entry.type = 'text';
+    $entry.className = 'fader__entry';
+    $entry.inputMode = 'decimal';
+    $entry.value = String($input.value);
+    $entry.setAttribute('aria-label', $input.labels?.[0]?.textContent?.trim() || '');
+    $value.replaceWith($entry);
+    $entry.focus();
+    $entry.select();
+
+    let done = false;
+    /** Typing ends: keep or drop the text; refocus the value only when the keyboard ended it */
+    const finish = (/** @type {boolean} */ keep, /** @type {boolean} */ refocus) => {
+      if (done) return;
+      done = true;
+      $entry.replaceWith($value);
+      const typed = parse($entry.value);
+      if (keep && Number.isFinite(typed)) set(typed, true);
+      if (refocus) $value.focus();
+    };
+    $entry.addEventListener('keydown', event => {
+      if (event.key === 'Enter') finish(true, true);
+      if (event.key === 'Escape') finish(false, true);
+    });
+    $entry.addEventListener('blur', () => finish(true, false));
+  };
+
+  const onValueKey = (/** @type {KeyboardEvent} */ event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    edit();
+  };
+
   $input.addEventListener('input', sync);
+  $input.addEventListener('pointerdown', onPointerDown);
+  $input.addEventListener('pointermove', onPointerMove);
+  $input.addEventListener('pointerup', onPointerEnd);
+  $input.addEventListener('pointercancel', onPointerEnd);
+  $input.addEventListener('dblclick', onDoubleClick);
+  if ($value) {
+    $value.classList.add('fader__value');
+    $value.tabIndex = 0;
+    $value.setAttribute('role', 'button');
+    $value.addEventListener('click', edit);
+    $value.addEventListener('keydown', onValueKey);
+  }
+  $edge.addEventListener('animationend', () => $edge.classList.remove('is-detent'));
+  $fader.style.setProperty('--fader-origin', String(at(neutral())));
   sync();
 
   return {
+    el: $fader,
     sync,
     destroy() {
       $input.removeEventListener('input', sync);
+      $input.removeEventListener('pointerdown', onPointerDown);
+      $input.removeEventListener('pointermove', onPointerMove);
+      $input.removeEventListener('pointerup', onPointerEnd);
+      $input.removeEventListener('pointercancel', onPointerEnd);
+      $input.removeEventListener('dblclick', onDoubleClick);
+      $value?.removeEventListener('click', edit);
+      $value?.removeEventListener('keydown', onValueKey);
     }
   };
 }
+
+/**
+ * A typed number: either decimal separator, a typographic minus, units after it ignored
+ * @param {string} text
+ */
+const parseNumber = text => parseFloat(text.trim().replace(',', '.').replace('−', '-'));
