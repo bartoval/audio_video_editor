@@ -253,7 +253,13 @@ describe('project commands', () => {
         muted: true,
         label: 'Intro'
       });
-      expect(run({ type: 'clip.setGain', clipId: 'clip', gain: 2 }).ok).toBe(false);
+      // Up to +12 dB, linear
+      expect(run({ type: 'clip.setGain', clipId: 'clip', gain: 10 ** (12 / 20) }).ok).toBe(true);
+      expect(run({ type: 'clip.setGain', clipId: 'clip', gain: 2 }).ok).toBe(true);
+      expect(run({ type: 'clip.setGain', clipId: 'clip', gain: 4 }).error).toMatch(
+        /gain must be 0 to 3.981 \(\+12 dB\)/
+      );
+      expect(run({ type: 'clip.setGain', clipId: 'clip', gain: -0.1 }).ok).toBe(false);
     });
 
     it('moves a clip to another row', () => {

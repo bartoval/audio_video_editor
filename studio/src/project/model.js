@@ -20,7 +20,7 @@ import { DEFAULT_FADE_CURVE, FADE_CURVES } from './fades';
  * @property {{ start: number, end: number }} source - region of the library audio, in its seconds
  * @property {number} stretch - output length / region length (0.5-2, steps of 0.01)
  * @property {number} pitch - semitones
- * @property {number} gain - 0-1
+ * @property {number} gain - linear: 0 (silent) to LIMITS.MAX_GAIN (+12 dB); 1 as recorded
  * @property {number} pan - -1 (left) to 1 (right)
  * @property {boolean} muted
  * @property {number} fadeIn - seconds
@@ -62,6 +62,8 @@ export const LIMITS = {
   MAX_STRETCH: TRACKS.MAX_STRETCH_FACTOR,
   MIN_PITCH: -12,
   MAX_PITCH: 12,
+  /** A clip's gain at its loudest: +12 dB, linear (the owner's choice) */
+  MAX_GAIN: 10 ** (12 / 20),
   MIN_BPM: 20,
   MAX_BPM: 300,
   /** Shortest piece a split or a cut leaves */

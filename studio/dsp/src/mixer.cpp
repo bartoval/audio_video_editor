@@ -72,12 +72,18 @@ struct Voice {
   Deesser deesser;
   Ramp gate_wet, compressor_wet[2], deesser_wet;
   int32_t compressor_place;  // 0 after the EQ, 1 before it
+  // Compared (ADR 017 §3): `unheard` 0 heard, 1 not, an equal-power fade between; `trim` its
+  // match, dB
+  Ramp unheard, trim;
   Run run;
 };
 
 Voice voices[MAX_VOICES];
 Voice audition;
 int32_t audition_source = -1;
+// The other version of a compared clip, auditioned with it in sync (the same position)
+Voice audition_twin;
+int32_t audition_twin_source = -1;
 int64_t audition_position = 0;  // frames into the auditioned voice, at the block's start
 Voice *sorted[MAX_VOICES];
 int32_t sorted_count = 0;
@@ -87,6 +93,7 @@ double rate = 48000;
 double edge = 0;
 int32_t ramp_frames = 240;    // 5 ms: gain and pan
 int32_t xfade_frames = 480;   // 10 ms: from one EQ to another
+int32_t compare_frames = 960; // 20 ms: from one version of a compared clip to the other
 int32_t declick_frames = 192; // 4 ms: transport starts and stops, presence
 
 int32_t transport = STOPPED;
@@ -445,6 +452,8 @@ void restart(Voice &voice) {
   voice.xfade_left = 0;
   ramp_to(voice.gain, voice.gain.target, 0);
   ramp_to(voice.pan, voice.pan.target, 0);
+  ramp_to(voice.unheard, voice.unheard.target, 0);
+  ramp_to(voice.trim, voice.trim.target, 0);
   place_pan(voice, voice.pan.value);
   ramp_to(voice.presence, voice.ready && !voice.muted ? 1 : 0, 0);
 }
@@ -457,6 +466,12 @@ inline double fade_at(const Voice &voice, int64_t frame) {
   if (voice.fade_out > 0 && time >= out_start)
     return fade_gain(voice.out_curve, 1 - (time - out_start) / voice.fade_out);
   return 1;
+}
+
+// A compared version's level: heard (0) to not (1) along an equal-power curve, times its match
+inline double level_of(double unheard, double trim_db) {
+  double heard = unheard == 0 ? 1 : unheard == 1 ? 0 : dmath::cos(dmath::HALF_PI * unheard);
+  return trim_db == 0 ? heard : heard * dmath::exp(trim_db * (dmath::LN10 / 20));
 }
 
 // --- Rings (ADR 016, section 3) ---
@@ -939,10 +954,24 @@ void render_voice(Voice &voice, int64_t rel, int a, int b, bool fades, bool tapp
     __atomic_store_n(&tap_rings.voice_written, written, __ATOMIC_RELEASE);
   }
 
-  // Pan, ramped while it moves, then into the sum in the voices' fixed order
+  // Its level as a compared clip's version, then pan, ramped while they move, then into the sum
+  // in the voices' fixed order
+  bool leveled = voice.unheard.value != 0 || voice.unheard.left > 0 || voice.trim.value != 0 ||
+                 voice.trim.left > 0;
+  double steady = -1;
   for (int i = first; i < b; i++) {
     if (voice.pan.left > 0) place_pan(voice, advance(voice.pan));
     double l = input[i][0], r = input[i][1];
+    if (leveled) {
+      bool moving = voice.unheard.left > 0 || voice.trim.left > 0;
+      double g = steady;
+      if (moving || g < 0) {
+        g = level_of(advance(voice.unheard), advance(voice.trim));
+        if (!moving) steady = g;
+      }
+      l *= g;
+      r *= g;
+    }
     out_l[i] += voice.ll * l + voice.rl * r;
     out_r[i] += voice.lr * l + voice.rr * r;
   }
@@ -1041,20 +1070,37 @@ void try_start() {
 }
 
 // An audition waits for its audio as a play does, then starts
+// An auditioned voice's audio from where the audition is: in memory, or primed in its ring
+bool audition_there(const Voice &voice) {
+  if (!voice.ready || !voice.source_ref) return true;
+  Place place = place_of(voice);
+  Piece need{place.offset + audition_position, place.offset + place.length};
+  return need.a >= need.b || primed(voice, place.source_ref, need);
+}
+
 void try_audition() {
   if (audition_state != PRIMING) return;
-  bool is_there = true;
-  if (audition.ready && audition.source_ref) {
-    Place place = place_of(audition);
-    Piece need{place.offset + audition_position, place.offset + place.length};
-    is_there = need.a >= need.b || primed(audition, place.source_ref, need);
-  }
+  bool is_there = audition_there(audition) &&
+                  (audition_twin_source < 0 || audition_there(audition_twin));
   if (!is_there && audition_wait > 0) {
     audition_wait -= BLOCK;
     return;
   }
   audition_state = AUDITIONING;
   voice_meter.reset();
+}
+
+// A voice of the timeline copied to be auditioned from the start of its play
+void start_audition(Voice &heard, int32_t index) {
+  release_ring(heard.ring_ref);
+  release_ring(heard.next_ref);
+  heard = voices[index];
+  // Its own rings: a window that fits is shared with the voice's, by its request
+  heard.ring_ref = heard.next_ref = 0;
+  heard.deferring = heard.has_place = heard.has_source = false;
+  heard.muted = false;
+  restart(heard);
+  design(heard, heard.eq[heard.active]);
 }
 
 // --- Records ---
@@ -1221,6 +1267,12 @@ void apply_voice(Voice &voice, const Record &record, bool is_audition) {
       switch_slot(voice, voice.deesser, voice.deesser_wet, on, is_audition);
       break;
     }
+    case VOICE_LEVEL: {
+      int32_t frames = sounding(voice, is_audition) && audible(voice) ? compare_frames : 0;
+      ramp_to(voice.unheard, v[0] != 0 ? 0 : 1, frames);
+      ramp_to(voice.trim, v[1], frames);
+      break;
+    }
     default:
       break;
   }
@@ -1322,11 +1374,14 @@ void apply_record(const Record &record) {
     case VOICE_COMPRESSOR:
     case VOICE_MAKEUP:
     case VOICE_DEESSER:
+    case VOICE_LEVEL:
       if (index < 0 || index >= MAX_VOICES) break;
       apply_voice(voices[index], record, false);
       // The audition hears the voice's sound as it changes, not its place or its mute
-      if (index == audition_source && record.type != VOICE_PLACE && record.type != VOICE_FADES)
-        apply_voice(audition, record, true);
+      if (record.type != VOICE_PLACE && record.type != VOICE_FADES) {
+        if (index == audition_source) apply_voice(audition, record, true);
+        if (index == audition_twin_source) apply_voice(audition_twin, record, true);
+      }
       break;
     case VOICE_REMOVE:
       if (index < 0 || index >= MAX_VOICES) break;
@@ -1337,7 +1392,9 @@ void apply_record(const Record &record) {
       if (index == audition_source) {
         audition_state = IDLE;
         audition_source = -1;
+        audition_twin_source = -1;
       }
+      if (index == audition_twin_source) audition_twin_source = -1;
       if (index == tap_voice) tap_voice = -1;
       break;
     case TAP:
@@ -1393,25 +1450,25 @@ void apply_record(const Record &record) {
         position = record.frame;
       }
       break;
-    case AUDITION_PLAY:
+    case AUDITION_PLAY: {
       if (index < 0 || index >= MAX_VOICES || !voices[index].used) break;
-      release_ring(audition.ring_ref);
-      release_ring(audition.next_ref);
-      audition = voices[index];
-      // Its own rings: a window that fits is shared with the voice's, by its request
-      audition.ring_ref = audition.next_ref = 0;
-      audition.deferring = audition.has_place = audition.has_source = false;
-      audition.muted = false;
+      start_audition(audition, index);
       audition_source = index;
+      int32_t twin = static_cast<int32_t>(record.v[1]) - 1;
+      audition_twin_source = -1;
+      if (twin >= 0 && twin < MAX_VOICES && twin != index && voices[twin].used) {
+        start_audition(audition_twin, twin);
+        audition_twin_source = twin;
+      }
       audition_position = record.frame;
       audition_wait = static_cast<int64_t>(record.v[0]);
       audition_state = PRIMING;
-      restart(audition);
-      design(audition, audition.eq[audition.active]);
       break;
+    }
     case AUDITION_STOP:
       audition_state = IDLE;
       audition_source = -1;
+      audition_twin_source = -1;
       break;
     default:
       break;
@@ -1433,10 +1490,14 @@ void finish_group() {
     }
   }
   if (audition_state == AUDITIONING) {
-    if (audition.fades_dirty) audition.fades_dirty = false;
-    if (audition.eq_dirty) {
-      redesign(audition, true);
-      audition.eq_dirty = false;
+    Voice *both[2] = {&audition, &audition_twin};
+    for (Voice *heard : both) {
+      if (heard == &audition_twin && audition_twin_source < 0) continue;
+      if (heard->fades_dirty) heard->fades_dirty = false;
+      if (heard->eq_dirty) {
+        redesign(*heard, true);
+        heard->eq_dirty = false;
+      }
     }
   }
   if (order_dirty) sort_voices();
@@ -1459,18 +1520,22 @@ void plan_rings() {
     assign(voice, place, need, count, voice.deferring, true);
   }
 
-  if (audition_state == AUDITIONING || audition_state == PRIMING) {
-    if (audition.deferring && !audible(audition)) settle(audition, true);
-    Place place = place_of(audition);
+  bool auditioning = audition_state == AUDITIONING || audition_state == PRIMING;
+  Voice *both[2] = {&audition, &audition_twin};
+  for (Voice *heard : both) {
+    if (!auditioning || (heard == &audition_twin && audition_twin_source < 0)) {
+      release_ring(heard->ring_ref);
+      release_ring(heard->next_ref);
+      continue;
+    }
+    if (heard->deferring && !audible(*heard)) settle(*heard, true);
+    Place place = place_of(*heard);
     int count = 0;
     if (place.source_ref && place.on && audition_position < place.length) {
       need[count++] = {place.offset + audition_position, place.offset + place.length};
     }
-    if (place.source_ref || audition.ring_ref || audition.next_ref)
-      assign(audition, place, need, count, audition.deferring, false);
-  } else {
-    release_ring(audition.ring_ref);
-    release_ring(audition.next_ref);
+    if (place.source_ref || heard->ring_ref || heard->next_ref)
+      assign(*heard, place, need, count, heard->deferring, false);
   }
 
   if (wake_reader) {
@@ -1515,8 +1580,9 @@ void render(int64_t block_start, int a, int b) {
     for (int i = 0; i < sorted_count; i++) {
       Voice &voice = *sorted[i];
       int32_t index = static_cast<int32_t>(&voice - voices);
+      bool auditioned = audition_source == index || audition_twin_source == index;
       render_voice(voice, block_start - voice.start, a, b, true,
-                   index == tap_voice && audition_source != index, timeline_l, timeline_r);
+                   index == tap_voice && !auditioned, timeline_l, timeline_r);
     }
   }
 
@@ -1549,6 +1615,10 @@ void render(int64_t block_start, int a, int b) {
   if (audition_state == AUDITIONING) {
     render_voice(audition, audition_position, a, b, false, tap_voice == audition_source,
                  master_l, master_r);
+    if (audition_twin_source >= 0) {
+      render_voice(audition_twin, audition_position, a, b, false,
+                   tap_voice == audition_twin_source, master_l, master_r);
+    }
   }
 }
 
@@ -1625,9 +1695,12 @@ void init(double sample_rate) {
   ramp_frames = static_cast<int32_t>(to_frames(0.005));
   xfade_frames = static_cast<int32_t>(to_frames(0.010));
   declick_frames = static_cast<int32_t>(to_frames(0.004));
+  compare_frames = static_cast<int32_t>(to_frames(0.020));
   for (int i = 0; i < MAX_VOICES; i++) voices[i] = Voice{};
   audition = Voice{};
+  audition_twin = Voice{};
   audition_source = -1;
+  audition_twin_source = -1;
   audition_state = IDLE;
   sorted_count = 0;
   edge = 0;
@@ -1722,10 +1795,12 @@ const float *process(int64_t context_frame) {
 
   if (audition_state == AUDITIONING) {
     audition_position += BLOCK;
-    // Over: its voice is the timeline's again (the tap, record mirroring)
-    if (audition.run == OVER) {
+    // Over (both versions of a compared clip): its voice is the timeline's again (the tap,
+    // record mirroring)
+    if (audition.run == OVER && (audition_twin_source < 0 || audition_twin.run == OVER)) {
       audition_state = ENDED;
       audition_source = -1;
+      audition_twin_source = -1;
     }
   }
 

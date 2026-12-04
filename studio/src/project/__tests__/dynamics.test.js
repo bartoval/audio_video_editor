@@ -13,7 +13,7 @@ describe('dynamics slots', () => {
     expect(createGate()).toEqual({
       on: true,
       threshold: -45,
-      depth: -80,
+      depth: -20,
       attack: 1,
       hold: 50,
       release: 150
@@ -38,6 +38,13 @@ describe('dynamics slots', () => {
     expect(invalidGate({ ...createGate(), attack: 0.05, release: 2000 })).toBeNull();
     expect(invalidCompressor({ ...createCompressor(), knee: 0, makeup: -12 })).toBeNull();
     expect(invalidDeesser({ ...createDeesser(), amount: 0 })).toBeNull();
+    expect(
+      invalidCompressor({ ...createCompressor(), threshold: -48, attack: 100, release: 1000 })
+    ).toBeNull();
+    expect(invalidCompressor({ ...createCompressor(), threshold: -49 })).toMatch(/-48 to 0 dB/);
+    expect(invalidCompressor({ ...createCompressor(), attack: 101 })).toMatch(/0.1 to 100 ms/);
+    expect(invalidCompressor({ ...createCompressor(), release: 1001 })).toMatch(/10 to 1000 ms/);
+    expect(invalidDeesser({ ...createDeesser(), amount: 12.5 })).toMatch(/0 to 12 dB/);
     expect(invalidGate({ ...createGate(), attack: 0.04 })).toMatch(/gate.attack/);
     expect(invalidCompressor({ ...createCompressor(), makeup: undefined })).toMatch(/makeup/);
     expect(invalidDeesser({ ...createDeesser(), amount: Number.NaN })).toMatch(/amount/);

@@ -63,9 +63,12 @@ describe('agentBridge', () => {
   });
 
   it('says why a command cannot run', async () => {
-    const result = await runTool('clip_setGain', { clipId: 'a', gain: 3 });
+    const result = await runTool('clip_setGain', { clipId: 'a', gain: 5 });
 
-    expect(result).toEqual({ ok: false, error: 'clip.setGain: gain must be 0 to 1' });
+    expect(result).toEqual({
+      ok: false,
+      error: 'clip.setGain: gain must be 0 to 3.981 (+12 dB)'
+    });
   });
 
   it('runs several commands as one step, or none of them', async () => {

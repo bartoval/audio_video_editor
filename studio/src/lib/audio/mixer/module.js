@@ -6,7 +6,7 @@
  * layout mirrors dsp/src/abi.h; ABI_VERSION must equal the module's.
  */
 
-export const ABI_VERSION = 7;
+export const ABI_VERSION = 8;
 export const BLOCK = 128;
 
 export const RECORD = Object.freeze({
@@ -35,7 +35,8 @@ export const RECORD = Object.freeze({
   VOICE_GATE: 27,
   VOICE_COMPRESSOR: 28,
   VOICE_MAKEUP: 29,
-  VOICE_DEESSER: 30
+  VOICE_DEESSER: 30,
+  VOICE_LEVEL: 31
 });
 
 /** The voice's dynamics records (abi.h): sent when their slot changes */
@@ -428,6 +429,15 @@ export function dynamicsRecords(slot, { gate, compressor, deesser }) {
     record(RECORD.VOICE_DEESSER, slot, deesserOn ? [1, deesserOn.frequency, deesserOn.amount] : [0])
   ];
 }
+
+/**
+ * A compared clip's version (ADR 017 §3): heard or not (an equal-power fade over 20 ms where it
+ * plays), and its match, dB (0 or less)
+ * @param {number} slot
+ * @param {{ heard: boolean, trim: number }} level
+ */
+export const levelRecord = (slot, { heard, trim }) =>
+  record(RECORD.VOICE_LEVEL, slot, [heard ? 1 : 0, trim]);
 
 /**
  * Hear one band alone (as lib/audio/eq.js's Listen: a band-pass at its frequency, its width for

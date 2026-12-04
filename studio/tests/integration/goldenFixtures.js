@@ -170,7 +170,7 @@ export const FIXTURES = {
       start: 0.6,
       source: { start: 0, end: 1.5 },
       pan: -0.4,
-      gate: { ...createGate(), threshold: -35, attack: 0.05, hold: 0, release: 5 }
+      gate: { ...createGate(), threshold: -35, depth: -80, attack: 0.05, hold: 0, release: 5 }
     }
   ])
 };

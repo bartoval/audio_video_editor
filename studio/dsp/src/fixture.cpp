@@ -2,7 +2,7 @@
 // build) mixes exactly the same plan from exactly the same sources: what it renders is compared
 // byte for byte. It touches every feature: mono and stereo, every fade curve, edge fades, pans
 // left to right, clips starting and ending inside a block, every EQ band type and slope, tails,
-// gate, compressor (after and before the EQ) and de-esser.
+// gate, compressor (after and before the EQ) and de-esser, a compared clip's levels swapping.
 #include <stddef.h>
 #include <stdint.h>
 
@@ -42,7 +42,7 @@ void *take(size_t bytes) {
 }
 void release_all() { top = 0; }
 #else
-void *blocks[SOURCES + 2];
+void *blocks[SOURCES + 3];  // the sources, the plan, the swap, the render
 int block_count = 0;
 void *take(size_t bytes) {
   void *block = aligned_alloc(16, (bytes + 15) & ~static_cast<size_t>(15));
@@ -165,10 +165,16 @@ EXPORT(fx_render) uintptr_t fx_render(double from, double seconds) {
   plan[n++] = Record{mixer::PLAY, -1, frames_of(from), {0, 0, 0, 0, 0, 0}};
   mixer::apply(plan, static_cast<uint32_t>(n));
 
+  // Halfway, as a compared clip's versions swap: one fades out, the other comes in trimmed
+  Record *swap = static_cast<Record *>(take(sizeof(Record) * 2));
+  swap[0] = make(mixer::VOICE_LEVEL, 6, 0, -2);
+  swap[1] = make(mixer::VOICE_LEVEL, 7, 1, -4);
+
   uint32_t blocks = static_cast<uint32_t>(seconds * RATE / mixer::BLOCK);
   rendered_frames = blocks * mixer::BLOCK;
   rendered = static_cast<float *>(take(rendered_frames * 2 * 4));
   for (uint32_t b = 0; b < blocks; b++) {
+    if (b == blocks / 2) mixer::apply(swap, 2);
     const float *block = mixer::process(static_cast<int64_t>(b) * mixer::BLOCK);
     for (int i = 0; i < mixer::BLOCK; i++) {
       rendered[b * mixer::BLOCK + i] = block[i];

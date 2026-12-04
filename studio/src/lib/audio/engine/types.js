@@ -25,7 +25,20 @@
  * their audio came late
  * @typedef {{ overloaded: boolean, behindMs: number, glitches: number | null, silenced?: number, starved?: number }} PlaybackLoad
  *
- * @typedef {{ clips: Record<string, ClipStatus>, playback: PlaybackLoad }} EngineStatus
+ * Match loudness of a compared clip (ADR 017 §3): `pending` until both versions are measured
+ * (no version turned down meanwhile), `ready` with which one is turned down and by how much (dB,
+ * 0 or less), `silent` when either is under the meter's gate, `failed`, or `off`; `before` and
+ * `after`: their integrated loudness, LUFS, once measured
+ * @typedef {{ state: 'off' | 'pending' | 'ready' | 'silent' | 'failed',
+ *   down: 'before' | 'after' | null, db: number, before: number | null,
+ *   after: number | null }} CompareLoudness
+ *
+ * A clip compared: Before (as committed) and After (its draft), one heard
+ * @typedef {{ clipId: string, hearing: 'before' | 'after', match: boolean,
+ *   loudness: CompareLoudness }} CompareStatus
+ *
+ * @typedef {{ clips: Record<string, ClipStatus>, playback: PlaybackLoad,
+ *   compare?: CompareStatus | null }} EngineStatus
  *
  * Loudness and peaks as people read them: LUFS, LU and dB (ADR 024)
  * @typedef {import('../mixer/loudness').Loudness} Loudness

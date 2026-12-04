@@ -19,6 +19,7 @@ import {
   RECORD,
   RING_SAMPLES,
   createMemory,
+  levelRecord,
   listenRecord,
   loopRecord,
   paramsRecord,
@@ -45,6 +46,8 @@ import WORKLET_URL from './mixer-worklet.js?worker&url';
  * @typedef {import('../engine/types').Loudness} Loudness
  * @typedef {import('../engine/types').LoudnessTap} LoudnessTap
  * @typedef {import('../engine/types').ReductionTap} ReductionTap
+ * @typedef {import('../engine/types').CompareStatus} CompareStatus
+ * @typedef {import('../engine/types').CompareLoudness} CompareLoudness
  * @typedef {import('../engine/types').Recording} Recording
  * @typedef {import('../../../ui/waveform/Waveform').WaveformSource} WaveformSource
  */
@@ -68,6 +71,20 @@ import WORKLET_URL from './mixer-worklet.js?worker&url';
  * @property {EqBand | null} sentSolo
  * @property {Record<DynamicsSlot, unknown>} sentDynamics - its dynamics slots as the mixer has
  *   them (null: off), to send only a change
+ * @property {Voice | null} [twin] - while its clip is compared: the voice of the clip as committed
+ * @property {Voice} [of] - a twin's: the clip's voice it is the committed version of
+ *
+ * @typedef {Object} Compare - a clip compared (ADR 017 §3): its voice plays the clip with its
+ *   draft (After), its twin the clip as committed (Before); one is heard
+ * @property {string} clipId
+ * @property {Voice} voice
+ * @property {Voice} twin
+ * @property {'before' | 'after'} hearing
+ * @property {boolean} match
+ * @property {{ before: number, after: number }} trims - dB, 0 or less: the louder version turned down
+ * @property {CompareLoudness} loudness
+ * @property {ReturnType<typeof setTimeout> | undefined} timer - a measure waiting for the draft to settle
+ * @property {AbortController | null} controller - the measure under way
  *
  * @typedef {Object} RingOptions - frames; the reader's and the mixer's (ADR 016, section 3)
  * @property {number} [samples] - of a ring: its frames are that over the source's channels
@@ -87,6 +104,15 @@ const DYNAMICS_SLOTS = ['gate', 'compressor', 'deesser'];
 /** The record types of a voice's dynamics */
 /** @type {Set<number>} */
 const DYNAMICS_TYPES = new Set(Object.values(DYNAMICS_RECORDS).flat());
+/** A draft that stops changing for this long is measured, ms */
+const MATCH_AFTER = 300;
+/** A compared clip's version is removed once it has faded out (20 ms), ms */
+const TWIN_GONE_AFTER = 60;
+/** The shortest part of a clip Match loudness measures, s: shorter, the whole clip */
+const SHORTEST_MATCH = 3;
+/** Under this a version is silence for the meter's gate (BS.1770): nothing to match, LUFS */
+const MATCH_FLOOR = -70;
+
 /** A voice's dynamics as a fresh mixer has them: all off */
 const NO_DYNAMICS = () => ({ gate: null, compressor: null, deesser: null });
 
@@ -185,8 +211,14 @@ export class MixerEngine {
   /** @type {{ clipId: string, onEnded?: () => void } | null} */
   #audition = null;
   #auditionToken = 0;
-  /** @type {string | null} */
+  /** The slot the mixer taps (one at a time), for a clip's spectrum, loudness and dynamics */
+  /** @type {number | null} */
   #tapped = null;
+  /** @type {Compare | null} */
+  #compare = null;
+  /** Each version's integrated loudness (LUFS) over a range, by its mix entry: measured once */
+  /** @type {WeakMap<import('../../../project/mix').ClipMix, Map<string, number>>} */
+  #measured = new WeakMap();
   /** @type {Map<string, ReturnType<typeof createSpectrum>>} */
   #spectra = new Map();
   /** @type {EngineStatus} */
@@ -233,6 +265,11 @@ export class MixerEngine {
       } else if (voice.base.clip !== clip) {
         voice.base = entry;
         if (!voice.preview) this.#update(voice);
+        if (voice.twin) {
+          voice.twin.base = entry;
+          this.#update(voice.twin);
+          this.#matchLater();
+        }
       }
     }
     if (added.length) this.#placeAll();
@@ -248,6 +285,80 @@ export class MixerEngine {
     if (!voice) return;
     voice.preview = entry;
     this.#update(voice);
+    if (voice.twin) this.#matchLater();
+  }
+
+  /**
+   * Compare a clip as committed (Before) with its draft (After, the clip's preview), or stop
+   * (null): two voices play it in sync, one heard (ADR 017 §3). With `match`, the louder
+   * version is turned down to the other's integrated loudness.
+   * @param {string | null} clipId
+   * @param {{ match?: boolean }} [options]
+   */
+  compare(clipId, { match = true } = {}) {
+    if (this.#compare?.clipId === clipId) {
+      this.setMatch(match);
+      return;
+    }
+    this.#endCompare();
+    const voice = clipId === null ? null : this.#voices.get(clipId);
+    if (!clipId || !voice) return;
+    const slot = this.#freeSlots.pop();
+    if (slot === undefined) throw new Error('The mixer has no voice left');
+    /** @type {Voice} */
+    const twin = {
+      id: clipId,
+      of: voice,
+      slot,
+      base: voice.base,
+      preview: null,
+      key: voice.base.key,
+      file: null,
+      solo: null,
+      sentEq: null,
+      sentSolo: null,
+      sentDynamics: NO_DYNAMICS()
+    };
+    voice.twin = twin;
+    this.#compare = {
+      clipId,
+      voice,
+      twin,
+      hearing: 'after',
+      match,
+      trims: { before: 0, after: 0 },
+      loudness: { state: 'off', down: null, db: 0, before: null, after: null },
+      timer: undefined,
+      controller: null
+    };
+    // Unheard from its first block: Before starts from rest without being heard
+    this.#send(this.#levelsOf(twin));
+    this.#load(twin);
+    this.#matchLater();
+  }
+
+  /**
+   * Which version of the compared clip is heard: a 20 ms equal-power crossfade, at the same
+   * place in it
+   * @param {'before' | 'after'} side
+   */
+  hear(side) {
+    const compare = this.#compare;
+    if (!compare || compare.hearing === side) return;
+    compare.hearing = side;
+    this.#send([...this.#levelsOf(compare.twin), ...this.#levelsOf(compare.voice)]);
+    this.#showCompare();
+  }
+
+  /**
+   * Match the compared versions' loudness, or not
+   * @param {boolean} match
+   */
+  setMatch(match) {
+    const compare = this.#compare;
+    if (!compare || compare.match === match) return;
+    compare.match = match;
+    this.#matchLater();
   }
 
   /**
@@ -316,6 +427,8 @@ export class MixerEngine {
   setLoop(range) {
     this.#loop = range;
     this.#send([this.#loopRecord()]);
+    // Match loudness measures the part that plays
+    if (this.#compare) this.#matchLater();
     return true;
   }
 
@@ -524,6 +637,7 @@ export class MixerEngine {
     const token = ++this.#auditionToken;
     await this.#ensure();
     await this.#whenFound(voice);
+    if (voice.twin) await this.#whenFound(voice.twin);
     await resume();
     if (token !== this.#auditionToken || this.#voices.get(clipId) !== voice || !voice.file) {
       return null;
@@ -532,11 +646,13 @@ export class MixerEngine {
     const { sampleRate } = audioContext();
     const offset = from >= voice.file.length / sampleRate ? 0 : from;
     this.#audition = { clipId, onEnded };
+    // A compared clip's two versions, in sync
+    const twin = voice.twin?.file ? voice.twin.slot + 1 : 0;
     this.#send([
       record(
         RECORD.AUDITION_PLAY,
         voice.slot,
-        [Math.round(START_LIMIT * sampleRate)],
+        [Math.round(START_LIMIT * sampleRate), twin],
         toFrames(offset, sampleRate)
       )
     ]);
@@ -618,11 +734,7 @@ export class MixerEngine {
         const mixer = this.#mixer;
         const heard = this.#playing || this.#audition?.clipId === target;
         if (!voice || !mixer || !heard) return null;
-        if (this.#tapped !== target) {
-          this.#tapped = target;
-          this.#send([record(RECORD.TAP, voice.slot)]);
-          return null;
-        }
+        if (!this.#tapHeard(voice)) return null;
         const spectrum = this.#spectra.get(target) ?? createSpectrum();
         this.#spectra.set(target, spectrum);
         return spectrum.read(mixer.link.voiceTap(FFT_SIZE), frequencies, audioContext().sampleRate);
@@ -645,11 +757,7 @@ export class MixerEngine {
           const voice = this.#voices.get(target);
           if (!voice) return null;
           // Tapped from now on, also when the mixer is still to start (the record waits for it)
-          if (this.#tapped !== target) {
-            this.#tapped = target;
-            this.#send([record(RECORD.TAP, voice.slot)]);
-            return null;
-          }
+          if (!this.#tapHeard(voice)) return null;
         }
         const mixer = this.#mixer;
         if (!mixer) return null;
@@ -657,7 +765,8 @@ export class MixerEngine {
         return loudnessOf(master ? heard : tapped, PROJECT_RATE);
       },
       reset: () => {
-        if (!this.#mixer || (!master && this.#tapped !== target)) return;
+        const voice = master ? null : this.#voices.get(target);
+        if (!this.#mixer || (voice && this.#tapped !== this.#heardSlot(voice))) return;
         this.#send([record(RECORD.METER, master ? METER.MASTER : METER.VOICE)]);
       }
     };
@@ -676,10 +785,8 @@ export class MixerEngine {
       read: () => {
         const voice = this.#voices.get(clipId);
         if (!voice) return null;
-        if (this.#tapped !== clipId) {
-          this.#tapped = clipId;
-          this.#send([record(RECORD.TAP, voice.slot)]);
-          // What was written before is another clip's
+        if (!this.#tapHeard(voice)) {
+          // What was written before is another voice's
           since = this.#mixer?.link.reductions(Infinity).next ?? 0;
           return null;
         }
@@ -705,6 +812,220 @@ export class MixerEngine {
       return () => this.#listeners.delete(listener);
     }
   };
+
+  // --- Compare (ADR 017 §3) ---
+
+  /**
+   * The slot of a clip's voice that is heard: a compared clip's Before is its twin
+   * @param {Voice} voice
+   */
+  #heardSlot(voice) {
+    const compare = this.#compare;
+    return compare?.voice === voice && compare.hearing === 'before'
+      ? compare.twin.slot
+      : voice.slot;
+  }
+
+  /**
+   * Tap the clip's voice that is heard: true when it already was, false when it is tapped from now
+   * @param {Voice} voice
+   */
+  #tapHeard(voice) {
+    const slot = this.#heardSlot(voice);
+    if (this.#tapped === slot) return true;
+    this.#tapped = slot;
+    this.#send([record(RECORD.TAP, slot)]);
+    return false;
+  }
+
+  /**
+   * A compared version's level for the mixer: heard or not, and its trim; none for a voice not
+   * compared
+   * @param {Voice} voice
+   */
+  #levelsOf(voice) {
+    const compare = this.#compare;
+    if (!compare || (voice !== compare.voice && voice !== compare.twin)) return [];
+    const before = voice === compare.twin;
+    return [
+      levelRecord(voice.slot, {
+        heard: compare.hearing === (before ? 'before' : 'after'),
+        trim: before ? compare.trims.before : compare.trims.after
+      })
+    ];
+  }
+
+  /** The compare ends: the clip's voice heard as it was, its twin gone once it has faded out */
+  #endCompare() {
+    const compare = this.#compare;
+    if (!compare) return;
+    clearTimeout(compare.timer);
+    compare.controller?.abort();
+    this.#compare = null;
+    const { voice, twin } = compare;
+    voice.twin = null;
+    this.#send([
+      levelRecord(voice.slot, { heard: true, trim: 0 }),
+      levelRecord(twin.slot, { heard: false, trim: 0 })
+    ]);
+    setTimeout(() => this.#dropTwin(twin), TWIN_GONE_AFTER);
+    this.#showCompare();
+  }
+
+  /** @param {Voice} twin */
+  #dropTwin(twin) {
+    if (this.#tapped === twin.slot) this.#tapped = null;
+    const sequence = this.#send([record(RECORD.VOICE_REMOVE, twin.slot)]);
+    this.#leaving.push({ sequence, at: 0, slots: [twin.slot], source: null });
+    if (twin.file) this.#release(twin.file.id, sequence);
+    twin.file = null;
+  }
+
+  /**
+   * Match loudness again: at once from what was measured, else once the draft stops changing.
+   * Until a measure arrives, no version is turned down.
+   */
+  #matchLater() {
+    const compare = this.#compare;
+    if (!compare) return;
+    clearTimeout(compare.timer);
+    compare.controller?.abort();
+    compare.controller = null;
+    if (!compare.match) {
+      this.#matched(compare, { state: 'off', down: null, db: 0, before: null, after: null });
+      return;
+    }
+    const known = this.#versions(compare).map(entry => this.#known(entry));
+    if (known.every(value => value !== undefined)) {
+      this.#matched(compare, this.#offsetOf(/** @type {[number, number]} */ (known)));
+      return;
+    }
+    this.#matched(compare, { state: 'pending', down: null, db: 0, before: null, after: null });
+    compare.timer = setTimeout(() => this.#measureVersions(compare), MATCH_AFTER);
+  }
+
+  /** @param {Compare} compare */
+  async #measureVersions(compare) {
+    const controller = new AbortController();
+    compare.controller = controller;
+    try {
+      const values = await Promise.all(
+        this.#versions(compare).map(entry => this.#loudnessOfVersion(entry, controller.signal))
+      );
+      if (controller.signal.aborted || this.#compare !== compare) return;
+      this.#matched(compare, this.#offsetOf(/** @type {[number, number]} */ (values)));
+    } catch (error) {
+      if (controller.signal.aborted || this.#compare !== compare) return;
+      console.warn('[audio] Could not measure a compared clip:', error);
+      this.#matched(compare, { state: 'failed', down: null, db: 0, before: null, after: null });
+    }
+  }
+
+  /**
+   * The compared clip's two versions: as committed, and with its draft
+   * @param {Compare} compare
+   * @returns {[ClipEntry, ClipEntry]}
+   */
+  #versions({ voice }) {
+    return [voice.base, voice.preview ?? voice.base];
+  }
+
+  /**
+   * The part of a version Match loudness measures: the loop's part of it while looping, else the
+   * whole clip; the whole clip when that part is under 3 s. Seconds of the timeline.
+   * @param {import('../../../project/mix').ClipMix} clip
+   */
+  #matchRange(clip) {
+    const whole = { start: clip.start, end: clip.start + clip.duration };
+    const loop = this.#loop;
+    if (!loop) return whole;
+    const start = Math.max(whole.start, loop.start);
+    const end = Math.min(whole.end, loop.end);
+    return end - start >= SHORTEST_MATCH ? { start, end } : whole;
+  }
+
+  /**
+   * A version's integrated loudness already measured over its range, or undefined
+   * @param {ClipEntry} entry
+   */
+  #known(entry) {
+    const { start, end } = this.#matchRange(entry.clip);
+    return this.#measured.get(entry.clip)?.get(`${start}:${end}`);
+  }
+
+  /**
+   * A version's integrated loudness over its range, measured alone in the export's worker
+   * (`measure()`), then kept
+   * @param {ClipEntry} entry
+   * @param {AbortSignal} signal
+   */
+  async #loudnessOfVersion(entry, signal) {
+    const known = this.#known(entry);
+    if (known !== undefined) return known;
+    const { start, end } = this.#matchRange(entry.clip);
+    const clipId = /** @type {Compare} */ (this.#compare).clipId;
+    /** @type {Mix} */
+    const alone = {
+      version: 1,
+      edgeFade: this.#edgeFade,
+      sources: { [entry.key]: entry.source },
+      clips: { [clipId]: entry.clip },
+      buses: {}
+    };
+    const { integrated } = await this.measure(alone, { start, end, target: clipId, signal });
+    const ranges = this.#measured.get(entry.clip) ?? new Map();
+    ranges.set(`${start}:${end}`, integrated);
+    this.#measured.set(entry.clip, ranges);
+    return integrated;
+  }
+
+  /**
+   * Which version to turn down, and by how much: the louder one by the difference, never the
+   * quieter one up; nothing when either is silence for the meter's gate
+   * @param {[number, number]} levels - LUFS: before, after
+   * @returns {CompareLoudness}
+   */
+  #offsetOf([before, after]) {
+    if (!(before > MATCH_FLOOR) || !(after > MATCH_FLOOR)) {
+      return { state: 'silent', down: null, db: 0, before, after };
+    }
+    const difference = after - before;
+    if (difference === 0) return { state: 'ready', down: null, db: 0, before, after };
+    return {
+      state: 'ready',
+      down: difference > 0 ? 'after' : 'before',
+      db: -Math.abs(difference),
+      before,
+      after
+    };
+  }
+
+  /**
+   * A new match: the louder version's trim follows it (ramped over 20 ms), and the status shows it
+   * @param {Compare} compare
+   * @param {CompareLoudness} loudness
+   */
+  #matched(compare, loudness) {
+    compare.loudness = loudness;
+    compare.trims = {
+      before: loudness.down === 'before' ? loudness.db : 0,
+      after: loudness.down === 'after' ? loudness.db : 0
+    };
+    this.#send([...this.#levelsOf(compare.twin), ...this.#levelsOf(compare.voice)]);
+    this.#showCompare();
+  }
+
+  #showCompare() {
+    const compare = this.#compare;
+    /** @type {CompareStatus | null} */
+    const shown = compare && {
+      clipId: compare.clipId,
+      hearing: compare.hearing,
+      match: compare.match,
+      loudness: compare.loudness
+    };
+    this.#setStatus({ ...this.#status, compare: shown });
+  }
 
   // --- Voices ---
 
@@ -769,9 +1090,10 @@ export class MixerEngine {
   /** Every voice's place again: the order of the ids changed */
   #placeAll() {
     const order = [...this.#voices.keys()].sort();
-    const records = [...this.#voices.values()].flatMap(voice =>
-      this.#records(voice, order.indexOf(voice.id))
-    );
+    const records = [...this.#voices.values()].flatMap(voice => [
+      ...this.#records(voice, order.indexOf(voice.id)),
+      ...(voice.twin ? this.#records(voice.twin, order.indexOf(voice.id)) : [])
+    ]);
     this.#send(records);
   }
 
@@ -806,7 +1128,16 @@ export class MixerEngine {
 
   /** @param {Voice} voice */
   #order(voice) {
-    return [...this.#voices.keys()].sort().indexOf(voice.id);
+    return [...this.#voices.keys()].sort().indexOf((voice.of ?? voice).id);
+  }
+
+  /**
+   * The voice still plays for the mix: a clip's, or the twin of a clip still compared
+   * @param {Voice} voice
+   */
+  #alive(voice) {
+    if (voice.of) return voice.of.twin === voice && this.#alive(voice.of);
+    return this.#voices.get(voice.id) === voice;
   }
 
   /** @param {Voice} voice */
@@ -886,21 +1217,29 @@ export class MixerEngine {
    */
   #load(voice) {
     const entry = this.#heard(voice);
-    this.#follow(
-      voice,
-      this.#fileOf(entry).then(found => {
-        // Superseded: another source was asked for meanwhile, or the voice is gone
-        if (this.#voices.get(voice.id) !== voice || voice.key !== entry.key) return null;
-        const frames = this.#framesOf(this.#heard(voice), found.frames);
-        if (!frames) return null;
-        voice.file = { id: found.id, index: this.#retain(found), ...frames };
-        this.#send([
-          ...this.#records(voice, this.#order(voice)),
-          ringSourceRecord(voice.slot, voice.file.index)
-        ]);
-        return true;
-      })
-    );
+    const loading = this.#fileOf(entry).then(found => {
+      // Superseded: another source was asked for meanwhile, or the voice is gone
+      if (!this.#alive(voice) || voice.key !== entry.key) return null;
+      const frames = this.#framesOf(this.#heard(voice), found.frames);
+      if (!frames) return null;
+      voice.file = { id: found.id, index: this.#retain(found), ...frames };
+      this.#send([
+        ...this.#levelsOf(voice),
+        ...this.#records(voice, this.#order(voice)),
+        ringSourceRecord(voice.slot, voice.file.index)
+      ]);
+      return true;
+    });
+    // A twin's audio is its clip's as committed: the clip's state is its own voice's
+    if (!voice.of) {
+      this.#follow(voice, loading);
+      return;
+    }
+    loading.catch(error => {
+      if (!this.#alive(voice)) return;
+      console.warn('[audio] Could not load a compared clip:', error);
+      this.#send([ringSourceRecord(voice.slot, null, true)]);
+    });
   }
 
   /**
@@ -961,8 +1300,8 @@ export class MixerEngine {
   /** @param {Voice} voice */
   async #whenFound(voice) {
     for (let tries = 0; tries < 150; tries++) {
-      const state = this.#status.clips[voice.id]?.state;
-      if (voice.file || state === 'error' || this.#voices.get(voice.id) !== voice) return;
+      const state = voice.of ? null : this.#status.clips[voice.id]?.state;
+      if (voice.file || state === 'error' || !this.#alive(voice)) return;
       await new Promise(resolve => setTimeout(resolve, POLL));
     }
   }
@@ -972,6 +1311,7 @@ export class MixerEngine {
     const voice = this.#voices.get(id);
     if (!voice) return;
     if (this.#audition?.clipId === id) this.#stopAudition();
+    if (this.#compare?.voice === voice) this.#endCompare();
     this.#voices.delete(id);
     const sequence = this.#send([record(RECORD.VOICE_REMOVE, voice.slot)]);
     this.#leaving.push({ sequence, at: 0, slots: [voice.slot], source: null });
@@ -1152,10 +1492,13 @@ export class MixerEngine {
     this.#audition = null;
     this.#tapped = null;
     this.#leaving = this.#leaving.filter(({ source }) => source);
-    this.#freeSlots = Array.from({ length: 1024 }, (_, i) => 1023 - i).filter(
-      slot => ![...this.#voices.values()].some(voice => voice.slot === slot)
+    const playing = [...this.#voices.values()].flatMap(voice =>
+      voice.twin ? [voice, voice.twin] : [voice]
     );
-    this.#voices.forEach(voice => {
+    this.#freeSlots = Array.from({ length: 1024 }, (_, i) => 1023 - i).filter(
+      slot => !playing.some(voice => voice.slot === slot)
+    );
+    playing.forEach(voice => {
       voice.sentEq = null;
       voice.sentSolo = null;
       voice.sentDynamics = NO_DYNAMICS();
@@ -1165,8 +1508,10 @@ export class MixerEngine {
       count
     );
     await this.#starting;
+    const compare = this.#compare;
+    if (compare) this.#send([...this.#levelsOf(compare.twin), ...this.#levelsOf(compare.voice)]);
     this.#placeAll();
-    this.#voices.forEach(voice => {
+    playing.forEach(voice => {
       if (voice.file) this.#send([ringSourceRecord(voice.slot, voice.file.index)]);
       else if (this.#status.clips[voice.id]?.state === 'error')
         this.#send([ringSourceRecord(voice.slot, null, true)]);

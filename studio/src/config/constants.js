@@ -371,6 +371,13 @@ export const LABEL = {
   INSPECTOR_HEARING_CLIP: 'Hearing the clip',
   INSPECTOR_HEARING_BEFORE: 'Hearing the clip as applied',
   INSPECTOR_HEARING_AFTER: 'Hearing your changes',
+  /** Match loudness (ADR 017 §3): which version is turned down, "Before −3.3 dB to match" */
+  INSPECTOR_MATCH: (/** @type {'before' | 'after'} */ version, /** @type {number} */ db) =>
+    `${version === 'before' ? 'Before' : 'After'} ${db.toFixed(1).replace('-', '−')} dB to match`,
+  INSPECTOR_MATCH_SAME: 'Same loudness',
+  INSPECTOR_MATCH_PENDING: 'Matching loudness…',
+  INSPECTOR_MATCH_SILENT: 'Too quiet to match loudness',
+  INSPECTOR_MATCH_FAILED: 'Loudness could not be matched',
   INSPECTOR_CHANGES: (/** @type {number} */ count) =>
     count === 0 ? 'No changes' : `${count} change${count === 1 ? '' : 's'}`,
   CHANGED: 'Changed',

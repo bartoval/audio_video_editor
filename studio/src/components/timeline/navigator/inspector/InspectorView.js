@@ -9,7 +9,7 @@ import {
   startDrag
 } from '../../../../ui';
 import { LABEL } from '../../../../config/constants';
-import { VOLUME_FLOOR, VOLUME_STEP, formatVolume } from './volume';
+import { VOLUME_CEILING, VOLUME_FLOOR, VOLUME_STEP, formatVolume } from './volume';
 import { levelShare } from '../dynamics/dynamicsRows';
 
 /** Seconds as the fade fields show them */
@@ -170,6 +170,9 @@ export default class InspectorView extends View {
   #onCancel = null;
   #onSeek = null;
   #onHear = null;
+  /** What is heard, and Match loudness's line after it */
+  #hearingText = '';
+  #matchText = '';
 
   constructor($parent, callbacks = {}) {
     super($parent);
@@ -222,7 +225,7 @@ export default class InspectorView extends View {
             <h2 class="inspector-heading" id="inspector-clip-heading">${LABEL.INSPECTOR_CLIP}</h2>
             ${sliderRow('pitch', LABEL.PITCH, { min: -12, max: 12, value: 0, shown: formatPitch(0) })}
             ${sliderRow('speed', LABEL.SPEED, { min: 50, max: 200, value: 100, shown: '100%' })}
-            ${sliderRow('gain', LABEL.VOLUME, { min: VOLUME_FLOOR, max: 0, step: VOLUME_STEP, value: 0, shown: formatVolume(0) })}
+            ${sliderRow('gain', LABEL.VOLUME, { min: VOLUME_FLOOR, max: VOLUME_CEILING, step: VOLUME_STEP, value: 0, shown: formatVolume(0) })}
             <!-- Closed, the fades read as one line; open, each has its length and curve -->
             <button type="button" class="inspector-field inspector-fades-toggle" data-ref="fadesToggle" aria-expanded="false" aria-controls="inspector-fades" disabled>
               <span class="inspector-field__label">${LABEL.FADES}${changedDot('fades')}</span>
@@ -462,6 +465,21 @@ export default class InspectorView extends View {
     this.#waveform?.setHighlight(0, time);
   }
 
+  /**
+   * Match loudness, after what is heard: "Before −3.3 dB to match"; empty for none
+   * @param {string} text
+   */
+  setMatch(text) {
+    this.#matchText = text;
+    this.#showHearing();
+  }
+
+  #showHearing() {
+    this.#$hearing.textContent = this.#matchText
+      ? `${this.#hearingText} · ${this.#matchText}`
+      : this.#hearingText;
+  }
+
   setState(state) {
     const {
       hasSelection,
@@ -503,12 +521,13 @@ export default class InspectorView extends View {
     if (this.#hear.getActive() !== hearing) {
       this.#hear.select(hearing);
     }
-    this.#$hearing.textContent =
+    this.#hearingText =
       changes === 0
         ? LABEL.INSPECTOR_HEARING_CLIP
         : hearing === 'before'
           ? LABEL.INSPECTOR_HEARING_BEFORE
           : LABEL.INSPECTOR_HEARING_AFTER;
+    this.#showHearing();
 
     this.#$pitchInput.value = pitch;
     this.#$pitchValue.textContent = formatPitch(pitch);

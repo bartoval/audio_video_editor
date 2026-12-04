@@ -1,7 +1,7 @@
 import ErrorHandler from '../../../../services/ErrorHandler';
 import uiStore from '../../../../store/uiStore';
 import * as EventService from '../../../../services/EventService';
-import { EVENT, NOTIFY_TYPE } from '../../../../config/constants';
+import { EVENT, LABEL, NOTIFY_TYPE } from '../../../../config/constants';
 import InspectorView from './InspectorView';
 import { project, selectors } from '../../../../project';
 import { clipHue } from '../../../../ui';
@@ -22,7 +22,20 @@ import { DEFAULT_FADE_CURVE } from '../../../../project/fades';
  * @typedef {import('../../../../project/model').Clip} Clip
  * @typedef {import('../dynamics/dynamicsRows').Slots} Slots
  * @typedef {import('../dynamics/dynamicsRows').Reduction} Reduction
+ * @typedef {import('../../../../lib/audio/engine/types').CompareStatus} CompareStatus
  */
+
+/**
+ * Match loudness's line for a compared clip: which version is turned down, or why none is
+ * @param {CompareStatus['loudness']} loudness
+ */
+const matchText = ({ state, down, db }) => {
+  if (state === 'pending') return LABEL.INSPECTOR_MATCH_PENDING;
+  if (state === 'silent') return LABEL.INSPECTOR_MATCH_SILENT;
+  if (state === 'failed') return LABEL.INSPECTOR_MATCH_FAILED;
+  if (state !== 'ready') return '';
+  return down ? LABEL.INSPECTOR_MATCH(down, db) : LABEL.INSPECTOR_MATCH_SAME;
+};
 
 const FADE_FIELDS = ['fadeIn', 'fadeOut', 'fadeInCurve', 'fadeOutCurve'];
 
@@ -138,9 +151,9 @@ export default class InspectorPresenter {
    */
   #draft = {};
   /**
-   * @type {'before' | 'after'} what the clip plays: as the project has it, or with the draft.
-   * Before puts the project's clip back for a moment; the draft stays, and a change goes back
-   * to After.
+   * @type {'before' | 'after'} what is heard of the clip: as the project has it, or with the
+   * draft. From the first change the engine plays both, in sync (ADR 017 §3); the draft stays,
+   * and a change goes back to After.
    */
   #hearing = 'after';
   /** The selected clip and its EQ with the draft over it: the EQ follows them */
@@ -170,6 +183,7 @@ export default class InspectorPresenter {
   #fileNames = new Map();
   #unsubscribeTab = null;
   #unsubscribeClipAudio = null;
+  #unsubscribeEngine = null;
   /** Which audio of the clip the waveform shows: its version in the engine */
   #shownAudio = null;
   #preview = new ClipPreview({
@@ -231,6 +245,11 @@ export default class InspectorPresenter {
       if (clip === this.#selectedZone) {
         this.#updateView();
       }
+    });
+    // Before and After are compared by the engine: its Match loudness shows under the header
+    this.#unsubscribeEngine = audioEngine.status.subscribe(({ compare }) => {
+      const shown = compare && compare.clipId === this.#selectedZone?.getId?.();
+      this.#view?.setMatch(shown ? matchText(compare.loudness) : '');
     });
     this.#unsubscribeTab = EventService.on(EVENT.SIDE_PANEL_TAB, ({ tab }) => {
       if (tab === 'inspector' && !this.#isOpen) {
@@ -302,6 +321,7 @@ export default class InspectorPresenter {
     this.#dynamics = null;
     this.#unsubscribeTab?.();
     this.#unsubscribeClipAudio?.();
+    this.#unsubscribeEngine?.();
     this.#preview.destroy();
     this.#view?.destroy();
     this.#view = null;
@@ -336,41 +356,30 @@ export default class InspectorPresenter {
     }
 
     this.#draft = { ...this.#draft, ...fields };
+    // After: the clip with its draft, compared with it as applied
+    zone.preview(fields);
+    audioEngine.compare(zone.getId());
 
     if (this.#hearing === 'before') {
       this.#hearing = 'after';
-      zone.preview(this.#draft);
-    } else {
-      zone.preview(fields);
+      audioEngine.hear('after');
     }
 
     this.#updateView();
   }
 
   /**
-   * Hear the clip as the project has it (before) or with the draft (after), to compare.
-   * A new pitch or speed renders the audio again: the preview starts over.
+   * Hear the clip as the project has it (before) or with the draft (after), to compare: the
+   * engine swaps them where they play
    * @param {'before' | 'after'} side
    */
   #hear(side) {
-    const zone = this.#selectedZone;
-
-    if (!zone || side === this.#hearing) {
+    if (!this.#selectedZone || side === this.#hearing) {
       return;
     }
 
     this.#hearing = side;
-
-    if (side === 'before') {
-      zone.revert();
-    } else {
-      zone.preview(this.#draft);
-    }
-
-    if ('pitch' in this.#draft || 'stretch' in this.#draft) {
-      this.#stopPreview();
-    }
-
+    audioEngine.hear(side);
     this.#updateView();
   }
 
@@ -410,6 +419,7 @@ export default class InspectorPresenter {
     this.#draft = {};
     this.#hearing = 'after';
     zone.revert();
+    audioEngine.compare(null);
     this.#updateView();
   }
 
@@ -423,6 +433,7 @@ export default class InspectorPresenter {
     this.#draft = {};
     this.#hearing = 'after';
     this.#selectedZone?.revert();
+    audioEngine.compare(null);
     if (changedAudio) this.#stopPreview();
     this.#updateView();
   }

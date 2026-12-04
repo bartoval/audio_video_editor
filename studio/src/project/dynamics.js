@@ -47,7 +47,7 @@ export const GATE_FIELDS = {
   depth: {
     min: -80,
     max: 0,
-    value: -80,
+    value: -20,
     unit: 'dB',
     description: 'how far it turns the clip down while closed'
   },
@@ -65,7 +65,7 @@ export const GATE_FIELDS = {
 /** @type {Record<Exclude<keyof Compressor, 'on' | 'place'>, Field>} */
 export const COMPRESSOR_FIELDS = {
   threshold: {
-    min: -60,
+    min: -48,
     max: 0,
     value: -18,
     unit: 'dB',
@@ -78,8 +78,8 @@ export const COMPRESSOR_FIELDS = {
     unit: ':1',
     description: 'dB in for each dB out, above the threshold'
   },
-  attack: { min: 0.1, max: 200, value: 10, unit: 'ms', description: 'how fast it turns down' },
-  release: { min: 10, max: 2000, value: 100, unit: 'ms', description: 'how fast it lets go' },
+  attack: { min: 0.1, max: 100, value: 10, unit: 'ms', description: 'how fast it turns down' },
+  release: { min: 10, max: 1000, value: 100, unit: 'ms', description: 'how fast it lets go' },
   knee: {
     min: 0,
     max: 24,
@@ -104,7 +104,7 @@ export const DEESSER_FIELDS = {
   },
   amount: {
     min: 0,
-    max: 18,
+    max: 12,
     value: 6,
     unit: 'dB',
     description: 'the most it turns the high band down'

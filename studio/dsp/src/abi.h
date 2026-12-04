@@ -7,7 +7,7 @@
 
 namespace mixer {
 
-constexpr int32_t ABI_VERSION = 7;
+constexpr int32_t ABI_VERSION = 8;
 
 constexpr int BLOCK = 128;
 constexpr int MAX_VOICES = 1024;
@@ -48,7 +48,8 @@ enum RecordType : uint32_t {
   PLAY = 20,          // frame: timeline frame to play from, v0: frames to wait for its audio,
                       // v1: an id for this play, given back with each of its blocks
   PAUSE = 21,         // frame: timeline frame to stand at
-  AUDITION_PLAY = 22, // index: the voice, frame: frames into it, v0: frames to wait for its audio
+  AUDITION_PLAY = 22, // index: the voice, frame: frames into it, v0: frames to wait for its audio,
+                      // v1: another voice + 1 played with it in sync (a compared clip's), 0: none
   AUDITION_STOP = 23,
   LOOP = 24,          // v0: 1 on; frame: its first timeline frame, v1: its end (exclusive)
   METER = 25,         // index: 0 the master's loudness meter, 1 the tapped voice's, -1 both:
@@ -63,7 +64,10 @@ enum RecordType : uint32_t {
   VOICE_COMPRESSOR = 28,  // v0: 1 on after the EQ, 2 on before it; v1: threshold dB, v2: ratio,
                           // v3: knee dB, v4: attack ms, v5: release ms
   VOICE_MAKEUP = 29,      // v0: the compressor's makeup, dB (ramped over 5 ms)
-  VOICE_DEESSER = 30      // v0: 1 on, v1: frequency Hz, v2: amount dB (0: off)
+  VOICE_DEESSER = 30,     // v0: 1 on, v1: frequency Hz, v2: amount dB (0: off)
+  // A compared clip's two voices (ADR 017 §3), after their chain and before their pan, ramped
+  // over 20 ms while heard: v0: 1 heard, 0 not (an equal-power fade), v1: its match, dB (0 or less)
+  VOICE_LEVEL = 31
 };
 
 struct Record {

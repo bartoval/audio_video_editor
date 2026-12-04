@@ -4,7 +4,7 @@
 
 Proposed (2026-12-04). Extends ADR 014 (clip EQ) and ADR 015 (mix, previews, automation); runs in ADR 016's mixer. Prototype: the "Inspector" artboard of the design canvas (private to the owner): https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU
 
-Built so far: the sections in signal order; the four slots (gate, EQ, compressor, de-esser), each opening on its own, with its summary, dot and switch; the compressor's Place, which moves its slot before or after the EQ; the change dots and the footer count; Before/After without Match loudness; Volume in dB (the project's gain, 0 to 1, so at most 0 dB); the level meter (the clip's and the master's momentary loudness). A dynamics slot's rows are built from its table in `project/dynamics.js` (makeup in sight, the knee and the gate's times under Advanced); its reduction meter fills from the right in `--fn-dynamics`, so it never reads as the level. Before takes the draft's preview off the clip and After puts it back: volume, pan, fades and every slot switch at once while the clip plays (the engine glides through them); pitch and speed render the audio again, so the preview starts over. Still to build: Match loudness, Range and the bus.
+Built so far: the sections in signal order; the four slots (gate, EQ, compressor, de-esser), each opening on its own, with its summary, dot and switch; the compressor's Place, which moves its slot before or after the EQ; the change dots and the footer count; Before/After with Match loudness (section 3, as built); Volume in dB (the project's gain, linear, up to +12 dB); the level meter (the clip's and the master's momentary loudness). A dynamics slot's rows are built from its table in `project/dynamics.js` (makeup in sight, the knee and the gate's times under Advanced); its reduction meter fills from the right in `--fn-dynamics`, so it never reads as the level. Still to build: Range, the bus, and a Match loudness switch in the header (the engine's `match` is on until it exists).
 
 ## Context
 
@@ -43,12 +43,12 @@ clip.deesser    // null | { on, frequency, amount }
 | Slot | Field | Range (new slot) |
 |---|---|---|
 | Gate | `threshold` | −80 to 0 dB (−45): opens there, closes 3 dB below |
-| | `depth` | −80 to 0 dB (−80): how far it turns the clip down while closed |
+| | `depth` | −80 to 0 dB (−20): how far it turns the clip down while closed |
 | | `attack`, `hold`, `release` | 0.05–50 ms (1), 0–500 ms (50), 5–2000 ms (150); `hold`: how long it stays open once the level falls below where it closes |
-| Compressor | `threshold`, `ratio`, `knee` | −60 to 0 dB (−18), 1–20 (3), 0–24 dB (6) |
-| | `attack`, `release`, `makeup` | 0.1–200 ms (10), 10–2000 ms (100), −12 to 24 dB (0) |
+| Compressor | `threshold`, `ratio`, `knee` | −48 to 0 dB (−18), 1–20 (3), 0–24 dB (6) |
+| | `attack`, `release`, `makeup` | 0.1–100 ms (10), 10–1000 ms (100), −12 to 24 dB (0) |
 | De-esser | `frequency` | 2000–12000 Hz (6500): where its high band starts |
-| | `amount` | 0–18 dB (6): the most it turns the high band down; 0 is a bypass |
+| | `amount` | 0–12 dB (6): the most it turns the high band down; 0 is a bypass |
 
 How each sounds, and its fixed constants: ADR 024.
 
@@ -72,7 +72,13 @@ User        Inspector              Engine                     Worker
  │ Before ─►│ hear('before') ────────►│ 20 ms crossfade, same time │
 ```
 
-`compare` and `hear` are proposed names for the engine interface; previews stay overrides on the mix (ADR 015 §3).
+As built (previews stay overrides on the mix, ADR 015 §3):
+
+- **Two voices.** `compare(clipId, { match })` gives the clip's voice a twin: the voice plays After (the clip with its preview), the twin Before (as committed), each with its own rings; `compare(null)` ends it. The twin starts unheard, so starting a compare while playing is not heard; both start from rest together at every play start (dynamics, filters), and a twin that joins a play under way starts from rest there. `hear('before' | 'after')` swaps them with a 20 ms equal-power crossfade (record `VOICE_LEVEL`, after the chain, before the pan). The Inspector's own player auditions both versions in sync, so its toggle swaps them too. Ending the compare, Apply and Cancel leave the clip's voice heard and drop the twin once it has faded out.
+- **A new render for After** (pitch, speed): After's voice fades out over 4 ms and is silent until its render is ready (about half a second for a 4 s clip), then fades in; Before plays on, unheard. Hearing Before meanwhile hears it at once.
+- **Match loudness** (`match`, on by default; `setMatch()`): each version's integrated loudness (ADR 024's meter) measured alone with `measure()` in the export's worker, over the loop's part of the clip while looping, else the whole clip (the whole clip when that part is under 3 s). The louder one is turned down by the difference, never the quieter up: a trim on its voice, ramped over 20 ms, never in the project. Measured 300 ms after the draft stops changing; a newer request aborts an older one, whose result never applies; each version's result is kept by its mix entry, so a version measured before is matched at once. Until a measure arrives no version is turned down.
+- **Its state** is in the engine's `status.compare`: the clip, which version is heard, and `loudness`: `pending`, `ready` (which version is turned down, by how many dB, both LUFS), `silent` (either under −70 LUFS: no matching), `failed` or `off`. The Inspector shows "Before −3.3 dB to match" from it.
+- **Cost:** the twin is a whole voice: about 0.7 µs per 128-frame block for a plain clip, 7.6 µs with an EQ and the three dynamics (Node, the machine of `docs/bench/audio-engine.md`).
 
 ### 4. An effect on part of a clip: a range that writes automation
 

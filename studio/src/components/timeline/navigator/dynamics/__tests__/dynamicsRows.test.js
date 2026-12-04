@@ -69,7 +69,7 @@ describe('dynamics rows', () => {
 
   it('gives short times more of the fader than long ones', () => {
     const release = fieldRow('release', COMPRESSOR_FIELDS.release);
-    // 10 to 2000 ms: half the fader is about a quarter of a second
+    // 10 to 1000 ms: half the fader is under a quarter of a second
     expect(release.value(POSITIONS / 2)).toBeLessThanOrEqual(260);
   });
 

@@ -4,6 +4,7 @@ import { Inspector } from '../index.js';
 import * as EventService from '../../../../../services/EventService';
 import { EVENT, LABEL } from '../../../../../config/constants';
 import { project } from '../../../../../project';
+import audioEngine from '../../../../../services/audioEngine';
 import { createEq } from '../../../../../project/eq';
 import { COMPRESSOR_FIELDS, createCompressor, createGate } from '../../../../../project/dynamics';
 import { POSITIONS, fieldRow } from '../../dynamics/dynamicsRows';
@@ -26,7 +27,7 @@ vi.mock('../../../../../project', async () => ({
 const sent = () => project.execute.mock.calls.map(([command]) => command);
 
 // The engine's audition: each one records where it started, and its clock is moved by the test
-const engine = vi.hoisted(() => ({ auditions: [], gate: null, master: null }));
+const engine = vi.hoisted(() => ({ auditions: [], gate: null, master: null, listeners: [] }));
 vi.mock('../../../../../services/audioEngine', () => ({
   default: {
     audition: vi.fn(async (clipId, { from = 0, onEnded } = {}) => {
@@ -36,7 +37,16 @@ vi.mock('../../../../../services/audioEngine', () => ({
       engine.auditions.push(audition);
       return audition;
     }),
-    tap: vi.fn(() => ({ read: () => engine.master }))
+    tap: vi.fn(() => ({ read: () => engine.master })),
+    compare: vi.fn(),
+    hear: vi.fn(),
+    status: {
+      get: () => ({ clips: {} }),
+      subscribe: vi.fn(listener => {
+        engine.listeners.push(listener);
+        return () => {};
+      })
+    }
   }
 }));
 
@@ -445,22 +455,49 @@ describe('Inspector', () => {
       expect(tab('before').disabled).toBe(false);
       expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_AFTER);
 
+      // From the first change the engine plays both versions of the clip
+      expect(audioEngine.compare).toHaveBeenLastCalledWith(mockZone.getId());
+
       tab('before').click();
-      expect(mockZone.revert).toHaveBeenCalledTimes(1);
+      expect(audioEngine.hear).toHaveBeenLastCalledWith('before');
+      expect(mockZone.revert).not.toHaveBeenCalled();
       expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_BEFORE);
       // The draft stays, to hear again or apply
       expect(document.querySelector('[data-ref="gainValue"]').textContent).toBe('−6.0 dB');
       expect(canApply()).toBe(true);
 
       tab('after').click();
-      expect(mockZone.preview).toHaveBeenLastCalledWith({ gain: 0.5012 });
+      expect(audioEngine.hear).toHaveBeenLastCalledWith('after');
       expect(tab('after').getAttribute('aria-selected')).toBe('true');
 
-      // A change while hearing Before: back to After, with the whole draft
+      // A change while hearing Before: back to After
       tab('before').click();
       fireEvent.change(document.querySelector('[data-ref="pan"]'), { target: { value: '-50' } });
-      expect(mockZone.preview).toHaveBeenLastCalledWith({ gain: 0.5012, pan: -0.5 });
+      expect(mockZone.preview).toHaveBeenLastCalledWith({ pan: -0.5 });
+      expect(audioEngine.hear).toHaveBeenLastCalledWith('after');
       expect(tab('after').getAttribute('aria-selected')).toBe('true');
+      expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_AFTER);
+    });
+
+    it("shows Match loudness's offset after what is heard, for the compared clip only", () => {
+      const $hearing = () => document.querySelector('[data-ref="hearing"]').textContent;
+      fireEvent.input(document.querySelector('[data-ref="gain"]'), { target: { value: '6' } });
+      const report = loudness =>
+        engine.listeners.forEach(listener =>
+          listener({
+            clips: {},
+            compare: { clipId: mockZone.getId(), hearing: 'after', match: true, loudness }
+          })
+        );
+
+      report({ state: 'pending', down: null, db: 0, before: null, after: null });
+      expect($hearing()).toBe(
+        `${LABEL.INSPECTOR_HEARING_AFTER} · ${LABEL.INSPECTOR_MATCH_PENDING}`
+      );
+      report({ state: 'ready', down: 'after', db: -6.02, before: -20, after: -13.98 });
+      expect($hearing()).toBe(`${LABEL.INSPECTOR_HEARING_AFTER} · After −6.0 dB to match`);
+      // Another clip compared, or none: no line
+      engine.listeners.forEach(listener => listener({ clips: {}, compare: null }));
       expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_AFTER);
     });
 
@@ -469,6 +506,8 @@ describe('Inspector', () => {
       document.querySelector('[data-ref="cancelBtn"]').click();
 
       expect(mockZone.revert).toHaveBeenCalledTimes(1);
+      // The compare ends: one voice again
+      expect(audioEngine.compare).toHaveBeenLastCalledWith(null);
       expect(canApply()).toBe(false);
       expect(document.querySelector('[data-ref="gainValue"]').textContent).toBe('0.0 dB');
 

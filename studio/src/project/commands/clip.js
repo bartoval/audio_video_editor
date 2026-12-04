@@ -35,7 +35,10 @@ const STRETCH = number('output length / region length; 2 = twice as long', {
   maximum: LIMITS.MAX_STRETCH
 });
 const PITCH = number('semitones', { minimum: LIMITS.MIN_PITCH, maximum: LIMITS.MAX_PITCH });
-const GAIN = number('0 (silent) to 1 (as recorded)', { minimum: 0, maximum: 1 });
+const GAIN = number('linear: 0 (silent), 1 (as recorded), up to 3.981 (+12 dB)', {
+  minimum: 0,
+  maximum: LIMITS.MAX_GAIN
+});
 const PAN = number('-1 (left) to 1 (right)', { minimum: -1, maximum: 1 });
 const PIECE_IDS = list('optional: ids for the two new clips', string('id'));
 const EQ = {
@@ -163,7 +166,9 @@ const invalidPitch = pitch =>
 
 /** @param {unknown} gain */
 const invalidGain = gain =>
-  isFiniteNumber(gain) && gain >= 0 && gain <= 1 ? null : 'gain must be 0 to 1';
+  isFiniteNumber(gain) && gain >= 0 && gain <= LIMITS.MAX_GAIN
+    ? null
+    : 'gain must be 0 to 3.981 (+12 dB)';
 
 /** @param {unknown} pan */
 const invalidPan = pan =>
