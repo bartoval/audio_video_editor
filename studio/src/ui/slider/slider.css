@@ -160,8 +160,6 @@
   height: var(--control-sm);
   margin-top: calc(var(--control-sm) / -2);
   border-radius: var(--radius-1);
-  background: var(--glass-well);
-  box-shadow: var(--glass-well-shadow);
   transition: box-shadow var(--motion-fast) var(--ease-enter);
 }
 

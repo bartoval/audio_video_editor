@@ -35,7 +35,7 @@ export function createFader($input, { origin, $value, parse = parseNumber } = {}
   const $fader = document.createElement('span');
   $fader.className = 'fader';
   $fader.innerHTML =
-    '<span class="fader__track"></span><span class="fader__fill"></span>' +
+    '<span class="fader__track surface surface--well"></span><span class="fader__fill"></span>' +
     '<span class="fader__origin"></span><span class="fader__edge"></span>';
   $input.replaceWith($fader);
   // First, so its states can light the parts after it

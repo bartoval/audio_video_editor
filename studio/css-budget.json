@@ -3,5 +3,8 @@
   "important": 1,
   "backdropFilter": 1,
   "deepSelectors": 1,
-  "rawMotion": 5
+  "rawMotion": 5,
+  "rawFontSizes": 27,
+  "uiOverrides": 5,
+  "rawSurfaces": 32
 }

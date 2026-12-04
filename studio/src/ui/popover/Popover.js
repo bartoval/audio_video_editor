@@ -48,7 +48,9 @@ export function createPopover({
 }) {
   const el = document.createElement('div');
   el.id = `popover-${++count}`;
-  el.className = ['popover floating', className].filter(Boolean).join(' ');
+  el.className = ['popover floating surface surface--floating', className]
+    .filter(Boolean)
+    .join(' ');
   el.setAttribute('popover', 'auto');
   el.setAttribute('role', role);
   if (label) el.setAttribute('aria-label', label);

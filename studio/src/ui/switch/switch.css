@@ -65,8 +65,8 @@
   background: var(--glass-control);
   border-radius: var(--radius-1);
   box-shadow:
-    inset 0 1px 0 var(--border-strong),
-    0 0 0 1px var(--border-subtle);
+    var(--glass-control-highlight),
+    0 0 0 1px var(--glass-control-edge);
   transition:
     box-shadow var(--motion-base) var(--ease-enter),
     transform var(--motion-fast) var(--ease-enter);

@@ -18,7 +18,7 @@ export default class TrackView extends ZoneView {
     const { id, groupId } = this._config;
 
     return `
-      <div class="zone track-content" data-zone-group="${groupId}" data-zone-id="${id}" data-testid="track-item">
+      <div class="zone track-content surface surface--clip" data-zone-group="${groupId}" data-zone-id="${id}" data-testid="track-item">
         <div data-ref="content" class="zone-content" data-zone-id="${id}"></div>
         <div data-ref="label" class="track-label">
           <span data-ref="muted" class="track-label__muted" hidden>${icon('volume-mute-fill')}</span>

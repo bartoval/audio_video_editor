@@ -17,10 +17,6 @@
   flex-direction: column;
   overflow: hidden;
   align-self: stretch;
-  background: var(--surface-panel);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-4);
-  box-shadow: var(--elevation-2);
 }
 
 /* A video project without its video yet: as tall as the empty preview (300px) and its player */
@@ -28,12 +24,10 @@
   height: 430px;
 }
 
-/* A music project: the whole column, over the player */
+/* A music project: the whole column */
 .studio--music .studio-library {
   flex: 1 1 auto;
   min-width: 0;
-  border-bottom-right-radius: 0;
-  border-bottom-left-radius: 0;
 }
 
 .studio-library > .library {
@@ -84,11 +78,6 @@
 
 .library-toolbar {
   padding-bottom: var(--space-3);
-}
-
-/* Icon and text in the toolbar buttons */
-.library-toolbar .button {
-  gap: var(--space-1);
 }
 
 /* Import buttons: icons only when the panel is narrow */

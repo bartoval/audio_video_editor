@@ -1,0 +1,118 @@
+/* Surface: the material a part of the interface is made of, by role. Components pick a role and
+   never compose backgrounds, borders or shadows of their own, so the look changes here and in
+   the tokens only (ADR 025).
+     --window    a region of the app: player, side panel, timeline
+     --floating  what floats over the page: tooltips, popovers, menus (the only blurred glass)
+     --card      a group inside a window: a lighter veil
+     --well      what sits into a window: tracks of faders, waveforms, wells of tools
+     --clip      a clip: glass tinted with --clip-hue, set by its row; .is-selected, .is-muted
+     --tinted    with any role: the waveforms inside take --clip-hue (a well showing a clip)
+   A ring of light is drawn as its own layer (::before), so its gradient never tints the glass:
+   a component never adds a ::before to a window, floating, card or clip. */
+/* A clip's hue is set by what holds it (the timeline row); quiet grey if nothing does */
+:root {
+  --clip-hue: var(--text-subtle);
+}
+
+.surface {
+  position: relative;
+}
+
+/* Only the roles with a ring draw one: a well keeps its ::before free for the component */
+:where(.surface--window, .surface--floating, .surface--card, .surface--clip)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--surface-rim);
+  mask:
+    linear-gradient(black 0 0) content-box,
+    linear-gradient(black 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.surface--window {
+  --surface-rim: var(--glass-rim);
+
+  background: var(--glass-window);
+  border-radius: var(--radius-4);
+  box-shadow: var(--elevation-window);
+}
+
+.surface--floating {
+  --surface-rim: var(--glass-rim);
+
+  background: var(--glass-window);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--elevation-floating);
+}
+
+.surface--card {
+  --surface-rim: var(--glass-raised-rim);
+
+  background: var(--glass-raised);
+  border-radius: var(--radius-3);
+}
+
+.surface--well {
+  background: var(--glass-well);
+  border-radius: var(--radius-2);
+  box-shadow: var(--glass-well-shadow);
+}
+
+.surface--clip {
+  --surface-rim: linear-gradient(
+    170deg,
+    color-mix(in srgb, var(--clip-hue) 85%, white),
+    color-mix(in srgb, var(--clip-hue) 30%, transparent) 50%,
+    color-mix(in srgb, var(--clip-hue) 55%, transparent)
+  );
+  --clip-tint: 24%;
+
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--clip-hue) var(--clip-tint), var(--glass-clip-base)),
+    color-mix(in srgb, var(--clip-hue) 8%, var(--glass-clip-base))
+  );
+  border-radius: var(--radius-2);
+  transition:
+    --clip-tint var(--motion-fast) var(--ease-enter),
+    box-shadow var(--motion-base) var(--ease-enter);
+}
+
+/* Waveforms inside take the clip's hue and glow: in a clip, or in a well that shows one */
+.surface--clip,
+.surface--tinted {
+  --waveform-tint: var(--clip-hue);
+  --waveform-glow: drop-shadow(0 0 3px color-mix(in srgb, var(--clip-hue) 55%, transparent));
+}
+
+.surface--clip:hover {
+  --clip-tint: 32%;
+}
+
+.surface--clip.is-selected {
+  box-shadow: var(--clip-selected-glow);
+}
+
+/* Muted: it plays nothing. The hue gone, hatched like a disabled control, the waveform faint */
+.surface--clip.is-muted {
+  --clip-hue: var(--text-faint);
+  --waveform-glow: opacity(0.25);
+
+  background-image:
+    repeating-linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--text-faint) 14%, transparent) 0 2px,
+      transparent 2px 9px
+    ),
+    linear-gradient(var(--glass-clip-base), var(--glass-clip-base));
+}
+
+@property --clip-tint {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 24%;
+}

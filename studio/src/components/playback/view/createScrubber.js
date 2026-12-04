@@ -23,7 +23,7 @@ export function createScrubber($parent) {
   const $el = createElement('div', {
     className: 'scrubber-track',
     html: `
-      <div data-ref="bar" class="scrubber-bar"></div>
+      <div data-ref="bar" class="scrubber-bar surface surface--well"></div>
       <div data-ref="handle" class="scrubber-handle"></div>
     `,
     parent: $parent
@@ -46,6 +46,7 @@ export function createScrubber($parent) {
     const handlePos = clamp(posX - halfHandle, 0, layout.width - layout.handleSize);
 
     applyTransform3d($handle, handlePos, 0, 0);
+    $bar.style.setProperty('--scrubber-progress', String(layout.width ? posX / layout.width : 0));
   };
 
   const posXToTime = posX => {

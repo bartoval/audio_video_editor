@@ -24,7 +24,7 @@ export default class SuperZoomPopup extends View {
 
   render() {
     this.$node = document.createElement('div');
-    this.$node.className = 'superzoom-popup hide';
+    this.$node.className = 'superzoom-popup surface surface--floating hide';
     this.$node.innerHTML = `
       <div class="superzoom-header">
         <span class="superzoom-time">00:00.000</span>

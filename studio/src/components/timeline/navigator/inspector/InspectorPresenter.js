@@ -3,7 +3,8 @@ import uiStore from '../../../../store/uiStore';
 import * as EventService from '../../../../services/EventService';
 import { EVENT, NOTIFY_TYPE } from '../../../../config/constants';
 import InspectorView from './InspectorView';
-import { project } from '../../../../project';
+import { project, selectors } from '../../../../project';
+import { clipHue } from '../../../../ui';
 import ClipPreview from './ClipPreview';
 import { EqPresenter } from '../eq';
 import { batch, computed, fromStore, signal } from '../../../../lib/signal';
@@ -428,6 +429,9 @@ export default class InspectorPresenter {
     });
 
     this.#view?.setWaveformDuration(zone.getDuration?.() ?? 0);
+    this.#view?.setClipHue(
+      clipHue(selectors.rowIndex(project.getProject(), zone.getClip?.()?.rowId))
+    );
 
     // Signals: the EQ changes only if these do
     batch(() => {

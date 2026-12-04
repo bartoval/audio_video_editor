@@ -1,6 +1,7 @@
 /* Waveform: min/max columns of an audio source; set the custom properties to restyle */
 .waveform {
-  --waveform-color: var(--waveform);
+  /* A surface around it may tint it and make it glow (ui/surface: the clip) */
+  --waveform-color: var(--waveform-tint, var(--waveform));
   --waveform-highlight-color: var(--accent-default);
   --waveform-line-width: 1px;
   --waveform-scale: 1.5;
@@ -11,6 +12,7 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
+  filter: var(--waveform-glow, none);
 }
 
 .waveform__tile {

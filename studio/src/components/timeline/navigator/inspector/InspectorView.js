@@ -189,13 +189,13 @@ export default class InspectorView extends View {
         <p class="inspector-hearing" data-ref="hearing">${LABEL.INSPECTOR_HEARING_CLIP}</p>
         <div class="inspector-body">
           <div class="inspector-strip">
-            <button data-ref="playBtn" class="button button--primary button--icon inspector-play-btn" disabled aria-label="${LABEL.PLAY_PREVIEW}">
+            <button data-ref="playBtn" class="button button--primary button--icon button--play" disabled aria-label="${LABEL.PLAY_PREVIEW}">
               ${icon('play-fill')}
             </button>
-            <div data-ref="waveformContainer" class="inspector-waveform-container"></div>
+            <div data-ref="waveformContainer" class="inspector-waveform-container surface surface--well surface--tinted"></div>
           </div>
           <!-- In the order the sound goes through: the clip, its effects, where it goes -->
-          <section class="inspector-section" aria-labelledby="inspector-clip-heading">
+          <section class="inspector-section surface surface--card" aria-labelledby="inspector-clip-heading">
             <h2 class="inspector-heading" id="inspector-clip-heading">${LABEL.INSPECTOR_CLIP}</h2>
             ${sliderRow('pitch', LABEL.PITCH, { min: -12, max: 12, value: 0, shown: formatPitch(0) })}
             ${sliderRow('speed', LABEL.SPEED, { min: 50, max: 200, value: 100, shown: '100%' })}
@@ -211,14 +211,14 @@ export default class InspectorView extends View {
               ${fadeRow('out', LABEL.FADE_OUT)}
             </div>
           </section>
-          <section class="inspector-section" aria-labelledby="inspector-effects-heading">
+          <section class="inspector-section surface surface--card" aria-labelledby="inspector-effects-heading">
             <div class="inspector-heading-row">
               <h2 class="inspector-heading" id="inspector-effects-heading">${LABEL.INSPECTOR_EFFECTS}</h2>
               <span class="inspector-note">${LABEL.INSPECTOR_SIGNAL_ORDER}</span>
             </div>
             <div data-ref="eq"></div>
           </section>
-          <section class="inspector-section" aria-labelledby="inspector-output-heading">
+          <section class="inspector-section surface surface--card" aria-labelledby="inspector-output-heading">
             <h2 class="inspector-heading" id="inspector-output-heading">${LABEL.INSPECTOR_OUTPUT}</h2>
             ${sliderRow('pan', LABEL.PAN, { min: -100, max: 100, value: 0, shown: LABEL.PAN_CENTER })}
           </section>
@@ -311,7 +311,6 @@ export default class InspectorView extends View {
     this.#$panInput.addEventListener('change', this.#handlePanCommit);
     this.#$panel.addEventListener('change', this.#handleFadeChange);
     this.#$playBtn.addEventListener('click', this.#handlePlayClick);
-    this.#$playBtn.addEventListener('animationend', this.#handlePlayPressed);
     this.#$applyBtn.addEventListener('click', this.#handleApply);
     this.#$cancelBtn.addEventListener('click', this.#handleCancel);
     this.#$fadesToggle.addEventListener('click', this.#handleFadesToggle);
@@ -333,7 +332,6 @@ export default class InspectorView extends View {
     this.#$panInput?.removeEventListener('change', this.#handlePanCommit);
     this.#$panel?.removeEventListener('change', this.#handleFadeChange);
     this.#$playBtn?.removeEventListener('click', this.#handlePlayClick);
-    this.#$playBtn?.removeEventListener('animationend', this.#handlePlayPressed);
     this.#$applyBtn?.removeEventListener('click', this.#handleApply);
     this.#$cancelBtn?.removeEventListener('click', this.#handleCancel);
     this.#$fadesToggle?.removeEventListener('click', this.#handleFadesToggle);
@@ -367,6 +365,15 @@ export default class InspectorView extends View {
   /** @param {number} duration - the clip's length in seconds */
   setWaveformDuration(duration) {
     this.#waveform?.setRange(0, duration);
+  }
+
+  /** @param {string} hue - the clip's --clip-hue, its row's (ui clipHue) */
+  setClipHue(hue) {
+    if (!this.#$panel || this.#$panel.style.getPropertyValue('--clip-hue') === hue) return;
+
+    this.#$panel.style.setProperty('--clip-hue', hue);
+    // The waveform reads its colour when it draws
+    this.#waveform?.refresh();
   }
 
   /** The clip's audio changed: draw it again */
@@ -460,7 +467,7 @@ export default class InspectorView extends View {
     if ($icon) {
       setIcon($icon, isPlaying ? 'pause-fill' : 'play-fill');
     }
-    this.#$playBtn?.classList.toggle('is-playing', isPlaying);
+    this.#$playBtn?.classList.toggle('is-active', isPlaying);
   }
 
   setLoadingState(isLoading) {
@@ -540,16 +547,7 @@ export default class InspectorView extends View {
   };
 
   #handlePlayClick = () => {
-    // The press answers at once, before the audio starts (ADR 020: only a gesture springs)
-    this.#$playBtn.classList.remove('is-pressed');
-    void this.#$playBtn.offsetWidth;
-    this.#$playBtn.classList.add('is-pressed');
     this.#onPlayClick();
-  };
-
-  #handlePlayPressed = (/** @type {AnimationEvent} */ event) => {
-    if (event.animationName === 'inspector-play-press')
-      this.#$playBtn.classList.remove('is-pressed');
   };
 
   #handleApply = () => {

@@ -8,22 +8,15 @@
   display: flex;
   align-items: center;
   cursor: pointer;
-  background: var(--surface-panel);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-3);
-  box-shadow: var(--elevation-2);
-  padding: 6px 10px;
+  padding: 6px 0;
 }
 
 .scrubber-bar {
   position: relative;
   width: 100%;
-  height: 24px;
-  background: var(--surface-groove);
+  height: 10px;
   border-radius: var(--radius-full);
   cursor: pointer;
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--shadow-groove);
 }
 
 .scrubber-bar::before {
@@ -36,27 +29,30 @@
   cursor: pointer;
 }
 
+/* What has played: a trail of light up to the handle */
+.scrubber-bar::after {
+  content: '';
+  position: absolute;
+  inset: 2px auto 2px 0;
+  width: calc(var(--scrubber-progress, 0) * 100%);
+  border-radius: inherit;
+  background: var(--accent-neon-trail);
+  box-shadow: var(--accent-neon-trail-glow);
+  pointer-events: none;
+}
+
 .scrubber-handle {
   position: absolute;
   top: 50%;
   width: 20px;
   height: 20px;
   margin-top: -10px;
-  background: var(--accent-raised-round);
-  border: 2px solid var(--accent-default);
+  background: var(--accent-neon-knob);
   border-radius: 50%;
   cursor: grab;
   z-index: 10;
   will-change: transform;
-  box-shadow: var(--accent-bevel), var(--shadow-handle), var(--shadow-glow);
-}
-
-.scrubber-handle:hover {
-  transform: scale(1.1);
-  box-shadow:
-    var(--accent-bevel),
-    var(--shadow-handle-hover),
-    0 0 24px var(--accent-glow-value);
+  box-shadow: var(--accent-neon-knob-glow);
 }
 
 .scrubber-handle:active {
@@ -73,24 +69,17 @@
   cursor: pointer;
 }
 
-/* Player panel (aligns with library/panels) */
+/* Player panel: the foot of the preview's window */
 .player-panel {
   flex-shrink: 0;
   width: 100%;
   padding: var(--space-3);
-  background: var(--surface-panel);
-  border: 1px solid var(--border-subtle);
-  border-top: 0;
-  border-radius: 0 0 var(--radius-4) var(--radius-4);
-  box-shadow: var(--elevation-2);
   color: var(--text-default);
 }
 
-/* A bar of controls over a timeline (music projects): a card of its own, compact */
+/* A bar of controls over a timeline (music projects): a window of its own, compact */
 .player-panel--bar {
   padding: var(--space-2) var(--space-3);
-  border-top: 1px solid var(--border-subtle);
-  border-radius: var(--radius-4);
 }
 
 /* Dragging state - highlight timeline drop zone */

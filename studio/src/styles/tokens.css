@@ -43,6 +43,8 @@
   --red-400: #ff6363;
   --green-400: #5bd99a;
   --amber-400: #fbbf24;
+  --coral-400: #ff8f6b;
+  --rose-400: #f472b6;
 
   /* Scales */
   --space-1: 4px;
@@ -72,6 +74,11 @@
 
   /* Surfaces: app background < panel < raised; inset sits inside a panel */
   --surface-app: var(--gray-950);
+  /* Faint light behind the windows, so their glass has something to show */
+  --surface-app-backdrop:
+    radial-gradient(80% 60% at 70% 0%, rgba(var(--iris-500-rgb), 0.08), transparent 60%),
+    radial-gradient(60% 50% at 0% 100%, rgba(94, 234, 212, 0.05), transparent 60%),
+    var(--surface-app);
   --surface-panel: var(--gray-750);
   --surface-inset: var(--gray-900);
   --surface-raised: var(--gray-550);
@@ -121,7 +128,6 @@
 
   --waveform: var(--gray-400);
   --waveform-strong: #a3abb6;
-  --waveform-selected: #d0d5dc;
 
   --elevation-1: 0 1px 2px rgba(0, 0, 0, 0.25);
   --elevation-2: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 10px 30px rgba(0, 0, 0, 0.22);
@@ -167,16 +173,28 @@
   --accent-neon-glow-pressed:
     0 0 0 1px rgba(var(--iris-500-rgb), 0.45), 0 0 8px rgba(var(--iris-500-rgb), 0.5),
     inset 0 0 18px rgba(var(--iris-500-rgb), 0.6);
+  /* The playhead and what plays: a lit knob on a line of light, its trail fading behind it */
+  --accent-neon-knob: radial-gradient(
+    circle at 35% 30%,
+    var(--iris-100),
+    var(--accent-default) 60%
+  );
+  --accent-neon-knob-glow: 0 0 12px rgba(var(--iris-500-rgb), 0.8);
+  --accent-neon-line: linear-gradient(180deg, var(--iris-200), var(--accent-default));
+  --accent-neon-line-glow:
+    0 0 8px rgba(var(--iris-500-rgb), 0.9), 0 0 20px rgba(var(--iris-500-rgb), 0.4);
+  --accent-neon-trail: linear-gradient(
+    90deg,
+    rgba(var(--iris-500-rgb), 0.3),
+    rgba(var(--iris-500-rgb), 0.8)
+  );
+  --accent-neon-trail-glow: 0 0 10px rgba(var(--iris-500-rgb), 0.6);
 
-  /* Glass controls: a light veil with a ring of light, the same material as the windows */
+  /* Glass controls: a light veil with a thin edge, the same material as the windows */
   --glass-control: linear-gradient(rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.025));
   --glass-control-hover: linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.05));
-  --glass-control-rim: linear-gradient(
-    170deg,
-    rgba(255, 255, 255, 0.34),
-    rgba(255, 255, 255, 0.06) 60%,
-    rgba(255, 255, 255, 0.12)
-  );
+  --glass-control-edge: rgba(255, 255, 255, 0.1);
+  --glass-control-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
   --font-sans:
     'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
@@ -216,6 +234,18 @@
     rgba(255, 255, 255, 0.04) 50%,
     rgba(255, 255, 255, 0.08)
   );
+  /* Under a clip's tint: the glass a clip is made of */
+  --glass-clip-base: rgba(20, 22, 26, 0.6);
+  /* Each row of the timeline has a hue: its clips are glass of that colour, waveform included */
+  --track-hue-1: var(--teal-300);
+  --track-hue-2: var(--coral-400);
+  --track-hue-3: var(--amber-400);
+  --track-hue-4: var(--blue-400);
+  --track-hue-5: var(--green-400);
+  --track-hue-6: var(--rose-400);
+  --clip-selected-glow:
+    0 0 0 1.5px var(--accent-neon-edge), 0 0 16px rgba(var(--iris-500-rgb), 0.45),
+    0 8px 18px rgba(0, 0, 0, 0.35);
   --glass-well: linear-gradient(180deg, rgba(0, 0, 0, 0.24), rgba(0, 0, 0, 0.12));
   --glass-well-shadow:
     inset 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.08);

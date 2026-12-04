@@ -29,10 +29,6 @@
 .studio:not(.has-video) .video-uploader {
   position: relative;
   height: 300px;
-  background: var(--surface-panel);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-4) var(--radius-4) 0 0;
-  box-shadow: var(--elevation-2);
 }
 
 .studio:not(.has-video) .video-empty-state {
@@ -248,9 +244,6 @@
   min-height: 200px;
   min-width: 300px;
   max-height: 100%;
-  background: var(--surface-panel);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--elevation-2);
   border-radius: var(--radius-4) var(--radius-4) 0 0;
   position: relative;
   will-change: width, height;

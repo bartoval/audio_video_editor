@@ -12,6 +12,7 @@
 @import './fonts.css' layer(base);
 @import './tokens.css' layer(base);
 @import './base.css' layer(base);
+@import '../ui/surface/surface.css' layer(ui);
 @import '../ui/button/button.css' layer(ui);
 @import '../ui/icon/icon.css' layer(ui);
 @import '../ui/slider/slider.css' layer(ui);

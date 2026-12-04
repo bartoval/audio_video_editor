@@ -56,7 +56,7 @@ export function wheelDeltaInPixels(event) {
  */
 export function createNavigatorView($parent, options) {
   const timeline = document.createElement('div');
-  timeline.className = 'timeline';
+  timeline.className = 'timeline surface surface--window';
   timeline.innerHTML = `
     <div class="timeline-dock" role="toolbar" aria-label="${LABEL.TIMELINE_TOOLS}" data-testid="timeline-dock">
       <div class="toolbar-group timeline-options" role="group" aria-label="${LABEL.TIMELINE_OPTIONS}">
@@ -68,11 +68,11 @@ export function createNavigatorView($parent, options) {
         </button>
       </div>
       <div class="timeline-zoom" role="group" aria-label="${LABEL.ZOOM}">
-        <button type="button" class="button button--ghost timeline-zoom__btn" data-zoom="out" data-tooltip="${LABEL.ZOOM_OUT_HINT}" aria-label="${LABEL.ZOOM_OUT}">
+        <button type="button" class="button button--icon timeline-zoom__btn" data-zoom="out" data-tooltip="${LABEL.ZOOM_OUT_HINT}" aria-label="${LABEL.ZOOM_OUT}">
           ${icon('dash-lg')}
         </button>
-        <button type="button" class="button button--ghost timeline-zoom__btn timeline-zoom__fit" data-zoom="fit" data-tooltip="${LABEL.ZOOM_FIT_HINT}">${LABEL.ZOOM_FIT}</button>
-        <button type="button" class="button button--ghost timeline-zoom__btn" data-zoom="in" data-tooltip="${LABEL.ZOOM_IN_HINT}" aria-label="${LABEL.ZOOM_IN}">
+        <button type="button" class="button timeline-zoom__btn timeline-zoom__fit" data-zoom="fit" data-tooltip="${LABEL.ZOOM_FIT_HINT}">${LABEL.ZOOM_FIT}</button>
+        <button type="button" class="button button--icon timeline-zoom__btn" data-zoom="in" data-tooltip="${LABEL.ZOOM_IN_HINT}" aria-label="${LABEL.ZOOM_IN}">
           ${icon('plus-lg')}
         </button>
       </div>

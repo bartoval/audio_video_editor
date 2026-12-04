@@ -10,14 +10,16 @@ import { createEq } from '../../../../../project/eq';
 vi.mock('../../../../../services/local/LocalMedia', () => ({
   audioRecord: vi.fn(async () => ({ metadata: { name: 'take 3', filename: 'take 3.wav' } }))
 }));
-vi.mock('../../../../../project', () => ({
+vi.mock('../../../../../project', async () => ({
   project: {
     execute: vi.fn(() => ({ ok: true })),
     transaction: vi.fn((_label, change) => {
       change();
       return { ok: true };
-    })
-  }
+    }),
+    getProject: vi.fn(() => ({ rows: [{ id: 'row-a' }, { id: 'row-b' }], clips: {} }))
+  },
+  selectors: await vi.importActual('../../../../../project/selectors')
 }));
 const sent = () => project.execute.mock.calls.map(([command]) => command);
 
@@ -87,6 +89,27 @@ describe('Inspector', () => {
     vi.restoreAllMocks();
     project.execute.mockClear();
     project.transaction.mockClear();
+  });
+
+  describe('clip hue', () => {
+    it("shows the clip's waveform in the hue of its row", () => {
+      inspector = new Inspector($container);
+      inspector.open();
+      inspector.set({
+        getSelected: () =>
+          createMockZone({
+            getClip: () => ({ rowId: 'row-b', audioId: 'take-3', source: { start: 0, end: 20 } })
+          })
+      });
+
+      const $panel = /** @type {HTMLElement} */ (document.querySelector('.inspector-panel'));
+      expect($panel.style.getPropertyValue('--clip-hue')).toBe('var(--track-hue-2)');
+      expect(
+        document
+          .querySelector('.inspector-waveform-container')
+          .classList.contains('surface--tinted')
+      ).toBe(true);
+    });
   });
 
   describe('initialization', () => {
@@ -524,14 +547,14 @@ describe('Inspector', () => {
       inspector.set({ getSelected: () => zone });
     });
 
-    it('answers the press at once, and stays lit while the preview plays', async () => {
-      await play();
+    it('is the design system play, lit while the preview plays', async () => {
+      expect($playBtn().classList.contains('button--play')).toBe(true);
 
-      expect($playBtn().classList.contains('is-pressed')).toBe(true);
-      expect($playBtn().classList.contains('is-playing')).toBe(true);
+      await play();
+      expect($playBtn().classList.contains('is-active')).toBe(true);
 
       fireEvent.click($playBtn());
-      expect($playBtn().classList.contains('is-playing')).toBe(false);
+      expect($playBtn().classList.contains('is-active')).toBe(false);
     });
 
     it('plays the selected clip alone, from its start', async () => {

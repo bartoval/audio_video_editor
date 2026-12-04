@@ -1,5 +1,6 @@
 export { icon, iconCursor, setIcon } from './icon/Icon';
 export { buttonClass } from './button/Button';
+export { clipHue } from './surface/clipHue';
 export { startDrag } from './drag/startDrag';
 export { createTabs } from './tabs/Tabs';
 export { createFader } from './slider/Fader';

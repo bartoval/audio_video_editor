@@ -62,7 +62,7 @@ export function createClipToolbarView($parent, { mode, onToggle }) {
   el.setAttribute('role', 'group');
   el.setAttribute('aria-label', LABEL.CLIP_TOOLS);
   el.innerHTML = `
-    <div class="toolbar-group toolbar-group--modes">
+    <div class="toolbar-group toolbar-group--modes surface surface--well">
       ${TOOLS.map(
         tool => `
         <button type="button" data-tool="${tool.tool}" class="button button--ghost toolbar-btn" data-tooltip="${tool.tooltip}" aria-pressed="false">

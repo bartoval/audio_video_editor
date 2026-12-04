@@ -1,6 +1,7 @@
 /** Playback buttons factory - play/pause/stop/skip controls */
-import { createElement, createIconButton, togglePair } from '../../../lib';
-import { CSS_CLASS, PLAYBACK } from '../../../config/ui';
+import { createElement, createIconButton } from '../../../lib';
+import { setIcon } from '../../../ui';
+import { PLAYBACK } from '../../../config/ui';
 import { LABEL } from '../../../config/constants';
 
 const { SKIP_SECONDS } = PLAYBACK;
@@ -30,6 +31,8 @@ export function createPlaybackButtons($parent) {
 
   createIconButton({
     variant: 'ghost',
+    size: 'md',
+    iconSize: 'md',
     icon: 'skip-start-fill',
     tooltip: LABEL.REWIND,
     attrs: { 'aria-label': LABEL.REWIND },
@@ -39,6 +42,8 @@ export function createPlaybackButtons($parent) {
 
   createIconButton({
     variant: 'ghost',
+    size: 'md',
+    iconSize: 'md',
     icon: 'skip-backward-fill',
     tooltip: LABEL.SKIP_BACK(SKIP_SECONDS),
     attrs: { 'aria-label': LABEL.SKIP_BACK(SKIP_SECONDS) },
@@ -46,31 +51,23 @@ export function createPlaybackButtons($parent) {
     parent: $el
   });
 
+  // One button plays and pauses, so the press lands on the button that stays (ui button--play)
   const $playBtn = createIconButton({
     variant: 'primary',
     size: 'lg',
     icon: 'play-fill',
+    iconSize: 'lg',
     tooltip: LABEL.PLAY,
     attrs: { 'aria-label': LABEL.PLAY },
-    onClick: handleClick(() => handlers.onPlay?.()),
+    onClick: handleClick(() => (isPlaying ? handlers.onPause?.() : handlers.onPlay?.())),
     parent: $el
   });
-
-  const $pauseBtn = createIconButton({
-    variant: 'primary',
-    size: 'lg',
-    icon: 'pause-fill',
-    tooltip: LABEL.PAUSE,
-    attrs: { 'aria-label': LABEL.PAUSE },
-    onClick: handleClick(() => handlers.onPause?.()),
-    parent: $el
-  });
-  $pauseBtn.classList.add(CSS_CLASS.HIDE);
-  $playBtn.classList.add('transport-play');
-  $pauseBtn.classList.add('transport-play');
+  $playBtn.classList.add('button--play');
 
   createIconButton({
     variant: 'ghost',
+    size: 'md',
+    iconSize: 'md',
     icon: 'stop-fill',
     tooltip: LABEL.STOP,
     attrs: { 'aria-label': LABEL.STOP },
@@ -80,6 +77,8 @@ export function createPlaybackButtons($parent) {
 
   createIconButton({
     variant: 'ghost',
+    size: 'md',
+    iconSize: 'md',
     icon: 'skip-forward-fill',
     tooltip: LABEL.SKIP_FORWARD(SKIP_SECONDS),
     attrs: { 'aria-label': LABEL.SKIP_FORWARD(SKIP_SECONDS) },
@@ -89,6 +88,8 @@ export function createPlaybackButtons($parent) {
 
   createIconButton({
     variant: 'ghost',
+    size: 'md',
+    iconSize: 'md',
     icon: 'skip-end-fill',
     tooltip: LABEL.GO_TO_END,
     attrs: { 'aria-label': LABEL.GO_TO_END },
@@ -104,6 +105,8 @@ export function createPlaybackButtons($parent) {
 
   const $prevMarkerBtn = createIconButton({
     variant: 'ghost',
+    size: 'md',
+    iconSize: 'md',
     icon: 'chevron-bar-left',
     tooltip: LABEL.PREVIOUS_MARKER_HINT,
     attrs: { 'aria-label': LABEL.PREVIOUS_MARKER, disabled: true },
@@ -113,6 +116,8 @@ export function createPlaybackButtons($parent) {
 
   const $nextMarkerBtn = createIconButton({
     variant: 'ghost',
+    size: 'md',
+    iconSize: 'md',
     icon: 'chevron-bar-right',
     tooltip: LABEL.NEXT_MARKER_HINT,
     attrs: { 'aria-label': LABEL.NEXT_MARKER, disabled: true },
@@ -122,6 +127,8 @@ export function createPlaybackButtons($parent) {
 
   const $loopBtn = createIconButton({
     variant: 'ghost',
+    size: 'md',
+    iconSize: 'md',
     icon: 'repeat',
     tooltip: LABEL.LOOP_MARKERS_HINT,
     attrs: { 'aria-label': LABEL.LOOP_MARKERS, disabled: true },
@@ -137,11 +144,12 @@ export function createPlaybackButtons($parent) {
   };
 
   const updateButtons = () => {
-    if (isPlaying) {
-      togglePair($pauseBtn, $playBtn);
-    } else {
-      togglePair($playBtn, $pauseBtn);
-    }
+    const label = isPlaying ? LABEL.PAUSE : LABEL.PLAY;
+
+    setIcon($playBtn.querySelector('.icon'), isPlaying ? 'pause-fill' : 'play-fill');
+    $playBtn.setAttribute('aria-label', label);
+    $playBtn.setAttribute('data-tooltip', label);
+    $playBtn.classList.toggle('is-active', isPlaying);
   };
 
   return {
