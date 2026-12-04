@@ -3,7 +3,8 @@
 /**
  * Saved projects to the current model (ADR 008). Version 1 is the flat list of
  * timeline clips the app saved until now (`tracks`), with `markers`; version 2 is the project
- * document with pan played by a PannerNode, version 3 by a StereoPannerNode (ADR 015).
+ * document with pan played by a PannerNode, version 3 by a StereoPannerNode; version 4 adds edge
+ * fades, on for every project saved before (ADR 015).
  * @typedef {import('./model').Project} Project
  * @typedef {import('./model').Clip} Clip
  */
@@ -90,7 +91,7 @@ const savedMarkers = (markers = []) =>
     .sort((a, b) => a.time - b.time);
 
 /**
- * @param {Record<string, any>} saved - the project as saved: version 1, 2 or 3
+ * @param {Record<string, any>} saved - the project as saved: version 1 to 4
  * @param {{ video?: Project['video'] }} [facts] - what the loader knows about the video
  * @returns {{ project: Project }} - stored renders of version 1 (derivedId) are not kept:
  *   renders are a cache under ids of their own, made again when first played
@@ -119,6 +120,7 @@ export function migrateProject(saved = {}, { video } = {}) {
         ...createProject(),
         ...document,
         version: PROJECT_VERSION,
+        edgeFades: document.edgeFades ?? true,
         clips,
         markers,
         ...(video !== undefined && { video })

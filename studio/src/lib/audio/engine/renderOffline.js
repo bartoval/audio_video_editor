@@ -43,7 +43,7 @@ export async function renderOffline(mix, { start = 0, end, sampleRate = PROJECT_
         gain: clip.gain,
         pan: clip.pan,
         eq: eqOf(clip),
-        fades: fadesOf(clip)
+        fades: fadesOf(clip, mix.edgeFade ?? 0)
       });
       startClip(nodes, { originFrame: -first, from: start, start: clip.start, sampleRate });
     });

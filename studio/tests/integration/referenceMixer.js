@@ -6,10 +6,12 @@
  * - The clip's audio is its region of the file, from frame round(start × rate) to
  *   round(end × rate); it starts at frame round(clip.start × rate).
  * - Its gain is the clip's gain times its fades: the points of `fadesToVolumeData`, joined by
- *   straight lines, held after the last.
+ *   straight lines, held after the last; with the project's edge fades (`withEdgeFades`, 4 ms)
+ *   unless it turns them off.
  * - Pan is equal-power, as a StereoPannerNode defines it, for one or two channels.
  */
-import { fadesToVolumeData } from '../../src/project/fades';
+import { fadesToVolumeData, withEdgeFades } from '../../src/project/fades';
+import { EDGE_FADE } from '../../src/project/mix';
 
 const toFrames = (seconds, sampleRate) => Math.round(seconds * sampleRate);
 
@@ -67,7 +69,8 @@ export function referenceMix(project, library, { from = 0, to, sampleRate }) {
       file.getChannelData(channel).subarray(first, last)
     );
     const duration = (clip.source.end - clip.source.start) * clip.stretch;
-    const curves = fadesToVolumeData(clip, duration);
+    const edge = project.edgeFades === false ? 0 : EDGE_FADE;
+    const curves = fadesToVolumeData(withEdgeFades(clip, duration, edge), duration);
 
     const startFrame = toFrames(clip.start, sampleRate);
 

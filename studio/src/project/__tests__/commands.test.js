@@ -258,6 +258,21 @@ describe('project commands', () => {
       store.undo();
       expect(project()).toMatchObject({ bpm: 120, video: null });
     });
+
+    it('turns the edge fades off and on again, undoably, and refuses what is not a switch', () => {
+      expect(project().edgeFades).toBe(true);
+
+      run({ type: 'project.setEdgeFades', enabled: false });
+      expect(project().edgeFades).toBe(false);
+      store.undo();
+      expect(project().edgeFades).toBe(true);
+
+      expect(run({ type: 'project.setEdgeFades', enabled: 'no' })).toEqual({
+        ok: false,
+        error: 'project.setEdgeFades: enabled must be true or false'
+      });
+      expect(describeCommands().map(command => command.type)).toContain('project.setEdgeFades');
+    });
   });
 
   it('describes every command callers can use, with a JSON Schema of its arguments', () => {

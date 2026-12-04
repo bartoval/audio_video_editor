@@ -71,7 +71,9 @@ describe('pan of projects saved before version 3', () => {
   for (const audioId of Object.keys(LIBRARY)) {
     for (const pan of [-1, -0.8, -0.3, 0, 0.25, 0.6, 1]) {
       it(`sounds the same migrated: ${audioId} at ${pan}`, async () => {
-        const { project } = migrateProject(savedProject(audioId, pan));
+        const { project: migrated } = migrateProject(savedProject(audioId, pan));
+        // Only the pan is compared: the old player had no edge fades
+        const project = { ...migrated, edgeFades: false };
 
         const before = await renderWithPanner(LIBRARY[audioId], pan);
         const after = await engine.renderOffline(mix(project), { end: 0.5 });

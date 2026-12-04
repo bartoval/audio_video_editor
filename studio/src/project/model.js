@@ -8,7 +8,7 @@
 import { TRACKS } from '../config/constants';
 import { DEFAULT_FADE_CURVE, FADE_CURVES } from './fades';
 
-/** @typedef {'linear' | 'log' | 's'} FadeCurve */
+/** @typedef {import('./fades').FadeCurve} FadeCurve */
 
 /**
  * @typedef {Object} Clip
@@ -40,16 +40,18 @@ import { DEFAULT_FADE_CURVE, FADE_CURVES } from './fades';
 
 /**
  * @typedef {Object} Project
- * @property {3} version - 3: pan is a StereoPannerNode position (ADR 015)
+ * @property {4} version - 3: pan is a StereoPannerNode position; 4: edge fades (ADR 015)
  * @property {{ duration: number, displayAspectRatio: string } | null} video - facts of the
  *   video file, read from it when the project opens (not saved)
  * @property {number} bpm
  * @property {Array<{ id: string }>} rows - in display order
  * @property {Record<string, Clip>} clips
  * @property {Marker[]} markers - by time
+ * @property {boolean} edgeFades - a short fade at each clip edge with a shorter one, so that no
+ *   cut clicks (ADR 015)
  */
 
-export const PROJECT_VERSION = 3;
+export const PROJECT_VERSION = 4;
 
 export const LIMITS = {
   MIN_STRETCH: TRACKS.MIN_STRETCH_FACTOR,
@@ -71,7 +73,8 @@ export const createProject = () => ({
   bpm: 120,
   rows: [],
   clips: {},
-  markers: []
+  markers: [],
+  edgeFades: true
 });
 
 /**

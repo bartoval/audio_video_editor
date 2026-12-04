@@ -27,6 +27,8 @@ export const DEFAULT_FADE_CURVE = 'log';
 
 /** Points per second of a fade, as the volume data always had */
 const SAMPLES_PER_SECOND = 100;
+/** Fewest points of a fade: a fade of a few milliseconds keeps the shape of its curve */
+const MIN_POINTS = 16;
 
 /** @type {Fades} */
 export const NO_FADES = {
@@ -58,7 +60,7 @@ export function fadeGain(curve, t) {
  * @returns {VolumeCurve}
  */
 const curveOver = (from, duration, gainAt) => {
-  const count = Math.max(2, Math.ceil(duration * SAMPLES_PER_SECOND) + 1);
+  const count = Math.max(MIN_POINTS, Math.ceil(duration * SAMPLES_PER_SECOND) + 1);
   const times = [];
   const values = new Float32Array(count);
 
@@ -70,6 +72,38 @@ const curveOver = (from, duration, gainAt) => {
 
   return { startTime: from, durationTime: duration, data: { times, values } };
 };
+
+/**
+ * The fades a clip plays with edge fades: each side gets at least `edge` seconds, an equal-power
+ * fade where its own is shorter; a clip shorter than two edges gets half its length on each side.
+ * The edges never give way: when the fades would overlap, the longer one is shortened.
+ * @param {Fades} fades
+ * @param {number} duration - clip seconds
+ * @param {number} edge - seconds; 0: edge fades off
+ * @returns {Fades}
+ */
+export function withEdgeFades(fades, duration, edge) {
+  if (!edge) return fades;
+
+  const length = Math.min(edge, Math.max(0, duration) / 2);
+  const side = (/** @type {number} */ fade, /** @type {FadeCurve} */ curve) =>
+    fade >= length ? { fade, curve } : { fade: length, curve: DEFAULT_FADE_CURVE };
+  const fadeIn = side(fades.fadeIn, fades.fadeInCurve);
+  const fadeOut = side(fades.fadeOut, fades.fadeOutCurve);
+  const overflow = fadeIn.fade + fadeOut.fade - duration;
+
+  if (overflow > 0) {
+    if (fadeIn.fade >= fadeOut.fade) fadeIn.fade -= overflow;
+    else fadeOut.fade -= overflow;
+  }
+
+  return {
+    fadeIn: fadeIn.fade,
+    fadeOut: fadeOut.fade,
+    fadeInCurve: fadeIn.curve,
+    fadeOutCurve: fadeOut.curve
+  };
+}
 
 /**
  * Keep the fades inside the clip: together they cannot be longer than it

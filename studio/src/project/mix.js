@@ -49,6 +49,7 @@ import { clipDuration } from './selectors';
 /**
  * @typedef {Object} Mix
  * @property {1} version
+ * @property {number} edgeFade - seconds of fade at each clip edge whose own is shorter; 0: none
  * @property {Record<string, SourceMix>} sources
  * @property {Record<string, ClipMix>} clips
  * @property {Record<string, BusMix>} buses
@@ -58,6 +59,9 @@ import { clipDuration } from './selectors';
 /** @typedef {{ key: string, source: SourceMix, clip: ClipMix }} ClipEntry */
 
 export const MASTER = 'master';
+
+/** The edge fade, s: long enough to take a step's click away, short enough not to be heard */
+export const EDGE_FADE = 0.004;
 
 /** @type {BusMix} */
 const MASTER_BUS = Object.freeze({ gain: 1, pan: 0, inserts: [], output: null });
@@ -126,5 +130,11 @@ export function mix(project) {
     clips[id] = entry.clip;
   }
 
-  return { version: 1, sources, clips, buses: { [MASTER]: MASTER_BUS } };
+  return {
+    version: 1,
+    edgeFade: project.edgeFades === false ? 0 : EDGE_FADE,
+    sources,
+    clips,
+    buses: { [MASTER]: MASTER_BUS }
+  };
 }

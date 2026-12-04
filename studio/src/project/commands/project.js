@@ -5,7 +5,7 @@
  * @typedef {import('./helpers').CommandDef} CommandDef
  */
 import { isFiniteNumber, LIMITS } from '../model';
-import { number, object, string } from './schema';
+import { boolean, number, object, string } from './schema';
 
 /** @type {Record<string, CommandDef>} */
 export const projectCommands = {
@@ -21,6 +21,18 @@ export const projectCommands = {
     apply: (project, { bpm }) => ({
       project: { ...project, bpm },
       inverse: [{ type: 'project.setBpm', bpm: project.bpm }]
+    })
+  },
+
+  'project.setEdgeFades': {
+    description:
+      'Turn on or off the short fade (4 ms) at each clip edge whose own fade is shorter, so that no cut clicks',
+    schema: object({ enabled: boolean('whether clip edges get the short fade') }),
+    validate: (_project, { enabled }) =>
+      typeof enabled === 'boolean' ? null : 'enabled must be true or false',
+    apply: (project, { enabled }) => ({
+      project: { ...project, edgeFades: enabled },
+      inverse: [{ type: 'project.setEdgeFades', enabled: project.edgeFades }]
     })
   },
 

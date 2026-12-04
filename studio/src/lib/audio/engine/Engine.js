@@ -83,6 +83,8 @@ export class AudioEngine {
   #loader;
   /** @type {Map<string, Voice>} */
   #voices = new Map();
+  /** The mix's edge fade, s */
+  #edgeFade = 0;
   #playing = false;
   /** Timeline time playback starts from, or stood still at */
   #position = 0;
@@ -115,6 +117,7 @@ export class AudioEngine {
    * @param {Mix} mix
    */
   setMix(mix) {
+    this.#edgeFade = mix.edgeFade ?? 0;
     for (const id of this.#voices.keys()) {
       if (!mix.clips[id]) this.#remove(id);
     }
@@ -436,7 +439,7 @@ export class AudioEngine {
       if (eqOf(clip) !== eqOf(before)) nodes.eq.set(eqOf(clip), { smooth: true });
       // The fades again, from where the clip is now
       nodes.volume.setVolumeData(
-        fadesOf(clip),
+        fadesOf(clip, this.#edgeFade),
         voice.clipZero,
         audioContext().currentTime - voice.clipZero
       );
@@ -586,7 +589,7 @@ export class AudioEngine {
       pan: clip.pan,
       eq: eqOf(clip),
       solo: voice.solo,
-      fades: fadesOf(clip)
+      fades: fadesOf(clip, this.#edgeFade)
     });
     voice.clipZero =
       (this.#originFrame + toFrames(clip.start, context.sampleRate)) / context.sampleRate;

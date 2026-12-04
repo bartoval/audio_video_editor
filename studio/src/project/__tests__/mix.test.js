@@ -80,6 +80,11 @@ describe('mix', () => {
     expect(second.clips.b).not.toBe(first.clips.b);
   });
 
+  it('carries the edge fades of the project: 4 ms, or none when it turns them off', () => {
+    expect(mix(projectWith([clip()])).edgeFade).toBe(0.004);
+    expect(mix({ ...projectWith([clip()]), edgeFades: false }).edgeFade).toBe(0);
+  });
+
   it('is plain data', () => {
     const result = mix(projectWith([clip({ eq: createEq(), stretch: 1.2 })]));
 

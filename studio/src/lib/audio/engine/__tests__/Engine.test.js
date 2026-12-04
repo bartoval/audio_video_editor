@@ -211,7 +211,22 @@ describe('AudioEngine', () => {
 
       const { options } = fake.wired[0];
       expect(options).toMatchObject({ gain: 0.7, pan: 0.25, eq, solo: null });
-      expect(options.fades).toHaveLength(1);
+      // The fade-in it has, and an edge fade at its end
+      expect(options.fades.map(curve => curve.durationTime)).toEqual([1, 0.004]);
+    });
+
+    it('gives every clip edge fades, unless the mix turns them off', async () => {
+      const a = clip('a');
+      await engineWith(a);
+      engine.play(0);
+      await settle();
+      expect(fake.wired[0].options.fades.map(curve => curve.durationTime)).toEqual([0.004, 0.004]);
+
+      engine.pause(0);
+      engine.setMix({ ...mixOf(a), edgeFade: 0 });
+      engine.play(0);
+      await settle();
+      expect(fake.wired[1].options.fades).toEqual([]);
     });
 
     it('leaves a muted clip out of the graph, and starts it in step when unmuted', async () => {

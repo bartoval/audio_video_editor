@@ -38,7 +38,7 @@ describe('migrateProject', () => {
       { video: { duration: 30, displayAspectRatio: '16:9' } }
     );
 
-    expect(project.version).toBe(3);
+    expect(project.version).toBe(4);
     expect(project.video).toEqual({ duration: 30, displayAspectRatio: '16:9' });
     expect(project.rows).toEqual([{ id: 'row-2' }, { id: 'row-1' }]);
     expect(project.clips.b).toMatchObject({
@@ -88,7 +88,8 @@ describe('migrateProject', () => {
 
   it('reads the project document a saved state keeps', () => {
     const document = {
-      version: 3,
+      version: 4,
+      edgeFades: true,
       video: null,
       bpm: 100,
       rows: [{ id: 'r' }],
@@ -111,7 +112,8 @@ describe('migrateProject', () => {
 
   it('takes a project of the current version as it is', () => {
     const saved = {
-      version: 3,
+      version: 4,
+      edgeFades: false,
       video: null,
       bpm: 100,
       rows: [{ id: 'r' }],
@@ -135,6 +137,13 @@ describe('migrateProject', () => {
     expect(migrateProject(saved).project.clips.a).toEqual({ ...clip, eq: null });
   });
 
+  it('turns the edge fades on for projects saved before they existed', () => {
+    const saved = { version: 3, rows: [], clips: {}, markers: [] };
+
+    expect(migrateProject(saved).project).toMatchObject({ version: 4, edgeFades: true });
+    expect(migrateProject({ tracks: [] }).project.edgeFades).toBe(true);
+  });
+
   it('moves the pan of version 2 to where a StereoPannerNode sounds the same', () => {
     const clip = pan => ({ id: pan, rowId: 'r', audioId: 'a', start: 0, pan });
     const pans = [-1, -0.8, -0.5, 0, 0.25, 0.5, 1];
@@ -147,7 +156,7 @@ describe('migrateProject', () => {
 
     const { project } = migrateProject(saved);
 
-    expect(project.version).toBe(3);
+    expect(project.version).toBe(4);
     // What the PannerNode at (x, 0, 1 - |x|) played: atan(x / (1 - |x|)) in quarter turns
     expect(pans.map(pan => project.clips[pan].pan)).toEqual([
       -1,
@@ -158,7 +167,7 @@ describe('migrateProject', () => {
       0.5,
       1
     ]);
-    // A project saved again is version 3: its pan is not moved twice
+    // A project saved again is version 4: its pan is not moved twice
     expect(migrateProject(project).project.clips[0.25].pan).toBe(project.clips[0.25].pan);
   });
 });

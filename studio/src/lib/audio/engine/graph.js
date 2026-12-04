@@ -3,7 +3,7 @@
 import Volume from '../nodes/Volume';
 import Pan from '../nodes/Pan';
 import { createEqChain } from '../eq';
-import { fadesToVolumeData } from '../../../project/fades';
+import { fadesToVolumeData, withEdgeFades } from '../../../project/fades';
 
 /**
  * @typedef {import('../../../project/mix').ClipMix} ClipMix
@@ -32,20 +32,25 @@ import { fadesToVolumeData } from '../../../project/fades';
 export const eqOf = clip => clip.inserts.find(insert => insert.type === 'eq')?.params ?? null;
 
 /**
- * The gain envelope of the clip's fades, in seconds from its start
+ * The gain envelope of the clip's fades, in seconds from its start, with the mix's edge fades
  * @param {ClipMix} clip
+ * @param {number} edgeFade - seconds; 0: none
  * @returns {VolumeEnvelope}
  */
-export const fadesOf = clip =>
+export const fadesOf = (clip, edgeFade) =>
   /** @type {VolumeEnvelope} */ (
     /** @type {unknown} */ (
       fadesToVolumeData(
-        {
-          fadeIn: clip.fades.in,
-          fadeOut: clip.fades.out,
-          fadeInCurve: clip.fades.inCurve,
-          fadeOutCurve: clip.fades.outCurve
-        },
+        withEdgeFades(
+          {
+            fadeIn: clip.fades.in,
+            fadeOut: clip.fades.out,
+            fadeInCurve: clip.fades.inCurve,
+            fadeOutCurve: clip.fades.outCurve
+          },
+          clip.duration,
+          edgeFade
+        ),
         clip.duration
       )
     )
