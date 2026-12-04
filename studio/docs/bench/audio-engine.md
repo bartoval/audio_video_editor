@@ -33,11 +33,26 @@ How far the engine (ADR 015: native Web Audio nodes, every source decoded in mem
 
 160 and 320 clips were not run: they need 14.7 and 29.5 GB decoded.
 
+## After each fix (2026-12-04)
+
+The same runs, without the worst case of 40 clips; each on a frozen copy of its commit. Memory, load and play to sound did not change (within 10 ms); muting (B3) and the overload report (B5) change nothing here, the benchmark has no muted clips.
+
+| Profile | EQ | Clips | Before: export · late seconds | B1 analyser only while read | B2 no EQ chain for flat or absent EQ |
+|---|---|---|---|---|---|
+| worst | yes | 20 | 3.7× · 0 | 4.0× · 0 | 4.6× · 0 |
+| worst | no | 20 | 6.5× · 0 | 7.2× · 0 | 11.4× · 0 |
+| worst | yes | 80 | 0.9× · 52 of 52, 7.7 s behind | 1.0× · 19 of 57, 2.2 s behind | 1.1× · 1 of 60, 18 ms behind |
+| worst | no | 80 | 1.6× · 0 | 1.8× · 0 | 2.8× · 0 |
+| spread | yes | 40 | 8.0× · 0 | 8.5× · 0 | 10.1× · 0 |
+| spread | no | 40 | 13.3× · 0 | 14.4× · 0 | 19.0× · 0 |
+
+After B2 a clip without EQ has 4 nodes (source, the fades' gain, its gain, its pan) and costs 0.0044 of real time; with the EQ, 8 nodes and 0.0108. Still about 0.0011–0.0013 per node: the fixes took nodes away, each node costs what it did.
+
 ## Reading
 
 - **Memory grows with project length:** 92 MB per 4-minute stereo stem, all of it held while the project is open, plus about 0.5 GB of browser. 20 clips of 4 minutes take 2.4 GB; the spread project, 40 clips of 30 s, 0.9 GB.
-- **Per clip the cost is mostly fixed per node.** Export time per clip, as a share of real time: 0.0078 without EQ (7 nodes), 0.0140 with it (11 nodes), the same at 20, 40 and 80 clips. A biquad adds about 0.0015, much like any other node (about 0.0011): what a clip costs is mostly the number of its nodes, not the filtering. A single mixing worklet would remove that per-node cost; a native biquad by itself would not get cheaper in WASM.
+- **Per clip the cost is mostly fixed per node.** Export time per clip, as a share of real time: 0.0078 without EQ (7 nodes), 0.0140 with it (11 nodes), the same at 20, 40 and 80 clips; after the fixes 0.0044 (4 nodes) and 0.0108 (8 nodes). A biquad costs about what a gain costs (0.0011–0.0015 a node, about 3 µs per 128-frame block): what a clip costs is mostly the number of its nodes, not the filtering. A single mixing worklet would remove that per-node cost; a native biquad by itself would not get cheaper in WASM.
 - **The audio thread gives out near 1× real time.** At 80 clips with EQ (export 0.9×, so 1.1 of real time needed) playback falls behind every second; at 80 without EQ (0.63 of real time) it keeps up.
 - **Clips that are not playing cost little.** The spread project's 40 clips, at most 8 at once, cost 0.125 of real time with EQ, about what 8 clips playing all along cost (0.11): Chrome already skips most of the work of silent nodes.
 - **Starting playback** takes about 170 ms everywhere, 80 ms of it the lookahead.
-- **The export** renders on one thread: 3.7× real time for 20 clips with EQ, below the ≥ 10× target; the spread project reaches 8×.
+- **The export** renders on one thread: 3.7× real time for 20 clips with EQ (4.6× after the fixes), below the ≥ 10× target; the spread project reaches 10.1× after them. `OfflineAudioContext` exists only on the main thread, so it cannot be split across cores.

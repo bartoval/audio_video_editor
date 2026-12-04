@@ -118,7 +118,7 @@ None of these changes a caller:
 2. The engine on today's nodes (`Buffer`, `Volume`, `Pan`, `eq.js`), moved in area by area, the app working and the goldens identical after each: export (`renderOffline`), timeline playback (`setMix`, transport), Inspector previews, library player, decoding; then the rule's test. No audible change.
 3. Pan law, then fades after a seek (section 6).
 4. Reference-mixer and EQ tests (section 5).
-5. A benchmark (manual), results in `docs/bench/audio-engine.md`. Done (2026-12-03): memory grows by 92 MB per 4-minute stereo stem and the audio thread falls behind between 40 and 80 clips with an EQ; streaming comes next.
+5. A benchmark (manual), results in `docs/bench/audio-engine.md`. Done (2026-12-03): memory grows by 92 MB per 4-minute stereo stem and the audio thread falls behind between 40 and 80 clips with an EQ.
 
 ## Built (2026-12-03)
 
@@ -132,6 +132,16 @@ Steps 1 and 2 of the plan are done; the goldens stayed bit-identical after each 
 - **Whole frames.** The engine turns seconds into frames once, to the nearest (`toFrames`: round(seconds × rate)): a clip's start, the region it plays (cropped from round(start × rate) to round(end × rate)) and where playback starts. From there it counts in frames: the play's start time is on a frame, its origin is a whole frame, and every time handed to Web Audio is one division of whole frames. A clip plays its whole audio: its length is no longer rounded to 0.01 s, and a region's end found as offset + duration can no longer lose a sample to floating point. A clip no longer starts between two samples.
 - **Changed on purpose:** the Inspector's preview has the timeline's pan law (`PannerNode`); a play started while a clip is being dragged hears it where it was (it used to follow the drag); a clip whose audio arrives after a pause no longer starts.
 - **The library's player** plays its `<audio>` element; its bars read `tap(element, 'bands')`, which routes the element through the engine's context the first time (`media.js`, internal). `tap()` is the only way to measure what plays: a clip's `'spectrum'`, an element's `'bands'`; no analyser outside the engine's API. `playFile` waits until the player needs more of the engine.
+
+## Measured (2026-12-04)
+
+- **Fewer nodes.** An analyser only while a `tap()` reads the spectrum, no filter for a flat band and no EQ nodes at all when nothing shapes the sound, muted clips out of the graph: a clip without EQ went from 7 nodes to 4, with an EQ from 11 to 8. The export of 20 clips with EQ went from 3.7× to 4.6× real time; 80 clips with EQ now play with 1 late second in 60 (52 before). Each node still costs about 3 µs per 128-frame block, mostly the node's own overhead: the next step on CPU is not more of these fixes but a single mixing worklet. Voice management was dropped: Chrome already skips most of the work of silent nodes (40 spread clips cost about what 8 playing ones do).
+- **Overload is reported.** `status.playback` says each second whether the audio clock fell behind the wall clock or the browser reported glitches (`playoutStats`), and by how much, so the UI can say it.
+- **A master bus**, in playback and in the export, and `tap('master', 'capture')`, which records it (`capture-worklet.js`) with the context frame of each block and the timeline frame it played.
+- **Realtime null test** (`RealtimeNull.integration.test.js`): playing from 0, from inside a fade, after a loop's wrap, with a gain changed while playing and right after an import (audio late), the recording matches `renderOffline` from the same point within one float32 bit (−175 to −178 dB), at the offset the engine reports. Headless Chromium plays to a fake device: this checks the realtime graph, not a real output's timing.
+- **Clicks at clip edges** (`EdgeClicks.integration.test.js`): a clip cut away from a zero crossing, without fades, steps by the full sample there (−13.5 dBFS for a 0.3 sine at its peak, 12 times its steepest slope). Whether to add micro-fades is open.
+- **A/V sync** (`AvSync.integration.test.js`), started as `PlaybackCommands` starts them: the sound comes 135–198 ms after the picture in headless Chromium, steady over a minute. The video starts at once, the audio after its lookahead and the output's latency; nothing makes up for it. To measure on a machine with speakers and a screen; it is what the audio clock as master (section 7) is for.
+- **Resampling** (`Resampling.integration.test.js`), 44.1 to 48 kHz: the browser's decoder reaches THD+N −90 to −67 dB (worst at 20 kHz, image at −71 dB); the stems' resampler (julius' windowed sinc) about −89 dB up to 10 kHz and −102 to −123 dB of image below 15 kHz, but −65 dB at 20 kHz (its cutoff is 20.8 kHz). Neither reaches the −120 dB of a pro resampler.
 
 ## Consequences
 
