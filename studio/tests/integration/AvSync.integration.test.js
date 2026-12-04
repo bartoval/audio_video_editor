@@ -1,0 +1,156 @@
+/**
+ * Audio/video sync baseline (ADR 015): a video with a white flash and an audio clip with a beep at
+ * the same timeline times, started as PlaybackCommands starts them (the video first, then the
+ * engine on the next turn). The beep is found in the engine's master and placed in wall-clock time
+ * with `getOutputTimestamp()`; the flash's frame time comes from `requestVideoFrameCallback`.
+ * Positive: the sound comes after the picture. Measured at the start, after a seek and after a
+ * minute; numbers in .visual/measures/av-sync.json. EBU R37: audio up to 40 ms early, 60 ms late.
+ *
+ * Headless Chromium has no real audio output nor display: these numbers check the method and the
+ * scheduling; the real ones need a machine with speakers and a screen.
+ */
+import { describe, it, expect } from 'vitest';
+import { commands, userEvent } from 'vitest/browser';
+import { BufferTarget, CanvasSource, Output, Quality, WebMOutputFormat } from 'mediabunny';
+import { createClip } from '../../src/project';
+import { PROJECT_VERSION } from '../../src/project/model';
+import { mix } from '../../src/project/mix';
+import { createEngine, PROJECT_RATE } from '../../src/lib/audio/engine';
+
+const RATE = PROJECT_RATE;
+const FPS = 25;
+const SECONDS = 66;
+/** A flash and a beep every ten seconds, from 1 s */
+const MARKS = [1, 11, 21, 31, 41, 51, 61];
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/** The video: black, one white frame at each mark */
+const makeVideo = async () => {
+  const canvas = new OffscreenCanvas(32, 32);
+  const context = canvas.getContext('2d');
+  const output = new Output({ format: new WebMOutputFormat(), target: new BufferTarget() });
+  const source = new CanvasSource(canvas, { codec: 'vp9', quality: new Quality('low') });
+  output.addVideoTrack(source, { frameRate: FPS });
+  await output.start();
+  for (let frame = 0; frame < SECONDS * FPS; frame++) {
+    const flash = MARKS.some(mark => Math.round(mark * FPS) === frame);
+    context.fillStyle = flash ? '#fff' : '#000';
+    context.fillRect(0, 0, 32, 32);
+    await source.add(frame / FPS, 1 / FPS);
+  }
+  await output.finalize();
+  return new Blob([output.target.buffer], { type: 'video/webm' });
+};
+
+/** The audio: silence, a 20 ms beep at 1 kHz at each mark */
+const beeps = new AudioBuffer({ length: SECONDS * RATE, numberOfChannels: 1, sampleRate: RATE });
+MARKS.forEach(mark => {
+  const data = beeps.getChannelData(0);
+  for (let i = 0; i < RATE / 50; i++) {
+    data[Math.round(mark * RATE) + i] = 0.5 * Math.sin((2 * Math.PI * 1000 * i) / RATE);
+  }
+});
+const engine = createEngine({ loader: { loadFromCache: async () => beeps } });
+
+describe('audio/video sync', () => {
+  it('measures the beep against the flash at the start, after a seek and after a minute', async () => {
+    await userEvent.click(document.body);
+    const video = document.createElement('video');
+    video.muted = true;
+    video.src = URL.createObjectURL(await makeVideo());
+    document.body.append(video);
+    await new Promise(resolve => (video.oncanplay = resolve));
+
+    engine.setMix(
+      mix({
+        version: PROJECT_VERSION,
+        video: null,
+        bpm: 120,
+        rows: [{ id: 'r' }],
+        clips: {
+          beeps: createClip({
+            id: 'beeps',
+            rowId: 'r',
+            audioId: 'beeps.wav',
+            source: { start: 0, end: SECONDS }
+          })
+        },
+        markers: []
+      })
+    );
+    await wait(300);
+
+    /** Wall-clock times the flash frames were to be shown, by mark */
+    const shown = new Map();
+    const onFrame = (_, metadata) => {
+      const mark = MARKS.find(at => Math.abs(metadata.mediaTime - at) < 0.5 / FPS);
+      if (mark !== undefined && !shown.has(mark)) shown.set(mark, metadata.expectedDisplayTime);
+      video.requestVideoFrameCallback(onFrame);
+    };
+    video.requestVideoFrameCallback(onFrame);
+
+    const capture = engine.tap('master', 'capture');
+
+    /** Wall-clock times the beeps were heard, by mark, from a recording and its timestamps */
+    const heard = new Map();
+    const listen = async seconds => {
+      await capture.start();
+      await wait(seconds * 1000);
+      const recording = await capture.stop();
+      const stamp = recording.outputTimestamp;
+      let inBeep = false;
+      recording.blocks.forEach(block => {
+        const left = block.channels[0];
+        const loud = left?.some(value => Math.abs(value) > 0.05) ?? false;
+        if (loud && !inBeep) {
+          const onset = left.findIndex(value => Math.abs(value) > 0.05);
+          const contextTime = (block.frame + onset) / RATE;
+          const timeline =
+            (recording.timelineFrame + (block.frame - recording.blocks[0].frame) + onset) / RATE;
+          const mark = MARKS.find(at => Math.abs(timeline - at) < 0.1);
+          if (mark !== undefined && !heard.has(mark)) {
+            heard.set(mark, stamp.performanceTime + (contextTime - stamp.contextTime) * 1000);
+          }
+        }
+        inBeep = loud;
+      });
+    };
+
+    /** Start both as PlaybackCommands does: the video, then the engine on the next turn */
+    const play = from => {
+      video.currentTime = from;
+      video.play();
+      setTimeout(() => engine.play(from), 0);
+    };
+    const pause = at => {
+      video.pause();
+      engine.pause(at);
+    };
+
+    // At the start
+    play(0);
+    await listen(2);
+    pause(2);
+
+    // After a seek
+    play(10.5);
+    await listen(1.5);
+    pause(12);
+
+    // After a minute of playback
+    play(0);
+    await wait(58000);
+    await listen(5);
+    pause(63);
+
+    const offsets = MARKS.filter(mark => heard.has(mark) && shown.has(mark)).map(mark => ({
+      mark,
+      audioAfterVideoMs: heard.get(mark) - shown.get(mark)
+    }));
+    await commands.writeFile(
+      '.visual/measures/av-sync.json',
+      JSON.stringify({ offsets, heard: [...heard.keys()], shown: [...shown.keys()] }, null, 2)
+    );
+    expect(offsets.length).toBeGreaterThan(0);
+  }, 120000);
+});
