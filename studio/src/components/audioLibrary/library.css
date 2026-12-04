@@ -53,6 +53,25 @@
   box-sizing: border-box;
 }
 
+/* Narrow windows. The selectors repeat the ones above so these win by order */
+@media only screen and (max-width: 1280px) {
+  .studio-library,
+  .studio--music .studio-library {
+    min-width: 260px;
+  }
+}
+
+@media only screen and (max-width: 1100px) {
+  .studio-library,
+  .studio--video:not(.has-video) .studio-library,
+  .studio--music .studio-library {
+    width: 100%;
+    min-width: 100%;
+    max-height: none;
+    height: auto;
+  }
+}
+
 /* ----------------------------------------------------------------------------
  * Toolbar and list header
  * ---------------------------------------------------------------------------- */

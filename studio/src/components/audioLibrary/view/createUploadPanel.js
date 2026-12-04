@@ -1,6 +1,7 @@
 import { createElement, formatBytes, show, hide } from '../../../lib';
 import { CSS_CLASS } from '../../../config/ui';
 import { icon } from '../../../ui';
+import { LABEL } from '../../../config/constants';
 
 export function createUploadPanel() {
   const $el = createElement('div', {
@@ -31,7 +32,7 @@ export function createUploadPanel() {
         html: `
           <div class="split split--gap-sm">
             ${icon('file-earmark-music', { className: 'upload-summary__icon' })}
-            <span class="upload-summary__text" data-ref="totalText">Importing 0/${totalFiles}</span>
+            <span class="upload-summary__text" data-ref="totalText">${LABEL.IMPORTING(0, totalFiles)}</span>
           </div>
           <progress class="progress" data-ref="totalBar" max="100" value="0"></progress>
         `,
@@ -52,7 +53,7 @@ export function createUploadPanel() {
             <span class="upload-item__size">${formatBytes(file.size)}</span>
           </div>
           <progress class="progress progress--sm upload-item__bar" data-ref="bar" max="100" value="0"></progress>
-          <span class="upload-item__status" data-ref="status">Queued</span>
+          <span class="upload-item__status" data-ref="status">${LABEL.UPLOAD_QUEUED}</span>
         `,
         parent: $el
       });
@@ -90,9 +91,9 @@ export function createUploadPanel() {
 
       if ($status) {
         const statusMap = {
-          reading: 'Reading…',
-          decoding: 'Decoding…',
-          saving: 'Saving locally…',
+          reading: LABEL.UPLOAD_READING,
+          decoding: LABEL.UPLOAD_DECODING,
+          saving: LABEL.UPLOAD_SAVING,
           uploading: '0%',
           complete: '✓',
           duplicate: '!',
@@ -124,12 +125,12 @@ export function createUploadPanel() {
       const totalProgress = ((completedFiles + currentFileProgress) / totalFiles) * 100;
 
       $totalBar.value = totalProgress;
-      $totalText.textContent = `Importing ${completedFiles + 1}/${totalFiles} (${Math.round(totalProgress)}%)`;
+      $totalText.textContent = `${LABEL.IMPORTING(completedFiles + 1, totalFiles)} (${Math.round(totalProgress)}%)`;
     },
 
     setComplete(successCount, totalFiles) {
       if ($totalText) {
-        $totalText.textContent = `Complete: ${successCount}/${totalFiles}`;
+        $totalText.textContent = LABEL.IMPORT_COMPLETE(successCount, totalFiles);
       }
     }
   };

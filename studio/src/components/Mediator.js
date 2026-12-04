@@ -1,18 +1,13 @@
 // @ts-check
 
 /**
- * Mediator - central coordinator for component communication
- *
- * Implements mediator pattern to decouple components. Handles:
- * - Component registration (video, player, navigator, uploader)
- * - Playback control delegation to PlaybackController
- * - Video loading and lifecycle events
- * - Event bus wiring for cross-component communication
+ * Mediator - opens a project, with its video or audio only, and keeps the timeline as long as
+ * the video, or, without one, as its clips. The video, the player and the navigator register
+ * here; layout and playback hear of them through LayoutManager and PlaybackController.
  */
-import { EVENT, WARNING, audioOnlyDuration } from '../config/constants';
+import { WARNING, audioOnlyDuration } from '../config/constants';
 import LayoutManager from '../services/LayoutManager';
 import PlaybackController from '../services/PlaybackController';
-import * as EventService from '../services/EventService';
 import { uiStore } from '../store';
 import { MasterClock } from '../lib';
 import { migrateProject, project, selectors } from '../project';
@@ -24,13 +19,6 @@ class Mediator {
   #navigator = null;
   /** @type {any} */
   #video = null;
-  /** @type {any} */
-  #uploader = null;
-
-  constructor() {
-    LayoutManager.init();
-    PlaybackController.startLoop();
-  }
 
   /** @param {any} videoInstance */
   registerVideo(videoInstance) {
@@ -50,15 +38,9 @@ class Mediator {
     this.#navigator = navigatorInstance;
     LayoutManager.registerNavigator(navigatorInstance);
     PlaybackController.registerNavigator(navigatorInstance);
-  }
-
-  /** @param {any} uploaderInstance */
-  registerUploader(uploaderInstance) {
-    this.#uploader = uploaderInstance;
-  }
-
-  hasVideo() {
-    return Boolean(project.getProject().video);
+    // Clips added, moved, stretched or removed, an undo, a load: without a video the
+    // timeline follows them
+    project.subscribe(() => this.#fitAudioOnlyDuration());
   }
 
   /**
@@ -91,34 +73,24 @@ class Mediator {
    * @param {(videoFacts: { duration: number, displayAspectRatio: string }) => void} openWith
    */
   async #showVideo(openWith) {
-    try {
-      const { duration, displayAspectRatio } = await this.#video.load();
+    const { duration, displayAspectRatio } = await this.#video.load();
 
-      openWith({ duration, displayAspectRatio });
-      PlaybackController.init(duration);
-      this.#player.init(duration, { displayAspectRatio });
-      await this.#navigator.init(duration);
-      LayoutManager.resize();
+    openWith({ duration, displayAspectRatio });
+    PlaybackController.init(duration);
+    this.#player.init(duration, { displayAspectRatio });
+    await this.#navigator.init(duration);
+    LayoutManager.resize();
 
-      EventService.emitLocal(EVENT.VIDEO_LOADED, { duration });
+    const audioEnd = selectors.projectDuration({ ...project.getProject(), video: null });
 
-      const audioEnd = selectors.projectDuration({ ...project.getProject(), video: null });
-
-      if (audioEnd > duration) {
-        uiStore.actions.pushToast({
-          type: 'warning',
-          msg: WARNING.AUDIO_EXCEEDS_VIDEO
-        });
-      }
-
-      return { success: true };
-    } catch (err) {
-      if (this.#uploader) {
-        EventService.emitLocal(EVENT.VIDEO_DELETED);
-      }
-
-      throw err;
+    if (audioEnd > duration) {
+      uiStore.actions.pushToast({
+        type: 'warning',
+        msg: WARNING.AUDIO_EXCEEDS_VIDEO
+      });
     }
+
+    return { success: true };
   }
 
   /**
@@ -141,37 +113,30 @@ class Mediator {
     return { success: true };
   }
 
+  /** The video file was deleted: the timeline goes on with the clips only */
   onVideoDeleted() {
-    if (this.#navigator) {
-      this.#navigator.setThumbsLoading(true);
-      this.#fitAudioOnlyDuration();
-    }
-
-    if (this.#uploader) {
-      this.#uploader.showEmptyState();
-    }
-
-    // The file is gone: not a change undo could take back
+    this.#navigator?.setThumbsLoading(true);
+    // The file is gone: not a change undo could take back. Without the video the project
+    // change fits the timeline to the clips.
     project.execute({ type: 'project.clearVideo' }, { record: false });
-    EventService.emitLocal(EVENT.VIDEO_DELETED);
-  }
-
-  /** Clips added, moved, resized, stretched or removed: without a video the timeline follows them */
-  onClipsChanged() {
-    if (!this.hasVideo()) {
-      this.#fitAudioOnlyDuration();
-    }
   }
 
   /** Without a video the timeline ends after the last clip of the project */
   #fitAudioOnlyDuration() {
-    const duration = audioOnlyDuration(selectors.projectDuration(project.getProject()));
+    const current = project.getProject();
 
-    if (!this.#navigator || duration === this.#navigator.getDuration()) {
+    if (current.video) {
       return;
     }
 
-    MasterClock.setDuration(duration);
+    const duration = audioOnlyDuration(selectors.projectDuration(current));
+
+    // The clock holds the length: nothing to do while it already has this one
+    if (!this.#navigator || duration === MasterClock.getDuration()) {
+      return;
+    }
+
+    PlaybackController.setDuration(duration);
     this.#navigator.updateDuration(duration);
   }
 

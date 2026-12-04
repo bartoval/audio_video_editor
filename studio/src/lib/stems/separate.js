@@ -50,7 +50,7 @@ export function chunkOffsets(samples, segment, stride, alignLast) {
 }
 
 /** Samples a chunk of `length` is padded to before its STFT. @param {number} length */
-export const paddedLength = length =>
+const paddedLength = length =>
   Math.max(length + modelPadding(length), FFT_SIZE + modelPadding(FFT_SIZE));
 
 /**

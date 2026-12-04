@@ -3,7 +3,7 @@
 /**
  * PlaybackController - facade for playback services
  *
- * Maintains backward compatibility while delegating to:
+ * The one entry point for playback; it delegates to:
  * - MasterClock: time, playing state and length (playbackStore mirrors them)
  * - playbackStore: the loop and its time slice
  * - PlaybackLoop: RAF update loop
@@ -38,56 +38,12 @@ class PlaybackController {
     return true;
   }
 
-  getDuration() {
-    return MasterClock.getDuration();
-  }
-
-  getTime() {
-    return MasterClock.getTime();
-  }
-
-  /** @param {number} sec */
-  seekTo(sec) {
-    MasterClock.seekTo(sec);
-
-    return true;
-  }
-
-  isRunning() {
-    return MasterClock.isPlaying();
-  }
-
-  start() {
-    setTimeout(() => MasterClock.play(), 0);
-
-    return true;
-  }
-
-  stop() {
-    MasterClock.pause();
-
-    return true;
-  }
-
-  reset() {
-    PlaybackCommands.stop();
-
-    return true;
-  }
-
-  /** @param {{ start?: number, end?: number } | null} [timeSlice] */
-  setTimeSlice(timeSlice = null) {
-    if (timeSlice) {
-      const state = playbackStore.getState();
-      playbackStore.actions.setTimeSlice({
-        start: timeSlice.start ?? state.time,
-        end: timeSlice.end ?? state.duration
-      });
-    }
-  }
-
-  getTimeSlice() {
-    return playbackStore.getState().timeSlice;
+  /**
+   * A new length for the timeline, playback going on
+   * @param {number} sec
+   */
+  setDuration(sec) {
+    MasterClock.setDuration(sec);
   }
 
   play() {
@@ -142,10 +98,6 @@ class PlaybackController {
 
   #onEndReached() {
     PlaybackCommands.pause();
-  }
-
-  cleanup() {
-    PlaybackCommands.cleanup();
   }
 }
 

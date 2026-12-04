@@ -23,7 +23,7 @@ vi.mock('../../store/playbackStore.js', () => ({
 }));
 
 // What the project holds: the clips and markers snapping reads
-const fake = vi.hoisted(() => ({ project: { bpm: 120, clips: {}, markers: [] } }));
+const fake = vi.hoisted(() => ({ project: { clips: {}, markers: [] } }));
 
 vi.mock('../../project/index.js', () => ({
   project: { getProject: vi.fn(() => fake.project) },
@@ -58,22 +58,13 @@ describe('SnappingService', () => {
   beforeEach(() => {
     // Reset service state
     snappingService.endDrag();
-    fake.project = { bpm: 120, clips: {}, markers: [] };
+    fake.project = { clips: {}, markers: [] };
 
     // Reset mocks
     vi.clearAllMocks();
     getPosXFromTime.mockImplementation(time => time * 100);
     scaleManager.getScale.mockReturnValue(0.1);
     playbackStore.getState.mockReturnValue({ time: 5.0 });
-
-    // Reset config to defaults
-    snappingService.setMode('grid', true);
-    snappingService.setMode('tracks', true);
-    snappingService.setMode('playhead', true);
-    snappingService.setMode('markers', true);
-    snappingService.setGridInterval(1.0);
-    snappingService.setTolerance(14);
-    snappingService.setBeatSnap(false);
   });
 
   afterEach(() => {
@@ -201,148 +192,6 @@ describe('SnappingService', () => {
     });
   });
 
-  // ============================================================================
-  // Configuration API
-  // ============================================================================
-
-  describe('configuration', () => {
-    describe('modes', () => {
-      it('disables grid snap when mode is off', () => {
-        snappingService.setMode('grid', false);
-
-        expect(snappingService.isModeEnabled('grid')).toBe(false);
-
-        // Without grid, should only snap to playhead at 500px (5s)
-        playbackStore.getState.mockReturnValue({ time: 10.0 }); // Far from test pos
-        snappingService.setMode('playhead', false);
-
-        const result = snappingService.snap(102, { visibleRange: { start: 0, end: 10 } });
-
-        // No snap targets available
-        expect(result).toBe(102);
-      });
-
-      it('disables playhead snap when mode is off', () => {
-        snappingService.setMode('playhead', false);
-
-        expect(snappingService.isModeEnabled('playhead')).toBe(false);
-      });
-
-      it('ignores invalid mode names', () => {
-        snappingService.setMode('invalid', true);
-
-        expect(snappingService.isModeEnabled('invalid')).toBe(false);
-      });
-    });
-
-    describe('gridInterval', () => {
-      it('sets grid interval within bounds', () => {
-        snappingService.setGridInterval(2.0);
-
-        expect(snappingService.getGridInterval()).toBe(2.0);
-      });
-
-      it('clamps grid interval to minimum 0.1', () => {
-        snappingService.setGridInterval(0.01);
-
-        expect(snappingService.getGridInterval()).toBe(0.1);
-      });
-
-      it('clamps grid interval to maximum 10', () => {
-        snappingService.setGridInterval(20);
-
-        expect(snappingService.getGridInterval()).toBe(10);
-      });
-    });
-
-    describe('tolerance', () => {
-      it('sets tolerance within bounds', () => {
-        snappingService.setTolerance(20);
-
-        expect(snappingService.getTolerance()).toBe(20);
-      });
-
-      it('clamps tolerance to minimum 5', () => {
-        snappingService.setTolerance(2);
-
-        expect(snappingService.getTolerance()).toBe(5);
-      });
-
-      it('clamps tolerance to maximum 50', () => {
-        snappingService.setTolerance(100);
-
-        expect(snappingService.getTolerance()).toBe(50);
-      });
-    });
-
-    describe('beatSnap', () => {
-      it('enables beat snap', () => {
-        snappingService.setBeatSnap(true);
-
-        expect(snappingService.isBeatSnapEnabled()).toBe(true);
-      });
-
-      it('disables beat snap', () => {
-        snappingService.setBeatSnap(false);
-
-        expect(snappingService.isBeatSnapEnabled()).toBe(false);
-      });
-
-      it('uses the BPM of the project when beat snap is on', () => {
-        snappingService.setBeatSnap(true);
-        snappingService.setBeatsPerBar(4);
-
-        // With 120 BPM, beat interval = 60/120 = 0.5s per beat
-        // 4 beats per bar = 2s interval
-        snappingService.beginDrag({ visibleRange: { start: 0, end: 10 } });
-
-        expect(project.getProject).toHaveBeenCalled();
-      });
-    });
-
-    describe('beatsPerBar', () => {
-      it('sets beats per bar within bounds', () => {
-        snappingService.setBeatsPerBar(8);
-
-        const config = snappingService.getConfig();
-
-        expect(config.beatsPerBar).toBe(8);
-      });
-
-      it('clamps to minimum 1', () => {
-        snappingService.setBeatsPerBar(0);
-
-        const config = snappingService.getConfig();
-
-        expect(config.beatsPerBar).toBe(1);
-      });
-
-      it('clamps to maximum 16', () => {
-        snappingService.setBeatsPerBar(32);
-
-        const config = snappingService.getConfig();
-
-        expect(config.beatsPerBar).toBe(16);
-      });
-    });
-
-    describe('getConfig', () => {
-      it('returns copy of current config', () => {
-        const config = snappingService.getConfig();
-
-        expect(config).toHaveProperty('modes');
-        expect(config).toHaveProperty('gridInterval');
-        expect(config).toHaveProperty('baseTolerance');
-        expect(config).toHaveProperty('beatSnap');
-        expect(config).toHaveProperty('beatsPerBar');
-      });
-    });
-  });
-
-  // ============================================================================
-  // Snap Points Registration
-  // ============================================================================
-
   describe('snap points from the project', () => {
     it('snaps to the edges of the project clips', () => {
       setClips({ id: 't1', start: 1, length: 4 });
@@ -357,35 +206,10 @@ describe('SnappingService', () => {
 
       setClips();
 
-      // Should not snap to cleared points
-      snappingService.setMode('grid', false);
-      snappingService.setMode('playhead', false);
-
-      const result = snappingService.snap(255, { visibleRange: { start: 0, end: 10 } });
+      // Only clip edges are asked for: a removed clip leaves nothing to snap to
+      const result = snappingService.snap(255, { allowGridSnap: false, allowPlayhead: false });
 
       expect(result).toBe(255);
-    });
-  });
-
-  // ============================================================================
-  // Last Snap Info
-  // ============================================================================
-
-  describe('getLastSnapInfo', () => {
-    it('returns null when no snap occurred', () => {
-      snappingService.endDrag();
-
-      expect(snappingService.getLastSnapInfo()).toBe(null);
-    });
-
-    it('returns snap info after snap', () => {
-      snappingService.snap(102, { visibleRange: { start: 0, end: 10 } });
-
-      const info = snappingService.getLastSnapInfo();
-
-      expect(info).not.toBe(null);
-      expect(info).toHaveProperty('posX');
-      expect(info).toHaveProperty('type');
     });
   });
 
@@ -414,84 +238,6 @@ describe('SnappingService', () => {
       const result = snappingService.snap(105, { visibleRange: { start: 0, end: 10 } });
 
       expect(result).toBe(100);
-    });
-  });
-
-  // ============================================================================
-  // Event Listeners
-  // ============================================================================
-
-  describe('onChange', () => {
-    it('adds listener and returns cleanup function', () => {
-      const listener = vi.fn();
-
-      const cleanup = snappingService.onChange(listener);
-
-      expect(typeof cleanup).toBe('function');
-
-      // Trigger config change
-      snappingService.setGridInterval(2.0);
-
-      expect(listener).toHaveBeenCalled();
-    });
-
-    it('removes listener on cleanup', () => {
-      const listener = vi.fn();
-      const cleanup = snappingService.onChange(listener);
-
-      cleanup();
-
-      // Change config - listener should not be called
-      listener.mockClear();
-      snappingService.setGridInterval(3.0);
-
-      expect(listener).not.toHaveBeenCalled();
-    });
-
-    it('receives config in callback', () => {
-      const listener = vi.fn();
-
-      const cleanup = snappingService.onChange(listener);
-      snappingService.setTolerance(25);
-
-      expect(listener).toHaveBeenCalledWith(
-        expect.objectContaining({
-          baseTolerance: 25
-        })
-      );
-      cleanup();
-    });
-
-    it('handles listener errors gracefully', () => {
-      const errorListener = vi.fn(() => {
-        throw new Error('Test error');
-      });
-      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      const unsubscribe = snappingService.onChange(errorListener);
-
-      expect(() => {
-        snappingService.setGridInterval(2.0);
-      }).not.toThrow();
-
-      expect(consoleError).toHaveBeenCalled();
-
-      unsubscribe();
-      consoleError.mockRestore();
-    });
-  });
-
-  // ============================================================================
-  // Grid Label Formatting
-  // ============================================================================
-
-  describe('grid label formatting', () => {
-    it('formats time correctly in snap info', () => {
-      snappingService.snap(102, { visibleRange: { start: 0, end: 10 } });
-
-      const info = snappingService.getLastSnapInfo();
-
-      expect(info.label).toBe('00:01');
     });
   });
 

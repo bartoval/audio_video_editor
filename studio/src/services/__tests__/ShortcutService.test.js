@@ -3,10 +3,10 @@ import * as ShortcutService from '../ShortcutService';
 import * as ToolMode from '../ToolMode';
 import * as CutService from '../CutService';
 import SnappingService from '../SnappingService';
-import PlaybackCommands from '../playback/PlaybackCommands';
-import { playbackStore } from '../../store';
+import PlaybackController from '../PlaybackController';
+import { MasterClock } from '../../lib';
 
-vi.mock('../playback/PlaybackCommands', () => ({
+vi.mock('../PlaybackController', () => ({
   default: {
     play: vi.fn(),
     pause: vi.fn()
@@ -334,24 +334,24 @@ describe('ShortcutService', () => {
     });
 
     it('Space calls play when not playing', () => {
-      vi.spyOn(playbackStore, 'getState').mockReturnValue({ isPlaying: false });
+      vi.spyOn(MasterClock, 'isPlaying').mockReturnValue(false);
 
       const event = new KeyboardEvent('keydown', { key: ' ' });
       document.dispatchEvent(event);
 
-      expect(PlaybackCommands.play).toHaveBeenCalled();
-      expect(PlaybackCommands.pause).not.toHaveBeenCalled();
+      expect(PlaybackController.play).toHaveBeenCalled();
+      expect(PlaybackController.pause).not.toHaveBeenCalled();
 
       vi.restoreAllMocks();
     });
 
     it('Space calls pause when playing', () => {
-      vi.spyOn(playbackStore, 'getState').mockReturnValue({ isPlaying: true });
+      vi.spyOn(MasterClock, 'isPlaying').mockReturnValue(true);
 
       const event = new KeyboardEvent('keydown', { key: ' ' });
       document.dispatchEvent(event);
 
-      expect(PlaybackCommands.pause).toHaveBeenCalled();
+      expect(PlaybackController.pause).toHaveBeenCalled();
 
       vi.restoreAllMocks();
     });
@@ -422,6 +422,20 @@ describe('ShortcutService', () => {
       ShortcutService.register('CTRL+SHIFT+a', handler);
 
       expect(ShortcutService.has('Ctrl+Shift+a')).toBe(true);
+    });
+
+    it('takes a letter in either case: Shift, Cmd on a Mac and Caps Lock change it', () => {
+      ShortcutService.init();
+      const handler = vi.fn(() => true);
+      ShortcutService.register('Ctrl+Shift+Z', handler);
+
+      for (const key of ['Z', 'z']) {
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', { key, ctrlKey: true, shiftKey: true })
+        );
+      }
+
+      expect(handler).toHaveBeenCalledTimes(2);
     });
   });
 

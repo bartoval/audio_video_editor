@@ -1,5 +1,6 @@
 // @ts-check
 import { startDrag } from '../drag/startDrag';
+import { clamp } from '../../lib/utils/animation';
 
 /**
  * Where a waveform reads its data: any audio, as min/max columns over a time range.
@@ -26,8 +27,6 @@ const TILE = 4096;
 const PREFETCH = '0px 100%';
 /** Share of the visible range one arrow key moves */
 const KEY_STEP = 1 / 20;
-
-const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 /**
  * Whether an element is within the prefetch distance of the window (ignores clipping
@@ -64,7 +63,7 @@ const nearViewport = $element => {
  * part of the source, so any width costs about one screen of pixels. It reads again only
  * when the range, the width or the source change, and redraws on resize.
  * The look comes from CSS: --waveform-color, --waveform-highlight-color,
- * --waveform-line-width, --waveform-scale.
+ * --waveform-line-width, --waveform-scale; while loading, --waveform-busy-color.
  * @param {WaveformOptions} [options]
  */
 export function createWaveform({

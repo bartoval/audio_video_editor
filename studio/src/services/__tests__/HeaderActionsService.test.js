@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../api', () => ({ backup: vi.fn(async () => ({ success: true })) }));
 vi.mock('../../project', () => ({ project: { getProject: vi.fn(), markSaved: vi.fn() } }));
-vi.mock('../../store', () => ({ playbackStore: { getState: () => ({ duration: 12 }) } }));
+vi.mock('../../lib', () => ({ MasterClock: { getDuration: () => 12 } }));
 vi.mock('../local/LocalExport', () => ({
   exportProject: vi.fn(),
   discardExport: vi.fn(async () => {})

@@ -98,7 +98,7 @@ describe('Navigator - Scrubber and Playback', () => {
 
   describe('scrubber movement', () => {
     beforeEach(async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
       await navigator.init(100);
     });
 
@@ -136,7 +136,7 @@ describe('Navigator - Scrubber and Playback', () => {
 
   describe('scrubber dragging', () => {
     beforeEach(async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
       await navigator.init(100);
     });
 
@@ -149,18 +149,11 @@ describe('Navigator - Scrubber and Playback', () => {
 
       // Drag operation should complete without errors
     });
-
-    it('resets to start position', () => {
-      navigator.moveTo(50);
-      const result = navigator.reset();
-
-      expect(result).toBe(true);
-    });
   });
 
   describe('playback frame updates', () => {
     beforeEach(async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
       await navigator.init(100);
     });
 
@@ -186,7 +179,7 @@ describe('Navigator - Scrubber and Playback', () => {
 
   describe('seek via click', () => {
     beforeEach(async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
       await navigator.init(100);
     });
 
@@ -209,7 +202,7 @@ describe('Navigator - Scrubber and Playback', () => {
 
   describe('scrubber visibility', () => {
     it('shows scrubber when initialized', async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
       await navigator.init(100);
 
       const $ruler = $container.querySelector('[data-testid="ruler"]');
@@ -217,7 +210,7 @@ describe('Navigator - Scrubber and Playback', () => {
     });
 
     it('maintains scrubber during zoom', async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
       await navigator.init(100);
 
       const $zoomIn = $container.querySelector('[data-testid="zoom-in"]');
@@ -230,7 +223,7 @@ describe('Navigator - Scrubber and Playback', () => {
 
   describe('edge cases', () => {
     beforeEach(async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
       await navigator.init(100);
     });
 
@@ -249,13 +242,6 @@ describe('Navigator - Scrubber and Playback', () => {
 
     it('throws on updateFrame with negative time', () => {
       expect(() => navigator.updateFrame(-5)).toThrow('wrong input');
-    });
-
-    it('handles rapid reset calls', () => {
-      navigator.moveTo(50);
-      expect(navigator.reset()).toBe(true);
-      expect(navigator.reset()).toBe(true);
-      expect(navigator.reset()).toBe(true);
     });
   });
 });

@@ -23,7 +23,7 @@ describe('RulerController', () => {
     $navigator.className = 'navigator';
     $timeline.appendChild($navigator);
     document.body.appendChild($timeline);
-    callbacks = { onMove: vi.fn(), onStart: vi.fn(), onStop: vi.fn() };
+    callbacks = { lineArea: $timeline, onMove: vi.fn(), onStart: vi.fn(), onStop: vi.fn() };
     ruler = new RulerController($navigator, callbacks);
     ruler.init(100);
   });

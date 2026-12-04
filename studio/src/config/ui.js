@@ -25,8 +25,6 @@ export const TIMELINE_SCALES = {
 export const TOAST_DURATION = 7000;
 
 export const Z_INDEX = {
-  dropdown: 1000,
-  modal: 1050,
   toast: 1100
 };
 
@@ -54,9 +52,7 @@ export const WORKSPACE = {
 };
 
 export const SELECTOR = {
-  STUDIO: '.studio',
-  PREVIEW: '.studio-preview',
-  TIMELINE: '.studio-timeline'
+  STUDIO: '.studio'
 };
 
 export const CSS_CLASS = {
@@ -65,8 +61,8 @@ export const CSS_CLASS = {
   LOADING: 'loading',
   VISIBLE: 'visible',
   DRAGGING: 'dragging',
+  IS_DRAGGING: 'is-dragging',
   SELECTED: 'selected',
-  ACTIVE: 'active',
   // Video component classes
   VIDEO_CONTAINER: 'content-video',
   VIDEO_UPLOADER: 'video-uploader',

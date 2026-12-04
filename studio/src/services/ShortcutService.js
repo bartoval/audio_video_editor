@@ -5,8 +5,8 @@
 import * as ToolMode from './ToolMode';
 import * as CutService from './CutService';
 import * as SuperZoomService from './SuperZoomService';
-import PlaybackCommands from './playback/PlaybackCommands';
-import { playbackStore } from '../store';
+import PlaybackController from './PlaybackController';
+import { MasterClock } from '../lib';
 import { project } from '../project';
 
 const shortcuts = new Map();
@@ -235,12 +235,10 @@ function registerDefaults() {
   });
 
   register(' ', () => {
-    const { isPlaying } = playbackStore.getState();
-
-    if (isPlaying) {
-      PlaybackCommands.pause();
+    if (MasterClock.isPlaying()) {
+      PlaybackController.pause();
     } else {
-      PlaybackCommands.play();
+      PlaybackController.play();
     }
 
     return true;
@@ -282,6 +280,13 @@ function handleKeyDown(event) {
   }
 }
 
+/**
+ * A letter is the same key whatever its case: Shift makes it "Z" on most systems, "z" with Cmd
+ * on a Mac, and Caps Lock turns every one upper case
+ * @param {string} key
+ */
+const keyName = key => (key.length === 1 ? key.toLowerCase() : key);
+
 function buildKeyString(event) {
   const parts = [];
 
@@ -297,14 +302,14 @@ function buildKeyString(event) {
     parts.push('Alt');
   }
 
-  parts.push(event.key);
+  parts.push(keyName(event.key));
 
   return parts.join('+');
 }
 
 function normalizeKey(key) {
   if (!key.includes('+') || key === '+') {
-    return key;
+    return keyName(key);
   }
 
   // "Ctrl++": the key itself is "+", which split('+') would turn into empty parts
@@ -327,7 +332,7 @@ function normalizeKey(key) {
     } else if (normalized === 'alt') {
       modifiers.push('Alt');
     } else {
-      mainKey = part;
+      mainKey = keyName(part);
     }
   });
 

@@ -2,7 +2,6 @@
 
 import { ZonePresenter } from '../../../core/zones';
 import TrackView from './TrackView';
-import CutZoneController from './controllers/CutZoneController';
 import StretchInfoOverlay from './controllers/StretchInfoOverlay';
 import SuperZoomController from './controllers/SuperZoomController';
 import MoveHandle from './views/MoveHandle';
@@ -80,7 +79,6 @@ export default class TrackPresenter extends ZonePresenter {
     this.view.getRoot().append(this.waveform.el);
     this.resizeHandles = new ResizeHandles(controllerConfig, $content);
     this.moveHandle = new MoveHandle(controllerConfig, $content);
-    this.cutZone = new CutZoneController(controllerConfig, $content);
     this.fadeHandles = new FadeHandles(
       { id: clip.id, duration: clipDuration(clip), ...fadesOf(clip) },
       $content,
@@ -379,24 +377,6 @@ export default class TrackPresenter extends ZonePresenter {
     return this.#clip.audioId;
   }
 
-  showCutZone(startTime, duration) {
-    this.cutZone.show(startTime, duration);
-
-    return true;
-  }
-
-  hideCutZone() {
-    this.cutZone.hide();
-
-    return true;
-  }
-
-  updateCutZone(startTime, duration) {
-    this.cutZone.update(startTime, duration);
-
-    return true;
-  }
-
   setContainerCallbacks(callbacks) {
     if (callbacks.getTimeFromClientX && this.superZoomController) {
       this.superZoomController.setTimeCalculator(callbacks.getTimeFromClientX);
@@ -407,7 +387,6 @@ export default class TrackPresenter extends ZonePresenter {
     this.#unsubscribeAudio?.();
     this.resizeHandles = null;
     this.moveHandle = null;
-    this.cutZone = null;
     this.fadeHandles?.destroy();
     this.fadeHandles = null;
     this.waveform?.destroy();

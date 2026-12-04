@@ -1,4 +1,4 @@
-import { getTimeFormatted } from '../../../lib';
+import { formatDuration } from '../../../lib';
 
 /**
  * TimeTooltip - Centralized tooltip for navigator time display
@@ -47,7 +47,7 @@ export default class TimeTooltip {
    */
   showTime(time, clientX, clientY) {
     this.#$tooltipTitle.textContent = '';
-    this.#$tooltipCurrent.textContent = getTimeFormatted(time);
+    this.#$tooltipCurrent.textContent = formatDuration(time);
     this.#$tooltip.classList.add('time-only');
     this.#clipBottom = null;
 
@@ -67,10 +67,10 @@ export default class TimeTooltip {
   showTrack(track, time, clientX, clientY, clipBottom = null) {
     this.#clipBottom = clipBottom;
     this.#$tooltipTitle.textContent = track.getLabel() || 'Track';
-    this.#$tooltipCurrent.textContent = getTimeFormatted(time);
-    this.#$tooltipStart.textContent = getTimeFormatted(track.getStart());
-    this.#$tooltipEnd.textContent = getTimeFormatted(track.getEnd());
-    this.#$tooltipDuration.textContent = getTimeFormatted(track.getDuration());
+    this.#$tooltipCurrent.textContent = formatDuration(time);
+    this.#$tooltipStart.textContent = formatDuration(track.getStart());
+    this.#$tooltipEnd.textContent = formatDuration(track.getEnd());
+    this.#$tooltipDuration.textContent = formatDuration(track.getDuration());
     this.#$tooltip.classList.remove('time-only');
 
     this.#position(clientX, clientY);

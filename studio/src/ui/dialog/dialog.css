@@ -1,5 +1,6 @@
 /* Dialog: the native <dialog> opened as modal. Sizes: --sm, --md, --lg, --fit (as wide as
-   its content). The body scrolls when the content is taller than the window. */
+   its content). The body scrolls when the content is taller than the window; restyle it with
+   --dialog-body-padding and --dialog-body-background. */
 .dialog {
   width: min(500px, calc(100vw - 2 * var(--space-6)));
   max-height: calc(100vh - 2 * var(--space-8));
@@ -63,8 +64,9 @@
 .dialog__body {
   flex: 1;
   min-height: 0;
-  padding: var(--space-6);
+  padding: var(--dialog-body-padding, var(--space-6));
   overflow: auto;
+  background: var(--dialog-body-background, transparent);
   font-size: var(--font-size-3);
   overflow-wrap: anywhere;
 }

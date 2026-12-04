@@ -2,15 +2,9 @@
 
 import Mediator from '../Mediator';
 import PlaybackController from '../../services/PlaybackController';
-import {
-  View,
-  getPosXFromTime,
-  getTimeFromPosX,
-  getNavigatorX,
-  scaleChanged,
-  scalesEqual
-} from '../../lib';
-import { EVENT, LABEL, TRACKS } from '../../config/constants';
+import { getPosXFromTime, getTimeFromPosX, scaleChanged, scalesEqual } from '../../lib';
+import { fromStore } from '../../lib/signal';
+import { EVENT } from '../../config/constants';
 import { RulerController } from './navigator/ruler';
 import { Inspector } from './navigator/inspector';
 import { MarkerController } from './navigator/markers';
@@ -18,163 +12,69 @@ import Tracks from './navigator/tracks/TracksController';
 import { Thumbs } from './navigator/thumbs';
 import { Minimap } from './navigator/minimap';
 import TimeTooltip from './navigator/TimeTooltip';
-import { createClipToolbar } from './navigator/ClipToolbar';
+import { ClipToolbarPresenter } from './navigator/clipToolbar';
+import { createNavigatorView } from './view/createNavigatorView';
 import * as EventService from '../../services/EventService';
-import { playbackStore } from '../../store';
+import { playbackStore, uiStore } from '../../store';
 import { registerNavigatorShortcuts } from './navigator/registerNavigatorShortcuts';
 import scaleManager from '../../services/ScaleManager';
 import SnappingService from '../../services/SnappingService';
 import * as SuperZoomService from '../../services/SuperZoomService';
-import { icon } from '../../ui';
 
-const { TOOLTIP_THROTTLE_MS } = TRACKS;
-
-// A Firefox notch is 3 lines: ~33px per line makes it zoom like a Chrome notch (100px)
-const LINE_HEIGHT_PX = 33;
 const ZOOM_STEP_PX = 200;
-const PAGE_HEIGHT_PX = 800;
 
 /**
- * Wheel delta in pixels whatever the device reports: Firefox sends mouse wheels in
- * lines (deltaY 3 per notch), so summing raw values made zoom ~30x slower there.
- * @param {WheelEvent} event
- * @returns {number}
+ * The timeline: ruler and playhead, markers, video thumbnails, clips, minimap, and the
+ * Inspector of the selected clip. It keeps them in step with each other and with playback.
  */
-export function wheelDeltaInPixels(event) {
-  if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) {
-    return event.deltaY * LINE_HEIGHT_PX;
-  }
-
-  if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
-    return event.deltaY * PAGE_HEIGHT_PX;
-  }
-
-  return event.deltaY;
-}
-
-export default class Navigator extends View {
+export default class Navigator {
   #duration = 0;
   #inspector = null;
   #timeTooltip = null;
-  #$nav = null;
-  #lastTooltipTime = 0;
+  /** @type {ReturnType<typeof createNavigatorView>} */
+  #view;
   #unsubscribeAddTracks = null;
   #unsubscribeRemoveTrack = null;
   #unsubscribeMarkerPrevious = null;
   #unsubscribeMarkerNext = null;
   #unsubscribeLoopToggle = null;
   #unsubscribeScenes = null;
-  #unsubscribeClipAudio = null;
-  /** @type {Function[]} */
-  #unsubscribeOptions = [];
-  /** @type {ReturnType<typeof createClipToolbar> | null} */
+  /** @type {ClipToolbarPresenter | null} */
   #clipToolbar = null;
   #cleanupShortcuts = null;
-  #accumulatedDelta = 0;
-  #rafId = null;
-
-  constructor($parent) {
-    super($parent);
-    this.mount().ready();
-  }
-
-  template() {
-    return `
-      <div class="timeline">
-        <div class="navigator" data-testid="navigator-root"></div>
-      </div>
-    `;
-  }
 
   /**
-   * Fixed tool bar at the top of the timeline: the clip tools (ClipToolbar), then the
-   * timeline options and zoom.
-   * @returns {HTMLElement}
+   * @param {HTMLElement} $parent
+   * @param {{ inspectorPane: HTMLElement }} options - inspectorPane: where the Inspector goes
    */
-  #createDock() {
-    const $dock = document.createElement('div');
-    $dock.className = 'timeline-dock';
-    $dock.setAttribute('role', 'toolbar');
-    $dock.setAttribute('aria-label', 'Timeline tools');
-    $dock.dataset.testid = 'timeline-dock';
-    $dock.innerHTML = `
-      <div class="toolbar-group timeline-options" role="group" aria-label="Timeline options">
-        <button type="button" class="button button--ghost toolbar-btn" data-option="snap" data-tooltip="${LABEL.TOOLBAR_SNAP}">
-          ${icon('magnet')}<span class="toolbar-btn__label">Snap</span>
-        </button>
-        <button type="button" class="button button--ghost toolbar-btn" data-option="superzoom" data-tooltip="${LABEL.TOOLBAR_SUPERZOOM}" aria-label="SuperZoom">
-          ${icon('search')}
-        </button>
-      </div>
-      <div class="timeline-zoom" role="group" aria-label="Zoom">
-        <button type="button" class="button button--ghost timeline-zoom__btn" data-zoom="out" data-tooltip="Zoom out (Ctrl −)" aria-label="Zoom out">
-          ${icon('dash-lg')}
-        </button>
-        <button type="button" class="button button--ghost timeline-zoom__btn timeline-zoom__fit" data-zoom="fit" data-tooltip="Fit timeline (Ctrl 0)">Fit</button>
-        <button type="button" class="button button--ghost timeline-zoom__btn" data-zoom="in" data-tooltip="Zoom in (Ctrl +)" aria-label="Zoom in">
-          ${icon('plus-lg')}
-        </button>
-      </div>
-    `;
-
-    this.#clipToolbar = createClipToolbar();
-    $dock.prepend(this.#clipToolbar.el);
-
-    $dock.querySelector('.timeline-zoom').addEventListener('click', event => {
-      const $btn = /** @type {HTMLElement} */ (event.target).closest('[data-zoom]');
-      const action = $btn?.getAttribute('data-zoom');
-
-      if (action === 'in') this.zoomIn();
-      else if (action === 'out') this.zoomOut();
-      else if (action === 'fit') this.zoomToFit();
+  constructor($parent, { inspectorPane }) {
+    this.#view = createNavigatorView($parent, {
+      snap: fromStore(uiStore, () => uiStore.getState().snapEnabled),
+      superZoom: fromStore(uiStore, () => uiStore.getState().superZoomEnabled),
+      onSnapToggle: () => SnappingService.setEnabled(!SnappingService.isEnabled()),
+      onSuperZoomToggle: () => SuperZoomService.toggle(),
+      onZoom: action => {
+        if (action === 'in') this.zoomIn();
+        else if (action === 'out') this.zoomOut();
+        else this.zoomToFit();
+      },
+      onWheelZoom: delta => this.#applyScale(() => scaleManager.zoomByDelta(delta)),
+      onHover: hover => this.#showTooltip(hover),
+      fillLanes: area => this.#createLanes(area)
     });
-
-    // Snap and SuperZoom apply to every clip: always shown, in step with the shortcuts
-    const $options = $dock.querySelector('.timeline-options');
-    const $snap = $options.querySelector('[data-option="snap"]');
-    const $superZoom = $options.querySelector('[data-option="superzoom"]');
-    const syncOptions = () => {
-      $snap.classList.toggle('active', SnappingService.isEnabled());
-      $snap.setAttribute('aria-pressed', String(SnappingService.isEnabled()));
-      $superZoom.classList.toggle('active', SuperZoomService.isActive());
-      $superZoom.setAttribute('aria-pressed', String(SuperZoomService.isActive()));
-    };
-    $options.addEventListener('click', event => {
-      const option = /** @type {HTMLElement} */ (event.target)
-        .closest('[data-option]')
-        ?.getAttribute('data-option');
-
-      if (option === 'snap') SnappingService.setEnabled(!SnappingService.isEnabled());
-      else if (option === 'superzoom') SuperZoomService.toggle();
-    });
-    this.#unsubscribeOptions = [
-      SnappingService.onChange(syncOptions),
-      SuperZoomService.onChange(syncOptions)
-    ];
-    syncOptions();
-
-    return $dock;
+    this.#clipToolbar = new ClipToolbarPresenter(this.#view.dock);
+    this.#inspector = new Inspector(inspectorPane);
+    this.#createMinimap();
+    this.#subscribe();
   }
 
-  render() {
-    const wrapper = document.createElement('div');
-    wrapper.innerHTML = this.template();
-    this.$node = wrapper.firstElementChild;
-    this.$parent.appendChild(this.$node);
-
-    this.#$nav = this.$node.querySelector('.navigator');
-    // Outside .navigator: its children (playhead, cursor line) position from its top edge.
-    this.$node.insertBefore(this.#createDock(), this.#$nav);
-    const $inspectorParent =
-      document.querySelector('.side-panel__pane--inspector') ||
-      document.querySelector('.studio') ||
-      document.body;
-
-    this.#inspector = new Inspector($inspectorParent);
+  /** @param {{ nav: HTMLElement, timeline: HTMLElement }} area */
+  #createLanes({ nav, timeline }) {
     this.#timeTooltip = new TimeTooltip();
-    this.thumbs = new Thumbs(this.#$nav);
+    this.thumbs = new Thumbs(nav);
 
-    this.ruler = new RulerController(this.#$nav, {
+    this.ruler = new RulerController(nav, {
+      lineArea: timeline,
       onMove: time => {
         const rulerPosX = this.ruler.getPosX();
         this.thumbs.moveTo(rulerPosX) && this.tracks.moveTo(rulerPosX);
@@ -185,7 +85,7 @@ export default class Navigator extends View {
       onStop: () => PlaybackController.pause()
     });
 
-    this.markers = new MarkerController(this.#$nav, {
+    this.markers = new MarkerController(nav, {
       onMove: ({ time }) => {
         let posX = getPosXFromTime(time);
         this.ruler.moveTo(posX);
@@ -210,7 +110,7 @@ export default class Navigator extends View {
       }
     });
 
-    this.tracks = new Tracks(this.#$nav, {
+    this.tracks = new Tracks(nav, {
       onMove: (posX, moveAll = true) => {
         const time = getTimeFromPosX(posX);
         this.ruler.moveTo(posX, moveAll);
@@ -226,16 +126,12 @@ export default class Navigator extends View {
           this.#inspector.open();
         }
       },
-      onTracksChange: () => {
-        this.#updateMinimap();
-        Mediator.onClipsChanged();
-      }
+      onTracksChange: () => this.#updateMinimap()
     });
+  }
 
-    const $minimapContainer = document.createElement('div');
-    $minimapContainer.classList.add('minimap-container');
-    this.#$nav.appendChild($minimapContainer);
-    this.minimap = new Minimap($minimapContainer, {
+  #createMinimap() {
+    this.minimap = new Minimap(this.#view.minimap, {
       // A click on the minimap: the playhead goes there, in the middle of the view
       onNavigate: time => {
         const posX = getPosXFromTime(time);
@@ -256,12 +152,8 @@ export default class Navigator extends View {
     });
   }
 
-  onMount() {
+  #subscribe() {
     Mediator.registerNavigator(this);
-
-    this.#$nav.addEventListener('wheel', this.#handleWheel, { passive: false });
-    this.#$nav.addEventListener('mousemove', this.#handleTooltipMove);
-    this.#$nav.addEventListener('mouseleave', this.#handleTooltipLeave);
 
     this.#cleanupShortcuts = registerNavigatorShortcuts({
       inspector: this.#inspector,
@@ -284,10 +176,6 @@ export default class Navigator extends View {
     this.#unsubscribeMarkerNext = EventService.on(EVENT.MARKER_NEXT, () => {
       this.markers.goToNext(playbackStore.getState().time);
     });
-    // A speed change renders the clip again at a new length
-    this.#unsubscribeClipAudio = EventService.on(EVENT.CLIP_AUDIO_CHANGED, () =>
-      Mediator.onClipsChanged()
-    );
     this.#unsubscribeLoopToggle = EventService.on(EVENT.LOOP_TOGGLE, () => {
       this.#handleLoopToggle();
     });
@@ -366,25 +254,6 @@ export default class Navigator extends View {
     return true;
   }
 
-  /** Reset position to start */
-  reset() {
-    this.moveTo(0);
-
-    return true;
-  }
-
-  /** Clear all tracks */
-  clear() {
-    this.moveTo(0);
-
-    const $tracksContainer = this.$node.querySelector('.tracks ul');
-    if ($tracksContainer) {
-      $tracksContainer.innerHTML = '';
-    }
-
-    return true;
-  }
-
   /** Handle window resize */
   resize() {
     this.ruler.resize();
@@ -411,10 +280,6 @@ export default class Navigator extends View {
     this.minimap.setDuration(newDuration);
     this.minimap.zoom();
     this.#updateMinimap();
-  }
-
-  getDuration() {
-    return this.#duration;
   }
 
   /** Add tracks from audio library to timeline */
@@ -444,16 +309,7 @@ export default class Navigator extends View {
     return removed;
   }
 
-  onDestroy() {
-    this.#$nav?.removeEventListener('wheel', this.#handleWheel);
-    this.#$nav?.removeEventListener('mousemove', this.#handleTooltipMove);
-    this.#$nav?.removeEventListener('mouseleave', this.#handleTooltipLeave);
-
-    if (this.#rafId !== null) {
-      cancelAnimationFrame(this.#rafId);
-      this.#rafId = null;
-    }
-
+  destroy() {
     this.#cleanupShortcuts?.();
     this.#unsubscribeAddTracks?.();
     this.#unsubscribeRemoveTrack?.();
@@ -461,8 +317,6 @@ export default class Navigator extends View {
     this.#unsubscribeMarkerNext?.();
     this.#unsubscribeLoopToggle?.();
     this.#unsubscribeScenes?.();
-    this.#unsubscribeClipAudio?.();
-    this.#unsubscribeOptions.forEach(unsubscribe => unsubscribe());
     this.#clipToolbar?.destroy();
     this.#clipToolbar = null;
 
@@ -473,39 +327,8 @@ export default class Navigator extends View {
     this.ruler?.destroy();
     this.#inspector?.destroy();
     this.#timeTooltip?.destroy();
-
-    super.onDestroy();
+    this.#view.destroy();
   }
-
-  #handleWheel = event => {
-    if (!event.ctrlKey && !event.metaKey) {
-      return;
-    }
-
-    if (!scaleManager.isInitialized()) {
-      return;
-    }
-
-    event.preventDefault();
-    this.#accumulatedDelta += wheelDeltaInPixels(event);
-
-    if (this.#rafId === null) {
-      this.#rafId = requestAnimationFrame(this.#applyZoom);
-    }
-  };
-
-  #applyZoom = () => {
-    this.#rafId = null;
-
-    if (this.#accumulatedDelta === 0) {
-      return;
-    }
-
-    const delta = this.#accumulatedDelta;
-    this.#accumulatedDelta = 0;
-
-    this.#applyScale(() => scaleManager.zoomByDelta(delta));
-  };
 
   /** One button press or key press: about two wheel notches (~22%) */
   zoomIn() {
@@ -627,45 +450,23 @@ export default class Navigator extends View {
     this.minimap.updatePlayhead(playbackStore.getState().time);
   }
 
-  #handleTooltipMove = event => {
-    const now = performance.now();
-
-    if (now - this.#lastTooltipTime < TOOLTIP_THROTTLE_MS) {
-      return;
-    }
-
-    this.#lastTooltipTime = now;
-
-    const target = event.target;
-
-    if (target.closest('.minimap-container')) {
+  /** @param {import('./view/createNavigatorView').NavigatorHover | null} hover */
+  #showTooltip(hover) {
+    if (!hover) {
       this.#timeTooltip.hide();
 
       return;
     }
 
-    const posX = getNavigatorX(event, this.#$nav) + this.ruler.getPosX();
-    const currentTime = getTimeFromPosX(posX);
+    const { x, clientX, clientY, zoneId, clipBottom } = hover;
+    // Left of the first second the pointer is on the margin: time 0
+    const time = getTimeFromPosX(Math.max(0, x + this.ruler.getPosX()));
+    const track = zoneId ? this.tracks.getChild(zoneId) : null;
 
-    const $zoneNode = target.closest('[data-zone-id]');
-
-    if ($zoneNode) {
-      const zoneId = $zoneNode.getAttribute('data-zone-id');
-      const track = this.tracks.getChild(zoneId);
-
-      if (track) {
-        const $clip = $zoneNode.closest('.track-content') ?? $zoneNode;
-        const clipBottom = $clip.getBoundingClientRect().bottom;
-        this.#timeTooltip.showTrack(track, currentTime, event.clientX, event.clientY, clipBottom);
-
-        return;
-      }
+    if (track) {
+      this.#timeTooltip.showTrack(track, time, clientX, clientY, clipBottom);
+    } else {
+      this.#timeTooltip.showTime(time, clientX, clientY);
     }
-
-    this.#timeTooltip.showTime(currentTime, event.clientX, event.clientY);
-  };
-
-  #handleTooltipLeave = () => {
-    this.#timeTooltip.hide();
-  };
+  }
 }

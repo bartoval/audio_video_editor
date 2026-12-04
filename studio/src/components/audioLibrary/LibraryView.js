@@ -164,6 +164,13 @@ export default class LibraryView extends View {
     this.#virtualScroll?.scrollToItem(id);
   }
 
+  /** The library fills its parent: all of it goes */
+  onDestroy() {
+    this.#virtualScroll?.destroy();
+    this.#miniPlayer?.destroy();
+    this.$parent.replaceChildren();
+  }
+
   openFilePicker() {
     this.#$fileInput?.click();
   }

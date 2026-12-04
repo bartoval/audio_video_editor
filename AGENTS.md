@@ -77,7 +77,7 @@ Follow existing patterns in the target area first; below are common defaults. A 
 
 ### UI components
 
-- Reuse `src/ui/` (icon, button, dialog, popover, tooltip, field, switch, slider, tabs, progress, layout, waveform, drag). Style them through their classes and CSS custom properties. Use `data-tooltip` instead of `title` (`installTooltips` serves every one), and a popover for details or actions.
+- Reuse `src/ui/` (icon, button, dialog, popover, tooltip, field, switch, slider, tabs, progress, layout, waveform, spectrum, menu, drag). Style them through their classes and CSS custom properties. Use `data-tooltip` instead of `title` (`installTooltips` serves every one), and a popover for details or actions.
 - Do not target a component's internal DOM or class names. Don't recreate Bootstrap utilities: layout goes in `src/ui/layout` or the component's CSS.
 
 ### MVP

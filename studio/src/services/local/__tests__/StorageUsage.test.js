@@ -53,8 +53,7 @@ const media = (uuid, id, kind, size, name = id) => ({
   id,
   kind,
   blob: blob(size),
-  metadata: { name },
-  deleted: false
+  metadata: { name }
 });
 const clip = (id, audioId) => createClip({ id, rowId: 'r', audioId, source: { start: 0, end: 1 } });
 const project = clips => ({
@@ -73,14 +72,12 @@ describe('StorageUsage', () => {
   describe('usage', () => {
     it('measures each project file by file, with the clips that play each audio', async () => {
       workspaces.push({ uuid: 'open', title: 'Open' }, { uuid: 'closed', title: 'Closed' });
-      workspaces.push({ uuid: 'gone', title: 'Gone', deleted: true });
       stores.set('localMedia', [
         media('open', 'a.wav', 'audio', 100, 'Song'),
         media('open', 'b.wav', 'audio', 300, 'Drums'),
         media('open', 'r1', 'derived', 50),
         media('closed', 'v.mp4', 'video', 1000, 'Clip'),
-        media('closed', 'c.wav', 'audio', 10),
-        { ...media('closed', 'old.wav', 'audio', 0), deleted: true, blob: null }
+        media('closed', 'c.wav', 'audio', 10)
       ]);
       stores.set('waveformPeaks', [{ key: 'open:a.wav', workspaceUuid: 'open', data: blob(7) }]);
       stores.set('videoThumbs', [

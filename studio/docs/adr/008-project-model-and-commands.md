@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-02). Replaces ADR 005; being implemented step by step (see Migration).
+Accepted (2026-12-02) and implemented: every step of the Migration is done. Replaces ADR 005.
 
 ## Context
 

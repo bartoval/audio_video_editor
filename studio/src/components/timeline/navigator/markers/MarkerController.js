@@ -157,7 +157,7 @@ export default class MarkerController {
 
     const placed = this.items.all().filter(marker => marker.getType() !== 'scene').length;
 
-    return this.add({ time, label: `Marker ${placed + 1}`, type: 'user' });
+    return this.add({ time, label: LABEL.MARKER_NAME(placed + 1), type: 'user' });
   }
 
   addAtPlayhead() {

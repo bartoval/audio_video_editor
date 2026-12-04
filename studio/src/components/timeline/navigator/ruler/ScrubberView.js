@@ -1,9 +1,11 @@
+import { LABEL } from '../../../../config/constants';
 import { MARGIN, SCRUBBER_LINE_OFFSET } from '../../../../config/ui';
 import { applyTransform3d, getTimeFromPosX, View, getNavigatorX } from '../../../../lib';
 import { startDrag } from '../../../../ui';
 
 /**
  * @typedef {Object} ScrubberCallbacks
+ * @property {HTMLElement} lineArea - the playhead and cursor lines run down its height
  * @property {(time: number) => void} [onMove] - the playhead moved to a time
  * @property {() => void} [onDragStart]
  * @property {(time: number) => void} [onDragEnd] - where the drag left the playhead
@@ -27,7 +29,7 @@ export default class ScrubberView extends View {
   #validLeft = null;
   #validRight = null;
   #rulerView = null;
-  #navigatorEl = null;
+  #$lineArea = null;
   #onMove = null;
   #onDragStart = null;
   #onDragEnd = null;
@@ -36,11 +38,12 @@ export default class ScrubberView extends View {
   /**
    * @param {HTMLElement} $parent
    * @param {import('./RulerView').default} rulerView
-   * @param {ScrubberCallbacks} [callbacks]
+   * @param {ScrubberCallbacks} callbacks
    */
-  constructor($parent, rulerView, callbacks = {}) {
+  constructor($parent, rulerView, callbacks) {
     super($parent);
     this.#rulerView = rulerView;
+    this.#$lineArea = callbacks.lineArea;
     this.#onMove = callbacks.onMove || (() => {});
     this.#onDragStart = callbacks.onDragStart || (() => {});
     this.#onDragEnd = callbacks.onDragEnd || (() => {});
@@ -60,7 +63,7 @@ export default class ScrubberView extends View {
     this.#$button.className = 'scrubber-button';
     this.#$button.dataset.testid = 'scrubber-handle';
     this.#$button.setAttribute('role', 'slider');
-    this.#$button.setAttribute('aria-label', 'Timeline scrubber');
+    this.#$button.setAttribute('aria-label', LABEL.TIMELINE_SCRUBBER);
     this.#$button.setAttribute('aria-valuemin', '0');
     this.#$button.setAttribute('tabindex', '0');
 
@@ -94,13 +97,10 @@ export default class ScrubberView extends View {
     this.#redraw();
     this.#moveTo(0);
 
-    this.#navigatorEl = this.$parent.closest('.navigator');
-
-    if (this.#navigatorEl) {
-      this.#navigatorEl.addEventListener('mouseenter', this.#handleCursorEnter);
-      this.#navigatorEl.addEventListener('mouseleave', this.#handleCursorLeave);
-      this.#navigatorEl.addEventListener('mousemove', this.#handleCursorMove);
-    }
+    // The cursor line follows the pointer over the timeline it is drawn in
+    this.$parent.addEventListener('mouseenter', this.#handleCursorEnter);
+    this.$parent.addEventListener('mouseleave', this.#handleCursorLeave);
+    this.$parent.addEventListener('mousemove', this.#handleCursorMove);
   }
 
   zoom() {
@@ -150,7 +150,7 @@ export default class ScrubberView extends View {
   }
 
   #getPositionFromEvent(event) {
-    let posRel = getNavigatorX(event, this.#navigatorEl);
+    let posRel = getNavigatorX(event, this.$parent);
     const leftPosX = this.#rulerView.getPosX();
     const maxWidth = this.#rulerView.getWidth();
 
@@ -190,9 +190,7 @@ export default class ScrubberView extends View {
     this.#lastPointer = event;
 
     // While dragging, compatibility mousemove events are off: keep the hover cursor in step
-    if (this.#navigatorEl) {
-      this.#handleCursorMove(event);
-    }
+    this.#handleCursorMove(event);
     const { posRel, posX, leftPosX, maxWidth } = this.#getPositionFromEvent(event);
 
     const snappedPosX = this.#snap(posX, {
@@ -255,8 +253,7 @@ export default class ScrubberView extends View {
     const maxWidth = this.#rulerView.getMaxWidth();
     this.$node.setAttribute('max', maxWidth);
     this.$node.style.width = maxWidth + MARGIN + 'px';
-    const lineHeight =
-      document.querySelector('.timeline').offsetHeight - SCRUBBER_LINE_OFFSET + 'px';
+    const lineHeight = this.#$lineArea.offsetHeight - SCRUBBER_LINE_OFFSET + 'px';
     this.#$line.style.height = lineHeight;
     this.#$cursorLine.style.height = lineHeight;
   }
@@ -282,7 +279,7 @@ export default class ScrubberView extends View {
   };
 
   #handleCursorMove = event => {
-    const mouseX = getNavigatorX(event, this.#navigatorEl);
+    const mouseX = getNavigatorX(event, this.$parent);
     const rulerPosX = this.#rulerView.getPosX();
     const absolutePosX = mouseX + rulerPosX;
 
@@ -297,9 +294,9 @@ export default class ScrubberView extends View {
     this.#$button?.removeEventListener('contextmenu', this.#handleContextMenu);
     this.#$button?.removeEventListener('pointerdown', this.#handlePointerDown);
 
-    this.#navigatorEl?.removeEventListener('mouseenter', this.#handleCursorEnter);
-    this.#navigatorEl?.removeEventListener('mouseleave', this.#handleCursorLeave);
-    this.#navigatorEl?.removeEventListener('mousemove', this.#handleCursorMove);
+    this.$parent.removeEventListener('mouseenter', this.#handleCursorEnter);
+    this.$parent.removeEventListener('mouseleave', this.#handleCursorLeave);
+    this.$parent.removeEventListener('mousemove', this.#handleCursorMove);
 
     this.#cancelDrag?.();
 

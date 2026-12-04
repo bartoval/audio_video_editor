@@ -37,7 +37,7 @@
 
 .studio:not(.has-video) .video-empty-state {
   position: relative;
-  padding: 32px;
+  padding: var(--space-8);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -93,7 +93,7 @@
 
 .video-empty-state > .icon {
   font-size: var(--icon-size-2xl);
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
   opacity: 0.5;
 }
 
@@ -110,8 +110,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 16px;
-  margin-top: 16px;
+  padding: var(--space-2) var(--space-4);
+  margin-top: var(--space-4);
   border: none;
   background: linear-gradient(135deg, var(--accent-hover) 0%, var(--accent-default) 100%);
   color: var(--text-on-accent);
@@ -166,8 +166,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  margin-bottom: 16px;
+  gap: var(--space-1);
+  margin-bottom: var(--space-4);
   max-width: 80%;
 }
 
@@ -201,30 +201,10 @@
 }
 
 .video-upload-status {
-  margin-top: 12px;
+  margin-top: var(--space-3);
   font-size: 0.875rem;
   color: var(--accent-default);
   font-weight: 500;
-}
-
-.video-upload-bar.indeterminate {
-  animation: video-indeterminate 1.5s infinite ease-in-out;
-  background: linear-gradient(
-    90deg,
-    var(--accent-default) 0%,
-    var(--accent-hover) 50%,
-    var(--accent-default) 100%
-  );
-  background-size: 200% 100%;
-}
-
-@keyframes video-indeterminate {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
 }
 
 /* ============================================================================
@@ -262,6 +242,9 @@
  * Video Container
  * ============================================================================ */
 .content-video {
+  /* Set by VideoView.resize() */
+  width: var(--video-width, auto);
+  height: var(--video-height, auto);
   min-height: 200px;
   min-width: 300px;
   max-height: 100%;
@@ -395,10 +378,10 @@
     max-width: 100%;
   }
 
-  /* VideoView.resize() sizes the video inline: only !important takes it back */
+  /* The full width, whatever size VideoView.resize() set */
   .studio-preview .content-video {
-    width: 100% !important;
-    height: auto !important;
+    width: 100%;
+    height: auto;
     aspect-ratio: 16 / 9;
   }
 }

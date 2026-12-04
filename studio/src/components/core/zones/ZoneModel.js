@@ -11,7 +11,6 @@ export default class ZoneModel extends Model {
       next = null,
       nextId = null,
       groupId = null,
-      color = 'transparent',
       startTime = 0,
       durationTime = 0,
       label = ''
@@ -22,7 +21,6 @@ export default class ZoneModel extends Model {
       previous: previous || previousId,
       next: next || nextId,
       groupId,
-      color,
       startTime,
       durationTime,
       // Kept for the view's first draw: the presenter draws it from this state

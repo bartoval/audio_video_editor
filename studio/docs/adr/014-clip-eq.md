@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-03). Extends the clip of ADR 008.
+Accepted and implemented (2026-12-03). Extends the clip of ADR 008.
 
 ## Context
 

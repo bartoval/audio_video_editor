@@ -4,10 +4,8 @@ import {
   setScale,
   getScale,
   setScaleFactor,
-  getScaleFactor,
   getPosXFromTime,
   getTimeFromPosX,
-  getTimeFormatted,
   setFrames,
   getFrames,
   scaleChanged,
@@ -27,16 +25,6 @@ describe('scale utilities', () => {
 
       setScale(1.0);
       expect(getScale()).toBe(1.0);
-    });
-  });
-
-  describe('setScaleFactor / getScaleFactor', () => {
-    it('sets and gets scale factor', () => {
-      setScaleFactor(20);
-      expect(getScaleFactor()).toBe(20);
-
-      setScaleFactor(5);
-      expect(getScaleFactor()).toBe(5);
     });
   });
 
@@ -93,26 +81,6 @@ describe('scale utilities', () => {
       const posX = getPosXFromTime(time);
       const convertedTime = getTimeFromPosX(posX);
       expect(convertedTime).toBeCloseTo(time, 10);
-    });
-  });
-
-  describe('getTimeFormatted', () => {
-    it('formats time as mm:ss.mmm (milliseconds)', () => {
-      expect(getTimeFormatted(0)).toBe('00:00.000');
-      expect(getTimeFormatted(1)).toBe('00:01.000');
-      expect(getTimeFormatted(60)).toBe('01:00.000');
-      expect(getTimeFormatted(61.5)).toBe('01:01.500');
-      expect(getTimeFormatted(125.789)).toBe('02:05.789');
-    });
-
-    it('handles minutes wrap at 60', () => {
-      expect(getTimeFormatted(3661)).toBe('01:01.000');
-    });
-
-    it('handles fractional seconds with full millisecond precision', () => {
-      expect(getTimeFormatted(1.234)).toBe('00:01.234');
-      expect(getTimeFormatted(0.001)).toBe('00:00.001');
-      expect(getTimeFormatted(0.1)).toBe('00:00.100');
     });
   });
 

@@ -7,4 +7,5 @@ export { createWaveform } from './waveform/Waveform';
 export { createSpectrumBars } from './spectrum/SpectrumBars';
 export { peaksSource } from './waveform/sources';
 export { createPopover } from './popover/Popover';
+export { createMenu } from './menu/Menu';
 export { installTooltips } from './tooltip/Tooltip';

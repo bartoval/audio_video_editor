@@ -87,6 +87,12 @@ export default class LibraryPlaybackEngine {
     this.#$audio = document.createElement('audio');
     this.#$audio.preload = 'none';
     this.#$audio.crossOrigin = 'anonymous';
-    document.body.appendChild(this.#$audio);
+  }
+
+  /** Stop and let go of the file */
+  destroy() {
+    this.stop();
+    this.#$audio.removeAttribute('src');
+    this.#$audio.load();
   }
 }

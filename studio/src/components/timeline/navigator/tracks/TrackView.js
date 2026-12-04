@@ -2,6 +2,7 @@
 
 import { ZoneView } from '../../../core/zones';
 import { icon } from '../../../../ui';
+import { LABEL } from '../../../../config/constants';
 
 /**
  * TrackView - extends ZoneView with audio track rendering
@@ -23,7 +24,7 @@ export default class TrackView extends ZoneView {
           <span data-ref="muted" class="track-label__muted" hidden>${icon('volume-mute-fill')}</span>
           <span data-ref="labelText"></span>
         </div>
-        <div data-ref="gainIndicator" class="track-gain-indicator"></div>
+        <div data-ref="gainIndicator" class="track-gain-indicator" hidden></div>
       </div>
     `;
   }
@@ -74,17 +75,14 @@ export default class TrackView extends ZoneView {
     this.$root.classList.toggle('is-muted', muted);
     this.$muted.hidden = !muted;
     this.$label.dataset.tooltip = muted
-      ? `${this.$labelText.textContent} (muted)`
+      ? LABEL.CLIP_MUTED(this.$labelText.textContent)
       : this.$labelText.textContent;
   }
 
+  /** Below full volume, a shade from the top as deep as the volume is low */
   #updateGainIndicator(gain) {
-    if (gain >= 1) {
-      this.$gainIndicator.style.display = 'none';
-      return;
-    }
-    this.$gainIndicator.style.display = 'block';
-    this.$gainIndicator.style.height = `${(1 - gain) * 100}%`;
+    this.$gainIndicator.hidden = gain >= 1;
+    this.$gainIndicator.style.height = `${Math.max(0, 1 - gain) * 100}%`;
   }
 
   /** Get content container for controllers */
@@ -94,12 +92,12 @@ export default class TrackView extends ZoneView {
 
   /** Add selected state */
   select() {
-    this.$root.classList.add('selected');
+    this.$root.classList.add('is-selected');
   }
 
   /** Remove selected state */
   deselect() {
-    this.$root.classList.remove('selected');
+    this.$root.classList.remove('is-selected');
   }
 
   /** Update label position to stay visible */

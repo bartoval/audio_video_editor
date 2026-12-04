@@ -1,4 +1,5 @@
 /** Timer factory - displays current time, duration, and aspect ratio */
+import { LABEL } from '../../../config/constants';
 import { createElement } from '../../../lib';
 import { formatAspectRatio } from '../../../lib/utils/format';
 
@@ -25,10 +26,10 @@ export function createTimer($parent) {
     className: 'split',
     attrs: { role: 'timer', 'aria-live': 'polite', 'aria-atomic': 'true' },
     html: `
-      <span data-ref="ratio" class="ratio-badge" aria-label="Aspect ratio" hidden></span>
+      <span data-ref="ratio" class="ratio-badge" aria-label="${LABEL.ASPECT_RATIO}" hidden></span>
       <div class="timer-display">
-        <span data-ref="time" class="timer-current" aria-label="Current time">--:--.--</span>
-        <span data-ref="duration" class="timer-duration" aria-label="Total duration">/ --:--.--</span>
+        <span data-ref="time" class="timer-current" aria-label="${LABEL.CURRENT_TIME}">--:--.--</span>
+        <span data-ref="duration" class="timer-duration" aria-label="${LABEL.TOTAL_DURATION}">/ --:--.--</span>
       </div>
     `,
     parent: $parent

@@ -11,7 +11,7 @@ import { project } from '../project';
 let unsubscribers = [];
 
 export function initStoreConnectors() {
-  unsubscribers = [connectToolModeEffect(), connectVideoClassEffect()];
+  unsubscribers = [connectToolModeEffect(), connectVideoClassEffect(), connectDraggingAudio()];
 }
 
 export function destroyStoreConnectors() {
@@ -43,6 +43,15 @@ function connectToolModeEffect() {
     classList.toggle('tool-active', Boolean(toolMode));
 
     previousMode = toolMode;
+  });
+}
+
+/** Library audio being dragged: the page shows where it can drop (.studio.is-dragging) */
+function connectDraggingAudio() {
+  const $root = document.querySelector(SELECTOR.STUDIO);
+
+  return uiStore.subscribe(({ draggingAudio }) => {
+    $root?.classList.toggle(CSS_CLASS.IS_DRAGGING, draggingAudio);
   });
 }
 

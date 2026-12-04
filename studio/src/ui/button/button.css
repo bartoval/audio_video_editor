@@ -30,7 +30,7 @@
 }
 
 .button:hover {
-  background: color-mix(in srgb, var(--surface-raised) 85%, white);
+  background: var(--surface-raised-hover);
   color: var(--text-default);
 }
 
@@ -91,7 +91,7 @@
 }
 
 .button--danger:hover {
-  background: color-mix(in srgb, var(--danger-default) 85%, white);
+  background: var(--danger-hover);
   color: var(--text-on-accent);
 }
 

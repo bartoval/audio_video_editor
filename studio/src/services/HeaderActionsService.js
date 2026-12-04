@@ -8,7 +8,7 @@
 import * as api from './api';
 import { discardExport, exportProject } from './local/LocalExport';
 import { project } from '../project';
-import { playbackStore } from '../store';
+import { MasterClock } from '../lib';
 
 /** Readable message for toasts and dialogs: "The video file is not on this device.", not "Error: …" */
 const errorMessage = error => (error instanceof Error ? error.message : String(error));
@@ -33,7 +33,8 @@ class HeaderActionsService {
       const current = project.getProject();
       const result = await exportProject({
         project: current,
-        duration: playbackStore.getState().duration,
+        // The timeline's length is the clock's
+        duration: MasterClock.getDuration(),
         withVideo: Boolean(current.video)
       });
 

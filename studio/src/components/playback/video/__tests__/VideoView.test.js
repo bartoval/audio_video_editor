@@ -57,4 +57,27 @@ describe('VideoView', () => {
     const emptyState = $parent.querySelector('.video-empty-state');
     expect(emptyState.classList.contains('hide')).toBe(false);
   });
+
+  it('reports a video that fails to play, the error of its source included', () => {
+    const view = new VideoView($parent);
+    const onPlaybackError = vi.fn();
+    view.render();
+    view.handlers = { onPlaybackError };
+
+    $parent.querySelector('source').dispatchEvent(new Event('error'));
+
+    expect(onPlaybackError).toHaveBeenCalledOnce();
+  });
+
+  it('mutes the video or lets it play its sound', () => {
+    const view = new VideoView($parent);
+    view.render();
+    const $video = $parent.querySelector('video');
+
+    view.setMuted(false);
+    expect($video.volume).toBe(1);
+
+    view.setMuted(true);
+    expect($video.volume).toBe(0);
+  });
 });

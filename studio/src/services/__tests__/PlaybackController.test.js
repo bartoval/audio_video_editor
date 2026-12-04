@@ -20,8 +20,7 @@ vi.mock('../playback', () => ({
     skipForward: vi.fn(() => true),
     moveFromPlayer: vi.fn(() => true),
     moveFromNavigator: vi.fn(() => true),
-    updateFrame: vi.fn(),
-    cleanup: vi.fn()
+    updateFrame: vi.fn()
   }
 }));
 
@@ -33,8 +32,7 @@ const mockPlaybackStore = {
     timeSlice: null
   })),
   actions: {
-    resetLoop: vi.fn(),
-    setTimeSlice: vi.fn()
+    resetLoop: vi.fn()
   }
 };
 
@@ -93,7 +91,7 @@ describe('PlaybackController', () => {
   });
 
   describe('timer interface', () => {
-    // Time, playing state and length are the clock's: the controller reads and drives it
+    // Time, playing state and length are the clock's: a new timeline gives it its length
     let MasterClock;
 
     beforeEach(async () => {
@@ -109,111 +107,6 @@ describe('PlaybackController', () => {
         expect(MasterClock.getDuration()).toBe(120);
         expect(mockPlaybackStore.actions.resetLoop).toHaveBeenCalled();
         expect(result).toBe(true);
-      });
-    });
-
-    describe('getDuration() and getTime()', () => {
-      it('read the clock', () => {
-        MasterClock.init(150);
-        MasterClock.seekTo(30);
-
-        expect(playbackController.getDuration()).toBe(150);
-        expect(playbackController.getTime()).toBe(30);
-      });
-    });
-
-    describe('seekTo()', () => {
-      it('moves the clock', () => {
-        MasterClock.init(100);
-
-        expect(playbackController.seekTo(45)).toBe(true);
-        expect(MasterClock.getTime()).toBe(45);
-      });
-    });
-
-    describe('start(), isRunning() and stop()', () => {
-      it('plays the clock on the next turn, then pauses it', () => {
-        vi.useFakeTimers();
-        MasterClock.init(100);
-
-        expect(playbackController.start()).toBe(true);
-        expect(playbackController.isRunning()).toBe(false);
-
-        vi.advanceTimersByTime(1);
-        expect(playbackController.isRunning()).toBe(true);
-
-        expect(playbackController.stop()).toBe(true);
-        expect(playbackController.isRunning()).toBe(false);
-        vi.useRealTimers();
-      });
-    });
-
-    describe('reset()', () => {
-      it('calls PlaybackCommands.stop and returns true', () => {
-        const result = playbackController.reset();
-
-        expect(PlaybackCommands.stop).toHaveBeenCalled();
-        expect(result).toBe(true);
-      });
-    });
-  });
-
-  describe('time slice', () => {
-    describe('setTimeSlice()', () => {
-      it('sets time slice with provided values', () => {
-        mockPlaybackStore.getState.mockReturnValue({ time: 10, duration: 100 });
-
-        playbackController.setTimeSlice({ start: 20, end: 80 });
-
-        expect(mockPlaybackStore.actions.setTimeSlice).toHaveBeenCalledWith({
-          start: 20,
-          end: 80
-        });
-      });
-
-      it('uses current time for missing start', () => {
-        mockPlaybackStore.getState.mockReturnValue({ time: 15, duration: 100 });
-
-        playbackController.setTimeSlice({ end: 80 });
-
-        expect(mockPlaybackStore.actions.setTimeSlice).toHaveBeenCalledWith({
-          start: 15,
-          end: 80
-        });
-      });
-
-      it('uses duration for missing end', () => {
-        mockPlaybackStore.getState.mockReturnValue({ time: 10, duration: 100 });
-
-        playbackController.setTimeSlice({ start: 20 });
-
-        expect(mockPlaybackStore.actions.setTimeSlice).toHaveBeenCalledWith({
-          start: 20,
-          end: 100
-        });
-      });
-
-      it('does nothing if timeSlice is null/undefined', () => {
-        playbackController.setTimeSlice(null);
-        playbackController.setTimeSlice(undefined);
-
-        expect(mockPlaybackStore.actions.setTimeSlice).not.toHaveBeenCalled();
-      });
-    });
-
-    describe('getTimeSlice()', () => {
-      it('returns timeSlice from store', () => {
-        mockPlaybackStore.getState.mockReturnValue({
-          timeSlice: { start: 10, end: 50 }
-        });
-
-        expect(playbackController.getTimeSlice()).toEqual({ start: 10, end: 50 });
-      });
-
-      it('returns null when no timeSlice', () => {
-        mockPlaybackStore.getState.mockReturnValue({ timeSlice: null });
-
-        expect(playbackController.getTimeSlice()).toBeNull();
       });
     });
   });
@@ -325,16 +218,6 @@ describe('PlaybackController', () => {
         playbackController.startLoop();
 
         expect(PlaybackLoop.start).toHaveBeenCalled();
-      });
-    });
-  });
-
-  describe('cleanup', () => {
-    describe('cleanup()', () => {
-      it('delegates to PlaybackCommands.cleanup', () => {
-        playbackController.cleanup();
-
-        expect(PlaybackCommands.cleanup).toHaveBeenCalled();
       });
     });
   });

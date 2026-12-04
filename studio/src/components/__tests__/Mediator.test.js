@@ -10,9 +10,13 @@ vi.mock('../../services/LayoutManager', () => ({
   }
 }));
 
+// The clock's length, as PlaybackController sets it
+const clock = vi.hoisted(() => ({ duration: 0 }));
+
 vi.mock('../../services/PlaybackController', () => ({
   default: {
-    init: vi.fn(),
+    init: vi.fn(sec => (clock.duration = sec)),
+    setDuration: vi.fn(sec => (clock.duration = sec)),
     registerVideo: vi.fn(),
     registerNavigator: vi.fn(),
     startLoop: vi.fn(),
@@ -32,15 +36,10 @@ vi.mock('../../services/PlaybackController', () => ({
 
 vi.mock('../../lib', () => ({
   MasterClock: {
-    init: vi.fn(),
-    setDuration: vi.fn(),
+    getDuration: () => clock.duration,
     subscribe: vi.fn(() => () => {})
   }
 }));
-
-const emitLocalMock = vi.fn();
-
-vi.mock('../../services/EventService', () => ({ emitLocal: emitLocalMock }));
 
 describe('Mediator video events', () => {
   let Mediator;
@@ -49,7 +48,7 @@ describe('Mediator video events', () => {
 
   beforeEach(async () => {
     vi.resetModules();
-    emitLocalMock.mockClear();
+    clock.duration = 0;
     document.body.innerHTML = `
       <div class="studio">
         <div class="studio-header"></div>
@@ -98,13 +97,7 @@ describe('Mediator video events', () => {
   });
 
   it('removes has-video and clears workspace store on delete', async () => {
-    const navigator = {
-      setThumbsLoading: vi.fn(),
-      updateDuration: vi.fn(),
-      getDuration: vi.fn().mockReturnValue(20),
-      tracks: { getMaxEndTime: vi.fn().mockReturnValue(240) }
-    };
-    const uploader = { showEmptyState: vi.fn() };
+    const navigator = { setThumbsLoading: vi.fn(), updateDuration: vi.fn() };
     // A project whose last clip ends at 240 s
     const { createProject, createClip } = await import('../../project');
     project.load({
@@ -120,12 +113,12 @@ describe('Mediator video events', () => {
         })
       }
     });
-    Mediator.registerNavigator(navigator);
-    Mediator.registerUploader(uploader);
     project.execute(
       { type: 'project.setVideo', video: { duration: 5, displayAspectRatio: '16:9' } },
       { record: false }
     );
+    clock.duration = 5;
+    Mediator.registerNavigator(navigator);
 
     Mediator.onVideoDeleted();
 
@@ -134,10 +127,9 @@ describe('Mediator video events', () => {
     // Deleting the file is not a change undo could take back
     expect(project.canUndo()).toBe(false);
     // Without the video the timeline ends where its clips end
+    expect(clock.duration).toBe(240);
     expect(navigator.updateDuration).toHaveBeenCalledWith(240);
     expect(navigator.setThumbsLoading).toHaveBeenCalledWith(true);
-    expect(uploader.showEmptyState).toHaveBeenCalled();
-    expect(emitLocalMock).toHaveBeenCalledWith('video:deleted');
   });
 
   it('initializes the saved timeline when the video is missing locally', async () => {
@@ -146,10 +138,7 @@ describe('Mediator video events', () => {
       tracks: [{ id: 'track-1', startTime: 2, durationTime: 5 }],
       markers: [{ time: 3 }]
     };
-    const navigator = {
-      init: vi.fn().mockResolvedValue(true),
-      tracks: { getMaxEndTime: vi.fn().mockReturnValue(7) }
-    };
+    const navigator = { init: vi.fn().mockResolvedValue(true), updateDuration: vi.fn() };
     Mediator.registerVideo({
       load: vi.fn().mockResolvedValue({ url: null, duration: 10, displayAspectRatio: '16:9' }),
       hasVideo: () => false
@@ -162,11 +151,10 @@ describe('Mediator video events', () => {
     expect(navigator.init).toHaveBeenCalledWith(10);
     expect(project.getProject().video?.duration).toBe(10);
     expect(document.querySelector('.studio').classList.contains('has-video')).toBe(true);
-    expect(emitLocalMock).not.toHaveBeenCalledWith('video:deleted');
   });
 
   it('opens a saved project with a video through the video path', async () => {
-    const navigator = { init: vi.fn().mockResolvedValue(true) };
+    const navigator = { init: vi.fn().mockResolvedValue(true), updateDuration: vi.fn() };
     const load = vi.fn().mockResolvedValue({ url: null, duration: 10, displayAspectRatio: '16:9' });
     Mediator.registerVideo({ load, hasVideo: () => false });
     Mediator.registerPlayer({ init: vi.fn() });
@@ -179,7 +167,7 @@ describe('Mediator video events', () => {
   });
 
   it('opens a saved project without a video audio-only', async () => {
-    const navigator = { init: vi.fn().mockResolvedValue(true) };
+    const navigator = { init: vi.fn().mockResolvedValue(true), updateDuration: vi.fn() };
     const initAudioOnly = vi.fn();
     Mediator.registerPlayer({ initAudioOnly });
     Mediator.registerNavigator(navigator);
@@ -191,7 +179,7 @@ describe('Mediator video events', () => {
   });
 
   it('attaches an imported video to the open project, keeping its unsaved changes and history', async () => {
-    const navigator = { init: vi.fn().mockResolvedValue(true) };
+    const navigator = { init: vi.fn().mockResolvedValue(true), updateDuration: vi.fn() };
     Mediator.registerVideo({
       load: vi.fn().mockResolvedValue({ url: 'blob:x', duration: 8, displayAspectRatio: '4:3' }),
       hasVideo: () => true
@@ -207,11 +195,10 @@ describe('Mediator video events', () => {
     expect(project.canUndo()).toBe(true);
     expect(project.getProject().video).toEqual({ duration: 8, displayAspectRatio: '4:3' });
     expect(navigator.init).toHaveBeenCalledWith(8);
-    expect(emitLocalMock).toHaveBeenCalledWith('video:loaded', { duration: 8 });
   });
 
   it('drops a previous video when the project opens audio-only', async () => {
-    const navigator = { init: vi.fn().mockResolvedValue(true) };
+    const navigator = { init: vi.fn().mockResolvedValue(true), updateDuration: vi.fn() };
     Mediator.registerPlayer({ initAudioOnly: vi.fn() });
     Mediator.registerNavigator(navigator);
     project.execute(
@@ -222,7 +209,32 @@ describe('Mediator video events', () => {
     await expect(Mediator.initAudioOnly({ maxAudioEnd: 30 })).resolves.toEqual({ success: true });
 
     expect(project.getProject().video).toBeNull();
-    expect(Mediator.hasVideo()).toBe(false);
     expect(document.querySelector('.studio')?.classList.contains('has-video')).toBe(false);
+  });
+
+  it('keeps an audio-only timeline as long as its clips, and a video one as its video', async () => {
+    const { createClip } = await import('../../project');
+    const navigator = { init: vi.fn().mockResolvedValue(true), updateDuration: vi.fn() };
+    Mediator.registerPlayer({ initAudioOnly: vi.fn() });
+    Mediator.registerNavigator(navigator);
+    await Mediator.initAudioOnly({});
+    const opened = clock.duration;
+    const clip = (id, start) =>
+      createClip({ id, rowId: 'r', audioId: 'song.wav', start, source: { start: 0, end: 900 } });
+
+    project.execute({ type: 'row.add', id: 'r' });
+    project.execute({ type: 'clip.add', clip: clip('a', 0) });
+
+    expect(clock.duration).toBeGreaterThan(opened);
+    expect(navigator.updateDuration).toHaveBeenLastCalledWith(clock.duration);
+
+    navigator.updateDuration.mockClear();
+    project.execute(
+      { type: 'project.setVideo', video: { duration: 5, displayAspectRatio: '16:9' } },
+      { record: false }
+    );
+    project.execute({ type: 'clip.add', clip: clip('b', 900) });
+
+    expect(navigator.updateDuration).not.toHaveBeenCalled();
   });
 });

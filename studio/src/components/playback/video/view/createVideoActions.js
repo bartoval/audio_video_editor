@@ -2,8 +2,7 @@
 import { createElement, createVisibilityMixin } from '../../../../lib';
 import { LABEL } from '../../../../config/constants';
 import { CSS_CLASS } from '../../../../config/ui';
-import { ContextMenu } from '../../../common/ContextMenu';
-import { icon } from '../../../../ui';
+import { createMenu, icon } from '../../../../ui';
 
 /** While scenes are being detected the menu offers to stop instead of starting */
 const menuItems = (/** @type {boolean} */ detecting) => [
@@ -23,7 +22,7 @@ export function createVideoActions($parent) {
   const $el = createElement('div', {
     className: `${CSS_CLASS.VIDEO_ACTIONS} ${CSS_CLASS.HIDE}`,
     html: `
-      <button class="button button--icon video-menu-btn" data-tooltip="${LABEL.VIDEO_OPTIONS}" aria-label="${LABEL.VIDEO_OPTIONS}" aria-haspopup="menu">
+      <button class="button button--icon video-menu-btn" data-tooltip="${LABEL.VIDEO_OPTIONS}" aria-label="${LABEL.VIDEO_OPTIONS}">
         ${icon('three-dots')}
       </button>
     `,
@@ -39,9 +38,13 @@ export function createVideoActions($parent) {
     delete: () => handlers.onDelete?.()
   };
 
-  $btn.addEventListener('click', event => {
-    event.stopPropagation();
-    new ContextMenu(menuItems(detecting)).show($btn, id => actions[id]?.());
+  // The button opens its menu; the video behind it is not clicked
+  $btn.addEventListener('click', event => event.stopPropagation());
+  createMenu({
+    anchor: $btn,
+    label: LABEL.VIDEO_OPTIONS,
+    items: () => menuItems(detecting),
+    onSelect: id => actions[id]?.()
   });
 
   return {

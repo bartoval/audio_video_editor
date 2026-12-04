@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-03); stems routing and protocol built (sections 3 and 4). Amends ADR 010 (no server) and moves the host of ADR 009's agent bridge.
+Accepted (2026-12-03). Built: the helper, Studio's routing and the stems protocol (sections 1, 3 and 4); not yet the pairing token and the CORS allow-list (section 2). Amends ADR 010 (no server) and moves the host of ADR 009's agent bridge.
 
 ## Context
 

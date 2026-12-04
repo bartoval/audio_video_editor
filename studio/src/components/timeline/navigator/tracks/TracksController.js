@@ -1,6 +1,6 @@
 // @ts-check
 
-import { TRACK_ACTION } from '../../../../config/constants';
+import { LABEL, TRACK_ACTION } from '../../../../config/constants';
 import { getTimeFromPosX, getTimelinePosXFromClientX } from '../../../../lib';
 import { ZoneListController } from '../../../core/zones';
 import Track from './TrackPresenter';
@@ -35,14 +35,12 @@ export default class TracksController {
   onMove = null;
   onSetMenu = null;
   onRevealSelection = null;
-  onDragEnd = null;
   onTracksChange = null;
 
   constructor($parent, callbacks = {}) {
     this.onMove = callbacks.onMove || (() => {});
     this.onSetMenu = callbacks.onSetMenu || (() => {});
     this.onRevealSelection = callbacks.onRevealSelection || (() => {});
-    this.onDragEnd = callbacks.onDragEnd || (() => {});
     this.onTracksChange = callbacks.onTracksChange || (() => {});
 
     this.#$tracks = this.#createTracksElement($parent);
@@ -523,10 +521,6 @@ export default class TracksController {
     return this.#controller.getChildByIndex(index);
   }
 
-  getNewId() {
-    return this.#controller.getNewId();
-  }
-
   getRulerPosX() {
     return this.#ruler?.getPosX() ?? 0;
   }
@@ -570,7 +564,7 @@ export default class TracksController {
     $placeholder.innerHTML = `
       <div class="tracks-placeholder-content">
         ${icon('music-note-list')}
-        <p>Select or drag audio tracks from the library</p>
+        <p>${LABEL.TIMELINE_EMPTY}</p>
       </div>
     `;
     this.#$tracks.appendChild($placeholder);
@@ -607,7 +601,6 @@ export default class TracksController {
     this.onMove = null;
     this.onSetMenu = null;
     this.onRevealSelection = null;
-    this.onDragEnd = null;
     this.onTracksChange = null;
   }
 }

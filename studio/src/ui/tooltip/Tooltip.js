@@ -79,7 +79,10 @@ export function installTooltips({ delay = 400, warmFor = 500 } = {}) {
     const warm = showing || performance.now() - hiddenAt < warmFor;
     hide();
     owner = target;
-    if (now || warm) show();
+    // A focus can come from inside the browser's own popover steps (a menu closing gives the
+    // focus back to its button), where opening another popover is refused: it opens next turn
+    if (now) timer = setTimeout(show, 0);
+    else if (warm) show();
     else timer = setTimeout(show, delay);
   };
 

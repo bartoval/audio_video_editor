@@ -1,8 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 
-vi.mock('../Mediator', () => ({ default: {} }));
-
-import { wheelDeltaInPixels } from '../Navigator';
+import { wheelDeltaInPixels } from '../view/createNavigatorView';
 
 const wheel = (deltaY, deltaMode) => new WheelEvent('wheel', { deltaY, deltaMode });
 

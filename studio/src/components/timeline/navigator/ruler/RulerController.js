@@ -25,7 +25,12 @@ export default class RulerController {
   /** Playback ran when the scrubber drag started: it resumes after */
   #wasPlaying = false;
 
-  constructor($parent, callbacks = {}) {
+  /**
+   * @param {HTMLElement} $parent
+   * @param {{ lineArea: HTMLElement, onMove?: (time: number) => void, onStart?: () => void,
+   *   onStop?: () => void }} callbacks - lineArea: the playhead line runs down its height
+   */
+  constructor($parent, callbacks) {
     this.#onMove = callbacks.onMove || (() => {});
     this.#onStart = callbacks.onStart || (() => {});
     this.#onStop = callbacks.onStop || (() => {});
@@ -34,6 +39,7 @@ export default class RulerController {
       onClick: posX => this.#handleRulerClick(posX)
     });
     this.#scrubberView = new ScrubberView($parent, this.#rulerView, {
+      lineArea: callbacks.lineArea,
       onMove: time => this.#onMove(time),
       onDragStart: () => this.#handleDragStart(),
       onDragEnd: time => this.#handleDragEnd(time),

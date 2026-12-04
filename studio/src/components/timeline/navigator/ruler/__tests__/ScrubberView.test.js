@@ -30,6 +30,7 @@ describe('ScrubberView drag', () => {
     $timeline.appendChild($navigator);
     document.body.appendChild($timeline);
     callbacks = {
+      lineArea: $timeline,
       onMove: vi.fn(),
       onDragStart: vi.fn(),
       onDragEnd: vi.fn(),

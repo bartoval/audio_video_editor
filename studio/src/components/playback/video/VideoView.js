@@ -45,6 +45,8 @@ export default class VideoView extends View {
     });
 
     this.#player = createPlayer(this.#$videoContainer);
+    // A <source> that fails does not bubble its error: caught on the way down
+    this.#player.el.addEventListener('error', () => this.handlers.onPlaybackError?.(), true);
     createResizer(
       this.#$videoContainer,
       () => this.#$videoContainer.getBoundingClientRect(),
@@ -124,8 +126,9 @@ export default class VideoView extends View {
       return;
     }
 
-    this.#$videoContainer.style.width = calculatedWidth + 'px';
-    this.#$videoContainer.style.height = calculatedHeight + 'px';
+    // Custom properties, not inline sizes: the narrow layout in video.css can ignore them
+    this.#$videoContainer.style.setProperty('--video-width', `${calculatedWidth}px`);
+    this.#$videoContainer.style.setProperty('--video-height', `${calculatedHeight}px`);
 
     this.handlers.onResized?.({ width: calculatedWidth, height: calculatedHeight });
   }
@@ -138,6 +141,11 @@ export default class VideoView extends View {
     this.#player.setSrc(url);
   }
 
+  /** @param {boolean} muted */
+  setMuted(muted) {
+    this.#player.setMuted(muted);
+  }
+
   play() {
     this.#player.play();
   }
@@ -148,14 +156,6 @@ export default class VideoView extends View {
 
   setCurrentTime(time) {
     this.#player.setCurrentTime(time);
-  }
-
-  getCurrentTime() {
-    return this.#player.getCurrentTime();
-  }
-
-  getDuration() {
-    return this.#player.getDuration();
   }
 
   isPlaying() {
@@ -197,11 +197,6 @@ export default class VideoView extends View {
 
   updateUploadProgress(percent, fileName) {
     this.#uploadProgress.updateProgress(percent, fileName);
-  }
-
-  showConversionProgress() {
-    this.#emptyState.hide();
-    this.#uploadProgress.showConverting();
   }
 
   hideUploadProgress() {

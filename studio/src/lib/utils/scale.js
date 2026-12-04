@@ -18,9 +18,6 @@ export const setScaleFactor = newScaleFactor => {
   scaleFactorX = newScaleFactor;
 };
 
-/** Get scale factor */
-export const getScaleFactor = () => scaleFactorX;
-
 /** Convert time (seconds) to pixel position */
 export const getPosXFromTime = sec => {
   if (isNaN(sec) || sec < 0) {
@@ -37,19 +34,6 @@ export const getTimeFromPosX = posX => {
   }
 
   return posX / scaleFactorX;
-};
-
-/** Format time as mm:ss.mmm */
-export const getTimeFormatted = seconds => {
-  const totalSeconds = Math.floor(seconds);
-  const sec = totalSeconds % 60;
-  const min = Math.floor(totalSeconds / 60) % 60;
-  const ms = Math.floor((seconds * 1000) % 1000);
-
-  const pad2 = num => num.toString().padStart(2, '0');
-  const pad3 = num => num.toString().padStart(3, '0');
-
-  return `${pad2(min)}:${pad2(sec)}.${pad3(ms)}`;
 };
 
 /** Calculate frame rate from delta time */
@@ -75,10 +59,8 @@ export default {
   setScale,
   getScale,
   setScaleFactor,
-  getScaleFactor,
   getPosXFromTime,
   getTimeFromPosX,
-  getTimeFormatted,
   setFrames,
   getFrames,
   scaleChanged,

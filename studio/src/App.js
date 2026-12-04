@@ -6,7 +6,7 @@ import Library from './components/audioLibrary';
 import Navigator from './components/timeline/Navigator';
 import Video from './components/playback/video';
 import Player from './components/playback/PlayerPresenter';
-import Toast from './components/core/Toast';
+import { ToastPresenter } from './components/core/toast';
 import { Header } from './components/header';
 import { StatusBarPresenter } from './components/footer';
 import { AppLoader } from './components/loader';
@@ -17,6 +17,8 @@ import * as Api from './services/api';
 import * as Offline from './services/local';
 import * as EventService from './services/EventService';
 import * as ShortcutService from './services/ShortcutService';
+import LayoutManager from './services/LayoutManager';
+import PlaybackController from './services/PlaybackController';
 import { EVENT, LABEL } from './config/constants';
 import { NAV } from './config/routes';
 import { isWasmSupported } from './lib/audio/wasm';
@@ -50,6 +52,8 @@ class App {
     await discardOldUiState();
 
     initStoreConnectors();
+    LayoutManager.init();
+    PlaybackController.startLoop();
     ShortcutService.init();
     // Every data-tooltip in the page, also on elements made later
     installTooltips();
@@ -59,19 +63,17 @@ class App {
     root.classList.add(layout.className);
     layout.hidden.forEach(selector => (root.querySelector(selector).hidden = true));
 
-    new Toast(root);
+    new ToastPresenter(root);
 
     if (!isWasmSupported()) {
       console.warn('[App] SharedArrayBuffer not available.');
       console.warn('[App] To enable WASM, serve with headers:');
       console.warn('  Cross-Origin-Opener-Policy: same-origin');
       console.warn('  Cross-Origin-Embedder-Policy: require-corp');
-    } else {
-      console.log('[App] WASM support detected');
     }
 
     // Tabs first: the Navigator mounts the Inspector into the side panel's Inspector pane
-    new SidePanel(root.querySelector('.studio-library'));
+    const sidePanel = new SidePanel(root.querySelector('.studio-library'));
 
     const library = new Library(root.querySelector('.studio-library .library'), {
       onAddToTimeline: tracks => EventService.emitLocal(EVENT.TIMELINE_ADD_TRACKS, tracks)
@@ -82,7 +84,9 @@ class App {
     new Player(root.querySelector(layout.playerSlot), { bar: layout.playerBar });
     new Header(root.querySelector('.studio-header'));
     new StatusBarPresenter(root.querySelector('.studio-footer'));
-    new Navigator(root.querySelector('.studio-timeline'));
+    new Navigator(root.querySelector('.studio-timeline'), {
+      inspectorPane: sidePanel.getPane('inspector')
+    });
 
     try {
       const response = await Api.load();

@@ -1,6 +1,6 @@
 // @ts-check
 
-import { EVENT } from '../../config/constants';
+import { EVENT, LABEL } from '../../config/constants';
 import * as EventService from '../../services/EventService';
 import * as JobTrackerService from '../../services/JobTrackerService';
 import { createTabs } from '../../ui';
@@ -10,9 +10,9 @@ import { createTabs } from '../../ui';
  */
 
 const TABS = /** @type {const} */ ([
-  { id: 'library', label: 'Library' },
-  { id: 'inspector', label: 'Inspector' },
-  { id: 'assistant', label: 'Assistant', disabled: true, badge: 'Soon' }
+  { id: 'library', label: LABEL.TAB_LIBRARY },
+  { id: 'inspector', label: LABEL.TAB_INSPECTOR },
+  { id: 'assistant', label: LABEL.TAB_ASSISTANT, disabled: true, badge: LABEL.SOON }
 ]);
 
 /**
@@ -47,7 +47,7 @@ export default class SidePanel {
     this.#tabs = createTabs({
       tabs: [...TABS],
       active: this.#active,
-      label: 'Side panel',
+      label: LABEL.SIDE_PANEL,
       className: 'side-panel__tabs',
       onSelect: id => {
         const tab = /** @type {SidePanelTab} */ (id);
@@ -72,6 +72,15 @@ export default class SidePanel {
       this.select(isOpen ? 'inspector' : 'library');
     });
     this.#unsubscribeJobs = JobTrackerService.subscribe(jobs => this.#showStemsProgress(jobs));
+  }
+
+  /**
+   * The pane of a tab, for the component that fills it
+   * @param {'library' | 'inspector'} tab
+   * @returns {HTMLElement}
+   */
+  getPane(tab) {
+    return /** @type {HTMLElement} */ (this.#panes.get(tab));
   }
 
   /**

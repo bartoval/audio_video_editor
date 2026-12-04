@@ -29,7 +29,7 @@ export default class ZoneView extends View {
 
   /** Partial update on state change */
   patch(changes, state) {
-    const styleKeys = ['startTime', 'durationTime', 'color'];
+    const styleKeys = ['startTime', 'durationTime'];
     const needsStyleUpdate = Object.keys(changes).some(key => styleKeys.includes(key));
 
     if (needsStyleUpdate) {
@@ -41,11 +41,12 @@ export default class ZoneView extends View {
     }
   }
 
-  /** Apply position and color styles */
-  _updateStyle({ startTime, durationTime, color }) {
+  /** Apply position styles */
+  _updateStyle({ startTime, durationTime }) {
     const left = Scale.getPosXFromTime(startTime);
     const width = Scale.getPosXFromTime(durationTime);
 
-    this.$root.style.cssText = `left:${left}px;width:${width}px;background-color:${color}`;
+    this.$root.style.left = `${left}px`;
+    this.$root.style.width = `${width}px`;
   }
 }

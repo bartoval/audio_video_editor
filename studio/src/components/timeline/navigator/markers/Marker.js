@@ -1,11 +1,11 @@
-import { generateUuid } from '../../../../lib/utils/uuid';
+import { newId } from '../../../../project/model';
 
 /**
  * Marker model - represents a point in time on the timeline
  */
 export default class Marker {
   constructor(config = {}) {
-    const { id = generateUuid(), time = 0, label = '', type = 'user' } = config;
+    const { id = newId(), time = 0, label = '', type = 'user' } = config;
 
     this.id = id;
     this.time = Math.max(0, time);
@@ -21,19 +21,7 @@ export default class Marker {
     return this.time;
   }
 
-  setTime(time) {
-    this.time = Math.max(0, time);
-
-    return this.time;
-  }
-
   getLabel() {
-    return this.label;
-  }
-
-  setLabel(label) {
-    this.label = label;
-
     return this.label;
   }
 
@@ -52,18 +40,5 @@ export default class Marker {
 
   static fromJSON(data) {
     return new Marker(data);
-  }
-
-  static fromScene(scene) {
-    const minutes = Math.floor(scene.time / 60);
-    const seconds = Math.floor(scene.time % 60);
-    const timeLabel = `${minutes}:${String(seconds).padStart(2, '0')}`;
-    const typeLabel = scene.type === 'fade' ? 'Fade' : 'Cut';
-
-    return new Marker({
-      time: scene.time,
-      label: `Scene ${typeLabel} @${timeLabel}`,
-      type: 'scene'
-    });
   }
 }

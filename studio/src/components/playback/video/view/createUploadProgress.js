@@ -1,6 +1,5 @@
 /** Upload progress factory - displays upload status with progress bar */
 import { createElement, formatBytes } from '../../../../lib';
-import { LABEL } from '../../../../config/constants';
 import { CSS_CLASS } from '../../../../config/ui';
 
 export function createUploadProgress($parent) {
@@ -31,7 +30,6 @@ export function createUploadProgress($parent) {
       $name.textContent = fileName;
       $size.textContent = formatBytes(fileSize);
       $bar.style.width = '0%';
-      $bar.classList.remove('indeterminate');
       $status.textContent = '0%';
       $el.classList.remove(CSS_CLASS.HIDE);
     },
@@ -39,25 +37,14 @@ export function createUploadProgress($parent) {
     hide() {
       $el.classList.add(CSS_CLASS.HIDE);
       $bar.style.width = '0%';
-      $bar.classList.remove('indeterminate');
     },
 
     updateProgress(percent, fileName) {
-      $bar.classList.remove('indeterminate');
       $bar.style.width = `${percent}%`;
       $status.textContent = `${Math.round(percent)}%`;
       if (fileName) {
         $name.textContent = fileName;
       }
-    },
-
-    showConverting() {
-      $name.textContent = LABEL.CONVERTING;
-      $size.textContent = LABEL.PLEASE_WAIT;
-      $bar.style.width = '100%';
-      $bar.classList.add('indeterminate');
-      $status.textContent = LABEL.PROCESSING;
-      $el.classList.remove(CSS_CLASS.HIDE);
     }
   };
 }

@@ -106,6 +106,11 @@ export default class LibraryPlayback {
     this.#player.seek(time);
   }
 
+  destroy() {
+    this.#player.destroy();
+    this.#currentPlayingId = null;
+  }
+
   goToCurrentTrack() {
     if (this.#currentPlayingId) {
       this.#view?.scrollToItem(this.#currentPlayingId);

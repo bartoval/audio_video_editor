@@ -6,6 +6,7 @@ import { placeBeside } from './place';
  * @property {HTMLButtonElement} anchor - the button that opens and closes it
  * @property {import('./place').Placement} [placement] - side of the anchor it prefers
  * @property {string} [label] - accessible name
+ * @property {'dialog' | 'menu'} [role] - a box of details, or a menu of actions
  * @property {string} [className]
  * @property {boolean} [hover] - also opens while the pointer rests on the anchor, as status bar
  *   details do: it stays while the pointer is on the anchor or on the box, and a click or focus
@@ -39,6 +40,7 @@ export function createPopover({
   anchor,
   placement = 'top',
   label = '',
+  role = 'dialog',
   className = '',
   hover = false,
   onOpen,
@@ -48,12 +50,12 @@ export function createPopover({
   el.id = `popover-${++count}`;
   el.className = ['popover floating', className].filter(Boolean).join(' ');
   el.setAttribute('popover', 'auto');
-  el.setAttribute('role', 'dialog');
+  el.setAttribute('role', role);
   if (label) el.setAttribute('aria-label', label);
   document.body.append(el);
 
   anchor.popoverTargetElement = el;
-  anchor.setAttribute('aria-haspopup', 'dialog');
+  anchor.setAttribute('aria-haspopup', role);
   anchor.setAttribute('aria-controls', el.id);
   anchor.setAttribute('aria-expanded', 'false');
 

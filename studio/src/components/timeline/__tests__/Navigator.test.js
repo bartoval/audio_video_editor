@@ -136,7 +136,7 @@ describe('Navigator', () => {
 
   describe('Rendering', () => {
     it('renders navigator with data-testid', () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
 
       const $navigator = $container.querySelector('[data-testid="navigator-root"]');
       expect($navigator).toBeTruthy();
@@ -144,7 +144,7 @@ describe('Navigator', () => {
     });
 
     it('renders all child components', () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
 
       // Check for minimap
       expect($container.querySelector('[data-testid="minimap"]')).toBeTruthy();
@@ -157,7 +157,7 @@ describe('Navigator', () => {
     });
 
     it('creates timeline wrapper', () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
 
       const $timeline = $container.querySelector('.timeline');
       expect($timeline).toBeTruthy();
@@ -171,7 +171,7 @@ describe('Navigator', () => {
     });
 
     it('shows Snap and SuperZoom with no clip selected, in step with their services', () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
       const option = name => $container.querySelector(`.timeline-options [data-option="${name}"]`);
 
       expect(option('snap').classList.contains('active')).toBe(true);
@@ -193,7 +193,7 @@ describe('Navigator', () => {
 
   describe('Initialization', () => {
     it('initializes with duration', async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
 
       const result = await navigator.init(100);
 
@@ -201,7 +201,7 @@ describe('Navigator', () => {
     });
 
     it('throws error for invalid duration', async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
 
       await expect(navigator.init(0)).rejects.toThrow('wrong duration');
       await expect(navigator.init(-10)).rejects.toThrow('wrong duration');
@@ -209,7 +209,7 @@ describe('Navigator', () => {
     });
 
     it('initializes with config', async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
 
       const config = {
         tracks: [],
@@ -223,19 +223,12 @@ describe('Navigator', () => {
 
   describe('Navigation', () => {
     beforeEach(async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
       await navigator.init(100);
     });
 
     it('moves to specific time', () => {
       const result = navigator.moveTo(50);
-
-      expect(result).toBe(true);
-    });
-
-    it('resets to start', () => {
-      navigator.moveTo(50);
-      const result = navigator.reset();
 
       expect(result).toBe(true);
     });
@@ -249,7 +242,7 @@ describe('Navigator', () => {
 
   describe('Minimap', () => {
     beforeEach(async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
       await navigator.init(100);
     });
 
@@ -271,7 +264,7 @@ describe('Navigator', () => {
 
   describe('Project', () => {
     beforeEach(async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
       await navigator.init(100);
     });
 
@@ -292,7 +285,7 @@ describe('Navigator', () => {
 
   describe('Window Resize', () => {
     beforeEach(async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
       await navigator.init(100);
     });
 
@@ -303,7 +296,7 @@ describe('Navigator', () => {
 
   describe('Track Management', () => {
     beforeEach(async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
       await navigator.init(100);
     });
 
@@ -326,20 +319,11 @@ describe('Navigator', () => {
     it('handles null tracks', () => {
       expect(() => navigator.addTracksToTimeline(null)).not.toThrow();
     });
-
-    it('clears all tracks', () => {
-      const audioTracks = [{ id: 'track-1', label: 'Track 1', duration: 30 }];
-      navigator.addTracksToTimeline(audioTracks);
-
-      const result = navigator.clear();
-
-      expect(result).toBe(true);
-    });
   });
 
   describe('Thumbnails', () => {
     beforeEach(async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
       await navigator.init(100);
     });
 
@@ -351,13 +335,13 @@ describe('Navigator', () => {
 
   describe('Event Bus Subscription', () => {
     it('subscribes to timeline:addTracks on mount', () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
 
       expect(EventService.on).toHaveBeenCalledWith('timeline:addTracks', expect.any(Function));
     });
 
     it('timeline:addTracks event calls addTracksToTimeline', async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
       await navigator.init(100);
 
       const addTracksSpy = vi.spyOn(navigator, 'addTracksToTimeline');
@@ -368,13 +352,13 @@ describe('Navigator', () => {
       expect(addTracksSpy).toHaveBeenCalledWith(tracks);
     });
 
-    it('onDestroy calls unsubscribe for timeline:addTracks', async () => {
-      navigator = new Navigator($container);
+    it('destroy calls unsubscribe for timeline:addTracks', async () => {
+      navigator = new Navigator($container, { inspectorPane: document.body });
       await navigator.init(100);
 
       const listenersBefore = EventService._getListeners().get('timeline:addTracks')?.size || 0;
 
-      navigator.onDestroy();
+      navigator.destroy();
 
       const listenersAfter = EventService._getListeners().get('timeline:addTracks')?.size || 0;
       expect(listenersAfter).toBeLessThan(listenersBefore);
@@ -398,14 +382,14 @@ describe('Navigator', () => {
     };
 
     it('matches DOM structure after render', () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
 
       const $navigator = $container.querySelector('[data-testid="navigator-root"]');
       expect(cleanDomForSnapshot($navigator)).toMatchSnapshot('navigator-initial-render');
     });
 
     it('matches DOM structure after initialization', async () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
       await navigator.init(100);
 
       const $navigator = $container.querySelector('[data-testid="navigator-root"]');
@@ -413,7 +397,7 @@ describe('Navigator', () => {
     });
 
     it('matches public API shape', () => {
-      navigator = new Navigator($container);
+      navigator = new Navigator($container, { inspectorPane: document.body });
 
       const publicMethods = Object.getOwnPropertyNames(Object.getPrototypeOf(navigator))
         .filter(name => !name.startsWith('_') && name !== 'constructor')

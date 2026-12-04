@@ -106,12 +106,12 @@ export async function usage(open, readSaved) {
   ]);
   const peakBytes = bytesByProject(peaks);
   const thumbBytes = bytesByProject(thumbnails);
-  const projects = workspaces.filter(record => !('data' in record) && !record.deleted);
+  const projects = workspaces.filter(record => !('data' in record));
 
   const result = await Promise.all(
     projects.map(async ({ uuid, title }) => {
       const clips = clipsByAudio(await projectOf(uuid, open, readSaved));
-      const own = media.filter(record => record.workspaceUuid === uuid && !record.deleted);
+      const own = media.filter(record => record.workspaceUuid === uuid);
       const renders = own
         .filter(record => record.kind === 'derived')
         .reduce((sum, record) => sum + (record.blob?.size ?? 0), 0);

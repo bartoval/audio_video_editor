@@ -1,11 +1,10 @@
 import { buildMetaString, escapeHtml } from '../../../lib';
 import { LABEL } from '../../../config/constants';
 import { CSS_CLASS } from '../../../config/ui';
-import { ContextMenu } from '../../common/ContextMenu';
-import { createSpectrumBars, icon } from '../../../ui';
+import { createMenu, createSpectrumBars, icon } from '../../../ui';
 
 const DOWNLOADS = [
-  { id: 'original', label: 'Download original', icon: 'download' },
+  { id: 'original', label: LABEL.DOWNLOAD_ORIGINAL, icon: 'download' },
   { id: 'wav', label: LABEL.DOWNLOAD_WAV, icon: 'file-earmark-music' }
 ];
 const SEPARATE = { id: 'stems', label: LABEL.SEPARATE_STEMS, icon: 'music-note-list' };
@@ -47,11 +46,15 @@ export function setStemsProgress($item, progress) {
 export function createItemRenderer(handlers) {
   /** @type {WeakMap<Element, ReturnType<typeof createSpectrumBars>>} */
   const bars = new WeakMap();
+  /** @type {WeakMap<Element, ReturnType<typeof createMenu>>} */
+  const menus = new WeakMap();
 
   /** @param {Element} $li */
   const release = $li => {
     bars.get($li)?.destroy();
     bars.delete($li);
+    menus.get($li)?.destroy();
+    menus.delete($li);
   };
 
   /**
@@ -149,18 +152,22 @@ export function createItemRenderer(handlers) {
       handlers.onInfo?.(data);
     });
 
-    $li.querySelector('.audio-menu').addEventListener('click', event => {
-      event.stopPropagation();
-      const $btn = event.currentTarget;
-      const menu = new ContextMenu(
-        menuItems({
-          isStem: Boolean(data.stem),
-          separating: handlers.onGetStemsProgress?.(id) != null
-        })
-      );
-
-      menu.show($btn, formatId => handlers.onDownload?.(data, formatId));
-    });
+    const $menuButton = /** @type {HTMLButtonElement} */ ($li.querySelector('.audio-menu'));
+    // The button opens its menu; the row behind it stays as it is
+    $menuButton.addEventListener('click', event => event.stopPropagation());
+    menus.set(
+      $li,
+      createMenu({
+        anchor: $menuButton,
+        label: LABEL.MORE_OPTIONS,
+        items: () =>
+          menuItems({
+            isStem: Boolean(data.stem),
+            separating: handlers.onGetStemsProgress?.(id) != null
+          }),
+        onSelect: formatId => handlers.onDownload?.(data, formatId)
+      })
+    );
 
     $li.querySelector('.audio-delete').addEventListener('click', event => {
       event.stopPropagation();

@@ -12,7 +12,7 @@ export function createProjectSelector($parent) {
   const $el = createElement('div', {
     className: 'split split--gap-sm',
     html: `
-      <select class="select project-select" data-ref="select" aria-label="Project"></select>
+      <select class="select project-select" data-ref="select" aria-label="${LABEL.PROJECT}"></select>
       <button class="button" data-tooltip="${LABEL.NEW_PROJECT}" data-action="add">
         ${icon('plus')}${LABEL.NEW_PROJECT}
       </button>

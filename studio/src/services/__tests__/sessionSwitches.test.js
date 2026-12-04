@@ -9,16 +9,11 @@ describe('session switches (uiStore)', () => {
     uiStore.actions.setSuperZoomEnabled(true);
   });
 
-  it('keeps snapping on or off in uiStore, and tells the snapping listeners', () => {
-    const listener = vi.fn();
-    const unsubscribe = SnappingService.onChange(listener);
-
+  it('keeps snapping on or off in uiStore', () => {
     SnappingService.setEnabled(false);
 
     expect(uiStore.getState().snapEnabled).toBe(false);
     expect(SnappingService.isEnabled()).toBe(false);
-    expect(listener).toHaveBeenCalledTimes(1);
-    unsubscribe();
   });
 
   it('keeps SuperZoom on or off in uiStore, with the body class and the listeners', () => {

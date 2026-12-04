@@ -9,7 +9,7 @@
  *
  * Time, playing state and length belong to MasterClock (ADR 008): the store mirrors
  * them and never drives the clock. It owns only the loop (on/off and its time slice).
- * To play, pause or seek, use PlaybackCommands (or MasterClock).
+ * To play, pause or seek, use PlaybackController.
  */
 import { MasterClock } from '../lib';
 

@@ -3,8 +3,7 @@ import uiStore from '../uiStore.js';
 
 describe('uiStore', () => {
   beforeEach(() => {
-    // Reset store state
-    uiStore.actions.clearAllToasts();
+    uiStore.setState({ toasts: [] });
   });
 
   describe('initial state', () => {
@@ -97,18 +96,6 @@ describe('uiStore', () => {
       const state = uiStore.getState();
 
       expect(state.toasts).toHaveLength(1);
-    });
-  });
-
-  describe('clearAllToasts', () => {
-    it('removes all toasts', () => {
-      uiStore.actions.pushToast({ msg: 'First' });
-      uiStore.actions.pushToast({ msg: 'Second' });
-      uiStore.actions.clearAllToasts();
-
-      const state = uiStore.getState();
-
-      expect(state.toasts).toEqual([]);
     });
   });
 

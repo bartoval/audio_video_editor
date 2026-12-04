@@ -117,7 +117,7 @@
   pointer-events: none;
   text-shadow: 0 2px 8px var(--overlay-shade);
   background: var(--surface-scrim);
-  padding: 12px 24px;
+  padding: var(--space-3) var(--space-6);
   border-radius: 8px;
   border: 2px solid var(--accent-default);
 }

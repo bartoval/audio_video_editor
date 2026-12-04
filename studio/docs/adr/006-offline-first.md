@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Updated 2026-12-02: describes the local-first design that replaced the online/offline fallback. The sync part is superseded by ADR 010: **Sync server** was removed on 2026-12-03, and projects live on one device only.
+Accepted. Updated 2026-12-02: describes the local-first design that replaced the online/offline fallback. Superseded by ADR 010 wherever it involves the server: **Sync server** was removed on 2026-12-03, projects live on one device only, and stems, scene detection and export run in the browser (stems can also use the local helper of ADR 013).
 
 ## Context
 

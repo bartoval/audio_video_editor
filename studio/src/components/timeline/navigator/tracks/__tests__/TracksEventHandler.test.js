@@ -6,7 +6,6 @@ vi.mock('../../../../../config/constants', () => ({
 }));
 
 vi.mock('../../../../../lib', () => ({
-  generateUuid: vi.fn(() => 'test-uuid'),
   getTimeFromPosX: vi.fn(posX => posX / 10)
 }));
 

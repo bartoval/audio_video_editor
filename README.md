@@ -1,6 +1,6 @@
 # Studio
 
-Browser-based video/audio editor: multi-track timeline, waveforms, time-stretch, scene detection and stem separation ([steammeros](https://github.com/bartoval/steammeros)).
+Browser-based video/audio editor: multi-track timeline, waveforms, time-stretch, scene detection and stem separation (on the GPU in the browser, or with [steammeros](https://github.com/bartoval/steammeros) through the optional local helper).
 
 Single-user, no authentication: run it locally or behind a protected network, never exposed publicly.
 

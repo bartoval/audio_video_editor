@@ -13,7 +13,7 @@
  */
 
 /** The chunking the app uses (ADR 011, section 6). */
-export const CHUNKING = Object.freeze({ segmentSeconds: 20, overlap: 0.5, alignLast: true });
+const CHUNKING = Object.freeze({ segmentSeconds: 20, overlap: 0.5, alignLast: true });
 
 /**
  * @param {{ manifest: import('./weights').WeightsManifest, weights: ArrayBuffer }} model

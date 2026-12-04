@@ -25,6 +25,7 @@
 @import '../ui/spectrum/spectrum.css' layer(ui);
 @import '../ui/floating/floating.css' layer(ui);
 @import '../ui/popover/popover.css' layer(ui);
+@import '../ui/menu/menu.css' layer(ui);
 @import '../ui/tooltip/tooltip.css' layer(ui);
 @import './layout.css' layer(base);
 @import '../components/audioLibrary/library.css' layer(components);
@@ -45,10 +46,9 @@
 @import '../components/newProject/new-project.css' layer(components);
 @import '../components/audioLibrary/library-panel.css' layer(components);
 @import '../components/timeline/navigator/minimap/minimap.css' layer(components);
-@import '../components/core/toast.css' layer(components);
+@import '../components/core/toast/toast.css' layer(components);
 @import '../components/timeline/navigator/tracks/cut-overlay.css' layer(components);
 @import '../components/timeline/navigator/tracks/views/superzoom-popup.css' layer(components);
-@import '../components/common/contextMenu.css' layer(components);
 @import '../components/header/header.css' layer(components);
 @import './components/controls.css' layer(components);
 @import './utilities.css' layer(utilities);

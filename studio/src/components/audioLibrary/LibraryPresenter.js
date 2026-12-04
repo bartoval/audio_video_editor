@@ -37,6 +37,7 @@ export default class LibraryPresenter {
   #onLoad = null;
   #unsubscribeChanged = null;
   #unsubscribeJobs = null;
+  #unsubscribeRemoved = null;
   /** @type {Set<string>} library audio whose stems were being separated at the last change */
   #separating = new Set();
 
@@ -64,7 +65,9 @@ export default class LibraryPresenter {
     this.#actions.setPlayback(this.#playback);
     this.#actions.setCallbacks({ onEmpty, onAddToTimeline });
 
-    this.#model.on('removed', ({ id }) => EventService.emitLocal(EVENT.LIBRARY_REMOVED, { id }));
+    this.#unsubscribeRemoved = this.#model.on('removed', ({ id }) =>
+      EventService.emitLocal(EVENT.LIBRARY_REMOVED, { id })
+    );
 
     this.#view.render();
     this.#bindViewCallbacks();
@@ -78,6 +81,10 @@ export default class LibraryPresenter {
   destroy() {
     this.#unsubscribeChanged?.();
     this.#unsubscribeJobs?.();
+    this.#unsubscribeRemoved?.();
+    this.#playback.destroy();
+    this.#infoModal.destroy();
+    this.#view.destroy();
   }
 
   /** @param {import('../../services/JobTrackerService').TrackedJob[]} jobs */

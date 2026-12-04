@@ -20,6 +20,11 @@ export function createPlayer($parent) {
     el: $video,
     ...createVisibilityMixin($video),
 
+    /** @param {boolean} muted */
+    setMuted(muted) {
+      $video.volume = muted ? 0 : 1;
+    },
+
     setSrc(url) {
       $source.src = url;
       $video.load();
@@ -35,14 +40,6 @@ export function createPlayer($parent) {
 
     setCurrentTime(time) {
       $video.currentTime = time;
-    },
-
-    getCurrentTime() {
-      return $video.currentTime;
-    },
-
-    getDuration() {
-      return parseFloat($video.duration);
     },
 
     isPlaying() {

@@ -1,8 +1,9 @@
 /**
  * PlaybackCommands - playback actions (play/pause/seek/skip)
  *
- * Time and playing state belong to MasterClock: the commands drive it, the audio
- * engine and the video together. playbackStore mirrors the clock for the UI.
+ * Time, playing state and length belong to MasterClock: the commands read and drive it, the
+ * audio engine and the video together. playbackStore mirrors the clock for the UI and owns only
+ * the loop and its time slice.
  */
 import { MasterClock } from '../../lib';
 import audioEngine from '../audioEngine';
@@ -33,9 +34,7 @@ class PlaybackCommands {
       }
     }
 
-    const state = playbackStore.getState();
-
-    if (!state.isPlaying) {
+    if (!MasterClock.isPlaying()) {
       setTimeout(() => {
         audioEngine.play();
         MasterClock.play();
@@ -95,27 +94,15 @@ class PlaybackCommands {
   }
 
   fastForward() {
-    const state = playbackStore.getState();
-
-    return this.#seekToTime(Math.max(0, state.duration - 0.1));
+    return this.#seekToTime(Math.max(0, MasterClock.getDuration() - 0.1));
   }
 
   skipBack(seconds = 5) {
-    const state = playbackStore.getState();
-    const time = Math.max(0, state.time - seconds);
-
-    return this.#seekToTime(time);
+    return this.#seekToTime(Math.max(0, MasterClock.getTime() - seconds));
   }
 
   skipForward(seconds = 5) {
-    const state = playbackStore.getState();
-    const time = Math.min(state.duration, state.time + seconds);
-
-    return this.#seekToTime(time);
-  }
-
-  seekTo(time) {
-    return this.#seekToTime(time);
+    return this.#seekToTime(Math.min(MasterClock.getDuration(), MasterClock.getTime() + seconds));
   }
 
   #seekToTime(time) {
@@ -167,12 +154,13 @@ class PlaybackCommands {
   // Update (called by loop)
 
   updateFrame(time) {
-    const state = playbackStore.getState();
-    const { start, end } = state.timeSlice;
+    // The loop and its slice are playbackStore's; the length is the clock's
+    const { isLoopEnabled, timeSlice } = playbackStore.getState();
+    const { start, end } = timeSlice;
 
     const crossedEndBoundary = this.#prevTime <= end && time > end;
 
-    if (state.isLoopEnabled && crossedEndBoundary && time < state.duration - 0.2) {
+    if (isLoopEnabled && crossedEndBoundary && time < MasterClock.getDuration() - 0.2) {
       audioEngine.pause(start);
       audioEngine.play();
 
@@ -196,23 +184,6 @@ class PlaybackCommands {
     if (this.#navigator) {
       this.#navigator.updateFrame(time);
     }
-  }
-
-  // Cleanup
-
-  cleanup() {
-    this.stop();
-
-    if (this.#video) {
-      this.#video.reset();
-    }
-
-    if (this.#navigator) {
-      this.#navigator.clear();
-    }
-
-    // Reset to empty state
-    MasterClock.init(0);
   }
 }
 

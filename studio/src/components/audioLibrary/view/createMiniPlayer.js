@@ -1,6 +1,7 @@
 import { createElement } from '../../../lib';
 import { CSS_CLASS } from '../../../config/ui';
 import { createWaveform, icon, peaksSource, setIcon } from '../../../ui';
+import { LABEL } from '../../../config/constants';
 
 export function createMiniPlayer($parent) {
   let handlers = {};
@@ -9,12 +10,12 @@ export function createMiniPlayer($parent) {
     className: 'library-mini-player',
     html: `
       <div class="mini-player-content">
-        <button class="button button--sm mini-player-pause" data-tooltip="Pause" aria-label="Pause">
+        <button class="button button--sm mini-player-pause" data-tooltip="${LABEL.PAUSE}" aria-label="${LABEL.PAUSE}">
           ${icon('pause-fill')}
         </button>
         <span class="mini-player-track"></span>
         <div class="mini-player-waveform-container"></div>
-        <button class="button button--sm mini-player-goto" data-tooltip="Go to track" aria-label="Go to track">
+        <button class="button button--sm mini-player-goto" data-tooltip="${LABEL.GO_TO_TRACK}" aria-label="${LABEL.GO_TO_TRACK}">
           ${icon('arrow-up-circle')}
         </button>
       </div>
@@ -26,7 +27,7 @@ export function createMiniPlayer($parent) {
   const $pauseBtn = $el.querySelector('.mini-player-pause');
   const $waveformContainer = $el.querySelector('.mini-player-waveform-container');
 
-  const waveform = createWaveform({ label: 'Seek', onSeek: time => handlers.onSeek?.(time) });
+  const waveform = createWaveform({ label: LABEL.SEEK, onSeek: time => handlers.onSeek?.(time) });
   $waveformContainer.append(waveform.el);
 
   $pauseBtn.addEventListener('click', () => handlers.onPause?.());
@@ -50,7 +51,7 @@ export function createMiniPlayer($parent) {
     updateState(isPlaying) {
       const $icon = $pauseBtn.querySelector('i');
       setIcon($icon, isPlaying ? 'pause-fill' : 'play-fill');
-      const action = isPlaying ? 'Pause' : 'Play';
+      const action = isPlaying ? LABEL.PAUSE : LABEL.PLAY;
       $pauseBtn.dataset.tooltip = action;
       $pauseBtn.setAttribute('aria-label', action);
     },

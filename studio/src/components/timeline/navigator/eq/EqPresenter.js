@@ -3,6 +3,7 @@
 import { EQ_LIMITS, FLAT_CUT_Q, createBand, createEq, hasGain } from '../../../../project/eq';
 import { eqResponse } from '../../../../lib/audio/eq';
 import { computed, effect, signal, untracked } from '../../../../lib/signal';
+import { clamp } from '../../../../lib/utils/animation';
 import { createEqView } from './createEqView';
 
 /**
@@ -22,9 +23,6 @@ import { createEqView } from './createEqView';
  * @property {(frequencies: number[]) => number[] | null} readSpectrum - the level of what the
  *   clip plays now at each frequency, dB; null when it does not play
  */
-
-/** @param {number} value @param {number} min @param {number} max */
-const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 /**
  * A band's new values, within what the EQ can play: whole hertz, tenths of a decibel

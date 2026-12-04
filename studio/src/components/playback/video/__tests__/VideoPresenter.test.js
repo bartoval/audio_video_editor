@@ -9,6 +9,7 @@ vi.mock('../../../../services/local/IndexedDB', () => ({
 
 vi.mock('../../../../services/local/LocalMedia', () => ({
   get: vi.fn(),
+  remove: vi.fn(),
   videoFile: vi.fn(async () => new Blob(['video']))
 }));
 
@@ -18,10 +19,13 @@ vi.mock('../../../../services/ErrorHandler', () => ({ default: { handle: vi.fn()
 vi.mock('../../../Mediator', () => ({
   default: {
     registerVideo: vi.fn(),
-    registerUploader: vi.fn(),
     onVideoDeleted: vi.fn(),
     onLoadVideo: vi.fn()
   }
+}));
+
+vi.mock('../../../core/ConfirmModal', () => ({
+  default: { show: vi.fn().mockResolvedValue(true) }
 }));
 
 vi.mock('../../../../services/workspace', () => ({
@@ -125,37 +129,52 @@ describe('VideoPresenter', () => {
     }
   });
 
-  it('hides empty state on VIDEO_LOADED event', () => {
-    new VideoPresenter($parent);
+  it('shows its actions in place of the empty state once its video loaded', async () => {
+    const IndexedDB = (await import('../../../../services/local/IndexedDB')).default;
+    IndexedDB.getWorkspace.mockResolvedValue({
+      videoInfo: { duration: 10000, displayAspectRatio: '16:9', localMediaId: 'missing' }
+    });
+    const presenter = new VideoPresenter($parent);
     const emptyState = $parent.querySelector('.video-empty-state');
-
     expect(emptyState.classList.contains('hide')).toBe(false);
 
-    EventService.emitLocal('video:loaded', {});
+    await presenter.load();
 
     expect(emptyState.classList.contains('hide')).toBe(true);
+    presenter.destroy();
   });
 
-  it('shows empty state on VIDEO_DELETED event', () => {
-    new VideoPresenter($parent);
-    const emptyState = $parent.querySelector('.video-empty-state');
+  it('shows the empty state when no video loads', async () => {
+    const IndexedDB = (await import('../../../../services/local/IndexedDB')).default;
+    IndexedDB.getWorkspace.mockResolvedValue(undefined);
+    const presenter = new VideoPresenter($parent);
 
-    EventService.emitLocal('video:loaded', {});
-    expect(emptyState.classList.contains('hide')).toBe(true);
+    await expect(presenter.load()).rejects.toThrow();
 
-    EventService.emitLocal('video:deleted', {});
-    expect(emptyState.classList.contains('hide')).toBe(false);
+    expect($parent.querySelector('.video-empty-state').classList.contains('hide')).toBe(false);
+    expect($parent.querySelector('.content-video').classList.contains('hide')).toBe(true);
+    presenter.destroy();
   });
 
-  it('hides video container on VIDEO_DELETED event', () => {
-    new VideoPresenter($parent);
-    const videoContainer = $parent.querySelector('.content-video');
+  it('takes the video away and shows the empty state once it is deleted', async () => {
+    const IndexedDB = (await import('../../../../services/local/IndexedDB')).default;
+    const Mediator = (await import('../../../Mediator')).default;
+    IndexedDB.getWorkspace.mockResolvedValue({
+      videoInfo: { duration: 10000, displayAspectRatio: '16:9', localMediaId: 'missing' }
+    });
+    const presenter = new VideoPresenter($parent);
+    await presenter.load();
 
-    videoContainer.classList.remove('hide');
-    expect(videoContainer.classList.contains('hide')).toBe(false);
+    $parent.querySelector('.video-menu-btn').click();
+    [...document.querySelectorAll('.menu')]
+      .at(-1)
+      .querySelector('[role="menuitem"][data-id="delete"]')
+      .click();
 
-    EventService.emitLocal('video:deleted', {});
-    expect(videoContainer.classList.contains('hide')).toBe(true);
+    await vi.waitFor(() => expect(Mediator.onVideoDeleted).toHaveBeenCalled());
+    expect($parent.querySelector('.video-empty-state').classList.contains('hide')).toBe(false);
+    expect($parent.querySelector('.content-video').classList.contains('hide')).toBe(true);
+    presenter.destroy();
   });
 
   it('shows that the video file is missing and opens without a server request', async () => {
@@ -212,7 +231,7 @@ describe('VideoPresenter', () => {
     const openMenu = () => $parent.querySelector('.video-menu-btn').click();
     // The last menu opened: a closed one leaves the page after its animation
     const menuItem = id =>
-      [...document.querySelectorAll('.context-menu')]
+      [...document.querySelectorAll('.menu')]
         .at(-1)
         ?.querySelector(`[role="menuitem"][data-id="${id}"]`) ?? null;
     const strip = () => $parent.querySelector('.video-scene-progress');

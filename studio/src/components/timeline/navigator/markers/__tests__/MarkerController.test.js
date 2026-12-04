@@ -4,8 +4,7 @@ import { createProject, project } from '../../../../../project';
 
 vi.mock('../../../../../lib', () => ({
   getTimeFromPosX: vi.fn(posX => posX / 10),
-  getPosXFromTime: vi.fn(time => time * 10),
-  generateUuid: vi.fn(() => 'test-uuid-' + Math.random().toString(36).slice(2, 9))
+  getPosXFromTime: vi.fn(time => time * 10)
 }));
 
 vi.mock('../../../../../services/SnappingService', () => ({

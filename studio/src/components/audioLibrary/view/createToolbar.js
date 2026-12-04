@@ -12,11 +12,11 @@ export function createToolbar($parent) {
         <div class="button-group">
           <button class="button button--sm library-import-files" data-tooltip="${LABEL.LIBRARY_IMPORT_FILES}">
             ${icon('file-earmark-music')}
-            <span class="library-toolbar__label">Files</span>
+            <span class="library-toolbar__label">${LABEL.LIBRARY_FILES}</span>
           </button>
           <button class="button button--sm library-import-folder" data-tooltip="${LABEL.LIBRARY_IMPORT_FOLDER}">
             ${icon('folder2-open')}
-            <span class="library-toolbar__label">Folder</span>
+            <span class="library-toolbar__label">${LABEL.LIBRARY_FOLDER}</span>
           </button>
         </div>
         <div class="split split--gap-sm">
@@ -33,12 +33,12 @@ export function createToolbar($parent) {
           ${icon('search')}
           <input type="text" class="input library-search" placeholder="${LABEL.LIBRARY_SEARCH}" aria-label="${LABEL.LIBRARY_SEARCH}">
         </div>
-        <select class="select library-sort-field" aria-label="Sort by">
-          <option value="name">Name</option>
-          <option value="duration">Duration</option>
-          <option value="date">Date</option>
+        <select class="select library-sort-field" aria-label="${LABEL.SORT_BY}">
+          <option value="name">${LABEL.SORT_NAME}</option>
+          <option value="duration">${LABEL.SORT_DURATION}</option>
+          <option value="date">${LABEL.SORT_DATE}</option>
         </select>
-        <button class="button library-sort-dir" data-tooltip="Toggle sort direction" aria-label="Toggle sort direction">
+        <button class="button library-sort-dir" data-tooltip="${LABEL.SORT_DIRECTION}" aria-label="${LABEL.SORT_DIRECTION}">
           ${icon('sort-alpha-down')}
         </button>
       </div>
@@ -89,7 +89,7 @@ export function createToolbar($parent) {
     updateSortDir(isDesc) {
       const $icon = $sortDirBtn.querySelector('i');
       setIcon($icon, isDesc ? 'sort-down' : 'sort-up');
-      const direction = isDesc ? 'Descending' : 'Ascending';
+      const direction = isDesc ? LABEL.SORT_DESCENDING : LABEL.SORT_ASCENDING;
       $sortDirBtn.dataset.tooltip = direction;
       $sortDirBtn.setAttribute('aria-label', direction);
     }

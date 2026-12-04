@@ -1,6 +1,5 @@
 /**
  * StretchInfoOverlay - Shows stretch factor and duration during resize
- * Similar to CutZoneController pattern
  */
 
 import View from '../../../../../lib/ui/mvp/View.js';

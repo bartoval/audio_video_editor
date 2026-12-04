@@ -14,7 +14,7 @@ const QUERY_RESOLVE = 0x200;
 // WebGPU's largest query set
 const QUERIES_PER_SET = 4096;
 
-export const WORKGROUP_SIZE = 256;
+const WORKGROUP_SIZE = 256;
 const MAX_WORKGROUPS_PER_DIMENSION = 65535;
 
 /**
@@ -25,7 +25,7 @@ const MAX_WORKGROUPS_PER_DIMENSION = 65535;
  */
 
 /** The buffer holding a tensor; a planned one has it once its plan is compiled. @param {Tensor} tensor */
-export function bufferOf(tensor) {
+function bufferOf(tensor) {
   const buffer = tensor.buffer ?? tensor.planned?.buffer;
   if (!buffer) throw new Error('Tensor has no buffer: compile its plan first');
   return buffer;
@@ -54,7 +54,7 @@ export async function requestDevice() {
  * @param {number[]} shape
  * @returns {Tensor}
  */
-export function createTensor(device, shape) {
+function createTensor(device, shape) {
   const buffer = device.createBuffer({
     size: Math.max(4, elementCount(shape) * 4),
     usage: STORAGE | COPY_SRC | COPY_DST

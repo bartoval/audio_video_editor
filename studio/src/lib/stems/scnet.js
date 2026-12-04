@@ -27,7 +27,7 @@ const reshape = (tensor, shape) => ({ ...tensor, shape });
  * @param {number} frequencies
  * @returns {[number, number][]}
  */
-export function bandSplits(frequencies) {
+function bandSplits(frequencies) {
   const low = Math.ceil(frequencies * BANDS[0].share);
   const mid = Math.ceil(frequencies * (BANDS[0].share + BANDS[1].share));
   return [
@@ -86,7 +86,7 @@ function convolutionModule(ops, weight, prefix, input, depth, inspect) {
  * @param {Tensor} input [1, channels, frequencies, frames]
  * @param {(name: string, tensor: Tensor) => void} [inspect] receives every intermediate block
  */
-export function sdBlock(ops, weight, prefix, input, inspect) {
+function sdBlock(ops, weight, prefix, input, inspect) {
   const [, inChannels, frequencies, frames] = input.shape;
   const depths = [3, 2, 1];
   const bands = bandSplits(frequencies).map(([start, end], index) => {
@@ -150,7 +150,7 @@ export function sdBlock(ops, weight, prefix, input, inspect) {
  * @param {Tensor} input [1, channels, frequencies, frames]
  * @param {(name: string, tensor: Tensor) => void} [inspect]
  */
-export function dualPath(ops, weight, prefix, input, inspect) {
+function dualPath(ops, weight, prefix, input, inspect) {
   const [, channels, frequencies, frames] = input.shape;
   // [1, channels, frequencies, frames] permuted so that [batch, sequence] lead, then back
   const paths = [
@@ -201,7 +201,7 @@ const dftMatrices = new Map();
  * @param {number} frames even
  * @param {boolean} inverse
  */
-export function dftMatrix(frames, inverse) {
+function dftMatrix(frames, inverse) {
   const key = `${frames}:${inverse}`;
   const cached = dftMatrices.get(key);
   if (cached) return cached;
@@ -233,7 +233,7 @@ export function dftMatrix(frames, inverse) {
  * @param {Tensor} input
  * @param {boolean} inverse
  */
-export function featureConversion(ops, input, inverse) {
+function featureConversion(ops, input, inverse) {
   const [, channels, frequencies, length] = input.shape;
   if (!inverse) {
     const bins = length / 2 + 1;

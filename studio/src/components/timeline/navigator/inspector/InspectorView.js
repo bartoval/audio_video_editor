@@ -20,10 +20,10 @@ const fadeRow = (side, label) => {
         <input id="inspector-${ref}" data-ref="${ref}" type="number" class="input" min="0" step="0.1" value="0" disabled>
         <span class="field__unit">s</span>
       </div>
-      <select data-ref="${ref}Curve" class="select select--sm inspector-curve" aria-label="${label} curve" disabled>
-        <option value="log">Smooth</option>
-        <option value="linear">Linear</option>
-        <option value="s">S-curve</option>
+      <select data-ref="${ref}Curve" class="select select--sm inspector-curve" aria-label="${LABEL.FADE_CURVE(label)}" disabled>
+        <option value="log">${LABEL.FADE_CURVES.log}</option>
+        <option value="linear">${LABEL.FADE_CURVES.linear}</option>
+        <option value="s">${LABEL.FADE_CURVES.s}</option>
       </select>
     </div>
   `;
@@ -104,8 +104,8 @@ export default class InspectorView extends View {
     return `
       <div class="inspector-panel">
         <div class="inspector-header">
-          <span class="inspector-title">Inspector</span>
-          <button class="inspector-close" data-tooltip="Close (I)" aria-label="Close inspector">
+          <span class="inspector-title">${LABEL.TAB_INSPECTOR}</span>
+          <button class="inspector-close" data-tooltip="${LABEL.INSPECTOR_CLOSE_HINT}" aria-label="${LABEL.INSPECTOR_CLOSE}">
             ${icon('x-lg')}
           </button>
         </div>
@@ -116,7 +116,7 @@ export default class InspectorView extends View {
         <div class="inspector-body">
           <div class="inspector-section">
             <div class="inspector-player">
-              <button data-ref="playBtn" class="button button--primary button--icon button--lg inspector-play-btn" disabled aria-label="Play preview">
+              <button data-ref="playBtn" class="button button--primary button--icon button--lg inspector-play-btn" disabled aria-label="${LABEL.PLAY_PREVIEW}">
                 ${icon('play-fill')}
               </button>
               <div data-ref="waveformContainer" class="inspector-waveform-container"></div>
@@ -124,27 +124,27 @@ export default class InspectorView extends View {
           </div>
           <div class="inspector-section">
             <div class="inspector-row-inline">
-              <label class="inspector-label-inline">Pitch</label>
+              <label class="inspector-label-inline">${LABEL.PITCH}</label>
               <input data-ref="pitch" type="range" class="slider inspector-range" min="-12" max="12" value="0" disabled>
               <span data-ref="pitchValue" class="inspector-value">0</span>
             </div>
             <div class="inspector-row-inline">
-              <label class="inspector-label-inline">Speed</label>
+              <label class="inspector-label-inline">${LABEL.SPEED}</label>
               <input data-ref="speed" type="range" class="slider inspector-range" min="50" max="200" value="100" disabled>
               <span data-ref="speedValue" class="inspector-value">100%</span>
             </div>
             <div class="inspector-row-inline">
-              <label class="inspector-label-inline">Volume</label>
+              <label class="inspector-label-inline">${LABEL.VOLUME}</label>
               <input data-ref="gain" type="range" class="slider inspector-range" min="0" max="100" value="100" disabled>
               <span data-ref="gainValue" class="inspector-value">100%</span>
             </div>
             <div class="inspector-row-inline">
-              <label class="inspector-label-inline">Pan</label>
+              <label class="inspector-label-inline">${LABEL.PAN}</label>
               <input data-ref="pan" type="range" class="slider inspector-range" min="-100" max="100" value="0" disabled>
-              <span data-ref="panValue" class="inspector-value">C</span>
+              <span data-ref="panValue" class="inspector-value">${LABEL.PAN_CENTER}</span>
             </div>
-            ${fadeRow('in', 'Fade in')}
-            ${fadeRow('out', 'Fade out')}
+            ${fadeRow('in', LABEL.FADE_IN)}
+            ${fadeRow('out', LABEL.FADE_OUT)}
           </div>
           <div data-ref="eq"></div>
           <div data-ref="trackInfo"></div>
@@ -196,7 +196,7 @@ export default class InspectorView extends View {
     this.#$waveformContainer = this.#$panel.querySelector('[data-ref="waveformContainer"]');
 
     this.#waveform = createWaveform({
-      label: 'Preview position',
+      label: LABEL.PREVIEW_POSITION,
       onSeek: time => this.#onSeek(time)
     });
     this.#$waveformContainer.append(this.#waveform.el);
@@ -472,10 +472,10 @@ export default class InspectorView extends View {
   };
 
   #formatPan(pan) {
-    if (pan === 0) return 'C';
-    if (pan < 0) return `L${Math.abs(Math.round(pan * 100))}`;
+    if (pan === 0) return LABEL.PAN_CENTER;
+    if (pan < 0) return LABEL.PAN_LEFT(Math.abs(Math.round(pan * 100)));
 
-    return `R${Math.round(pan * 100)}`;
+    return LABEL.PAN_RIGHT(Math.round(pan * 100));
   }
 
   /** @param {{ duration: number, start: number, end: number } | null} info */
@@ -485,9 +485,9 @@ export default class InspectorView extends View {
       info ? formatDuration(seconds ?? 0) : none;
     const $fragment = document.createDocumentFragment();
 
-    $fragment.appendChild(this.#createInfoRow('Duration', time(info?.duration), 'code'));
-    $fragment.appendChild(this.#createInfoRow('Start', time(info?.start), 'code'));
-    $fragment.appendChild(this.#createInfoRow('End', time(info?.end), 'code'));
+    $fragment.appendChild(this.#createInfoRow(LABEL.CLIP_DURATION, time(info?.duration), 'code'));
+    $fragment.appendChild(this.#createInfoRow(LABEL.CLIP_START, time(info?.start), 'code'));
+    $fragment.appendChild(this.#createInfoRow(LABEL.CLIP_END, time(info?.end), 'code'));
 
     return $fragment;
   }

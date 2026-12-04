@@ -4,7 +4,7 @@
  * SnappingService v2 - targeted, deterministic snapping
  *
  * Principles:
- * - Target model: { time, posX, type, trackId?, label?, priority }
+ * - Target model: { time, posX, type }
  * - Cache per drag with spatial buckets for fast lookup (no O(n) scans)
  * - Context decides which target types are considered (grid/playhead/markers/tracks)
  * - Priority ordering: track-start/end > marker > playhead > grid
@@ -39,24 +39,6 @@ const DEFAULT_CONTEXT = {
 const BUCKET_SIZE_PX = 120;
 
 class SnappingService {
-  #config = {
-    modes: {
-      grid: true,
-      tracks: true,
-      playhead: true,
-      markers: true
-    },
-    gridInterval: SNAP.GRID_INTERVAL,
-    baseTolerance: SNAP.BASE_TOLERANCE,
-    toleranceMax: SNAP.TOLERANCE_MAX,
-    hysteresisMultiplier: SNAP.HYSTERESIS_MULTIPLIER,
-    beatSnap: false,
-    beatsPerBar: SNAP.BEATS_PER_BAR
-  };
-
-  /** Snapping of clip drags, on or off for the whole timeline */
-  #lastSnapInfo = null;
-  #listeners = new Set();
   #isDragging = false;
   #cachedTargets = null;
   #bucketIndex = null;
@@ -66,19 +48,6 @@ class SnappingService {
 
   constructor() {
     this.#subscribeToScaleChanges();
-    this.#subscribeToSnapSwitch();
-  }
-
-  /** Snapping on or off is session state in uiStore: tell the listeners when it changes */
-  #subscribeToSnapSwitch() {
-    let enabled = uiStore.getState().snapEnabled;
-
-    uiStore.subscribe(state => {
-      if (state.snapEnabled !== enabled) {
-        enabled = state.snapEnabled;
-        this.#notifyListeners();
-      }
-    });
   }
 
   #subscribeToScaleChanges() {
@@ -104,7 +73,7 @@ class SnappingService {
    */
   snap(posX, context = {}) {
     const mergedContext = { ...DEFAULT_CONTEXT, ...context };
-    const tolerance = mergedContext.tolerance ?? this.#config.baseTolerance;
+    const tolerance = mergedContext.tolerance ?? SNAP.BASE_TOLERANCE;
     const cache =
       this.#isDragging && this.#cachedTargets
         ? { targets: this.#cachedTargets, buckets: this.#bucketIndex }
@@ -113,12 +82,11 @@ class SnappingService {
     const snapTarget = this.#findClosestSnapTarget(posX, cache, tolerance);
 
     if (this.#currentlySnapped && this.#snappedTarget) {
-      const exitTolerance = tolerance * this.#config.hysteresisMultiplier;
+      const exitTolerance = tolerance * SNAP.HYSTERESIS_MULTIPLIER;
       const snappedPosX = this.#snappedTarget.posX;
       const distanceFromSnap = Math.abs(posX - snappedPosX);
 
       if (distanceFromSnap < exitTolerance) {
-        this.#lastSnapInfo = this.#snappedTarget;
         return snappedPosX;
       }
 
@@ -127,13 +95,11 @@ class SnappingService {
     }
 
     if (snapTarget) {
-      this.#lastSnapInfo = snapTarget;
       this.#currentlySnapped = true;
       this.#snappedTarget = snapTarget;
       return snapTarget.posX;
     }
 
-    this.#lastSnapInfo = null;
     this.#currentlySnapped = false;
     this.#snappedTarget = null;
 
@@ -232,10 +198,9 @@ class SnappingService {
     }));
   }
 
-  /** Collect all snap targets based on active modes and context filters */
+  /** Collect the snap targets the context allows */
   #collectAllSnapTargets(context) {
     const targets = [];
-    const { modes } = this.#config;
     const {
       excludeTrackId,
       visibleRange,
@@ -245,51 +210,31 @@ class SnappingService {
       allowPlayhead = true
     } = context;
 
-    if (allowGridSnap && modes.grid && visibleRange) {
+    if (allowGridSnap && visibleRange) {
       targets.push(...this.#calculateGridSnaps(visibleRange.start, visibleRange.end));
     }
 
-    if (allowPlayhead && modes.playhead) {
-      const playheadTime = playbackStore.getState().time;
-      targets.push({
-        time: playheadTime,
-        type: 'playhead',
-        label: 'Playhead'
-      });
+    if (allowPlayhead) {
+      targets.push({ time: playbackStore.getState().time, type: 'playhead' });
     }
 
     // Clip edges and markers come straight from the project: no copy to keep in step
     const current = project.getProject();
 
-    if (allowTracks && modes.tracks) {
+    if (allowTracks) {
       for (const clip of Object.values(current.clips)) {
         if (clip.id !== excludeTrackId) {
           targets.push(
-            {
-              time: clip.start,
-              type: 'track-start',
-              trackId: clip.id,
-              label: `${clip.label} start`
-            },
-            {
-              time: selectors.clipEnd(clip),
-              type: 'track-end',
-              trackId: clip.id,
-              label: `${clip.label} end`
-            }
+            { time: clip.start, type: 'track-start' },
+            { time: selectors.clipEnd(clip), type: 'track-end' }
           );
         }
       }
     }
 
-    if (allowMarkers && modes.markers) {
+    if (allowMarkers) {
       for (const marker of current.markers) {
-        targets.push({
-          time: marker.time,
-          type: 'marker',
-          markerId: marker.id,
-          label: marker.label
-        });
+        targets.push({ time: marker.time, type: 'marker' });
       }
     }
 
@@ -298,12 +243,8 @@ class SnappingService {
 
   /** Calculate grid snap points */
   #calculateGridSnaps(startTime, endTime) {
-    const baseInterval = this.#config.beatSnap
-      ? this.#calculateBeatInterval()
-      : this.#config.gridInterval;
-
     const visibleDuration = endTime - startTime;
-    const interval = this.#getAdaptiveGridInterval(baseInterval, visibleDuration);
+    const interval = this.#getAdaptiveGridInterval(SNAP.GRID_INTERVAL, visibleDuration);
 
     const snaps = [];
     const visibleStart = Math.max(0, startTime);
@@ -314,11 +255,7 @@ class SnappingService {
     let count = 0;
 
     while (time <= visibleEnd && count < maxSnaps) {
-      snaps.push({
-        time,
-        type: 'grid',
-        label: this.#formatGridLabel(time)
-      });
+      snaps.push({ time, type: 'grid' });
       time += interval;
       count++;
     }
@@ -340,39 +277,7 @@ class SnappingService {
     return baseInterval * multiplier;
   }
 
-  /** Calculate beat-based interval */
-  #calculateBeatInterval() {
-    const { bpm } = project.getProject();
-    const secondsPerBeat = 60 / (bpm || 120);
-    const beatsPerSnap = this.#config.beatsPerBar;
-    return secondsPerBeat * beatsPerSnap;
-  }
-
-  /** Format time for grid labels */
-  #formatGridLabel(time) {
-    const sec = ~~time % 60;
-    const min = ~~(time / 60) % 60;
-    const pad = num => num.toString().padStart(2, '0');
-    return `${pad(min)}:${pad(sec)}`;
-  }
-
-  // Configuration
-
-  getLastSnapInfo() {
-    return this.#lastSnapInfo;
-  }
-
-  setMode(mode, enabled) {
-    if (Object.hasOwn(this.#config.modes, mode)) {
-      this.#config.modes[mode] = enabled;
-      this.#notifyListeners();
-      this.#invalidateCache();
-    }
-  }
-
-  isModeEnabled(mode) {
-    return this.#config.modes[mode] || false;
-  }
+  // The switch, session state in uiStore
 
   isEnabled() {
     return uiStore.getState().snapEnabled;
@@ -381,62 +286,6 @@ class SnappingService {
   /** @param {boolean} enabled */
   setEnabled(enabled) {
     uiStore.actions.setSnapEnabled(enabled);
-  }
-
-  setGridInterval(seconds) {
-    this.#config.gridInterval = Math.max(0.1, Math.min(10, seconds));
-    this.#notifyListeners();
-    this.#invalidateCache();
-  }
-
-  getGridInterval() {
-    return this.#config.gridInterval;
-  }
-
-  setTolerance(pixels) {
-    this.#config.baseTolerance = Math.max(5, Math.min(50, pixels));
-    this.#notifyListeners();
-    this.#invalidateCache();
-  }
-
-  getTolerance() {
-    return this.#config.baseTolerance;
-  }
-
-  setBeatSnap(enabled) {
-    this.#config.beatSnap = enabled;
-    this.#notifyListeners();
-    this.#invalidateCache();
-  }
-
-  isBeatSnapEnabled() {
-    return this.#config.beatSnap;
-  }
-
-  setBeatsPerBar(beats) {
-    this.#config.beatsPerBar = Math.max(1, Math.min(16, beats));
-    this.#notifyListeners();
-    this.#invalidateCache();
-  }
-
-  getConfig() {
-    return { ...this.#config };
-  }
-
-  onChange(callback) {
-    this.#listeners.add(callback);
-    return () => this.#listeners.delete(callback);
-  }
-
-  #notifyListeners() {
-    const config = this.getConfig();
-    this.#listeners.forEach(listener => {
-      try {
-        listener(config);
-      } catch (error) {
-        console.error('[SnappingService] Listener error:', error);
-      }
-    });
   }
 }
 

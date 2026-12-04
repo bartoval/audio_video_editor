@@ -22,7 +22,8 @@
 
 /* Undo and redo: square, icon only */
 .studio-header .button--icon {
-  width: 34px;
+  --button-size: 34px;
+
   padding: 0;
   justify-content: center;
 }

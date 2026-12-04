@@ -91,21 +91,33 @@ HTMLCanvasElement.prototype.getContext = vi.fn(type => {
   return null;
 });
 
-// Mock Web Audio API
-global.window = global.window || {};
-global.window.audioContextInstance = {
-  decodeAudioData: vi.fn((arrayBuffer, successCallback) => {
-    // Mock successful decode with empty AudioBuffer
-    const mockAudioBuffer = {
-      duration: 0,
-      length: 0,
-      numberOfChannels: 2,
-      sampleRate: 44100,
-      getChannelData: vi.fn(() => new Float32Array(0))
-    };
-    if (successCallback) {
-      successCallback(mockAudioBuffer);
-    }
-    return Promise.resolve(mockAudioBuffer);
-  })
-};
+// happy-dom has no Popover API: enough of it for ui/popover. showPopover and hidePopover fire
+// beforetoggle and toggle; a button's click() toggles its popoverTargetElement unless the click
+// was cancelled. Light dismiss (Esc, a click outside) is left to the browser tests.
+if (!HTMLElement.prototype.showPopover) {
+  const open = new WeakSet();
+  const toggle = (/** @type {HTMLElement} */ el, /** @type {'open' | 'closed'} */ newState) => {
+    if (open.has(el) === (newState === 'open')) return;
+    el.dispatchEvent(Object.assign(new Event('beforetoggle'), { newState }));
+    if (newState === 'open') open.add(el);
+    else open.delete(el);
+    el.dispatchEvent(Object.assign(new Event('toggle'), { newState }));
+  };
+
+  HTMLElement.prototype.showPopover = function () {
+    toggle(this, 'open');
+  };
+  HTMLElement.prototype.hidePopover = function () {
+    toggle(this, 'closed');
+  };
+
+  let lastClick = null;
+  window.addEventListener('click', event => (lastClick = event), true);
+  const click = HTMLElement.prototype.click;
+  HTMLElement.prototype.click = function () {
+    click.call(this);
+    const target = this.popoverTargetElement;
+    if (target && !lastClick?.defaultPrevented)
+      toggle(target, open.has(target) ? 'closed' : 'open');
+  };
+}

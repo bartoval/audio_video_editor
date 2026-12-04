@@ -36,7 +36,6 @@
   /* Functional hues */
   --blue-400: #5cc2ff;
   --teal-300: #5eead4;
-  --teal-400: #2dd4bf;
   --red-400: #ff6363;
   --green-400: #5bd99a;
   --amber-400: #fbbf24;
@@ -75,6 +74,11 @@
   --surface-menu: var(--gray-700);
   --surface-hover: rgba(128, 134, 148, 0.16);
   --surface-clip: var(--gray-600);
+  /* Hovered surfaces: the surface lightened */
+  --surface-clip-hover: color-mix(in srgb, var(--surface-clip) 88%, white);
+  --surface-raised-hover: color-mix(in srgb, var(--surface-raised) 85%, white);
+  /* The knob of a switch */
+  --surface-knob: var(--gray-0);
   --surface-viewer: #0f1013;
   --surface-scrim: rgba(8, 9, 11, 0.72);
   /* Darkening laid over content (fades, labels on waveforms) */
@@ -103,8 +107,8 @@
 
   --playhead: var(--accent-default);
   --fn-volume: var(--blue-400);
-  --fn-cut: var(--teal-400);
   --danger-default: var(--red-400);
+  --danger-hover: color-mix(in srgb, var(--danger-default) 85%, white);
   --danger-rgb-value: 255, 99, 99;
   --success-default: var(--green-400);
   --warning-default: var(--amber-400);

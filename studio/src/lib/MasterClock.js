@@ -109,11 +109,6 @@ class MasterClock {
     return this.#time;
   }
 
-  /** Get current time in milliseconds */
-  getTimeMs() {
-    return this.#time * 1000;
-  }
-
   /** Get total duration in seconds */
   getDuration() {
     return this.#duration;
@@ -212,17 +207,6 @@ class MasterClock {
     this.#notifySubscribers();
 
     return dt;
-  }
-
-  /** Force sync all sources */
-  forceSync() {
-    if (this.#videoElement) {
-      this.#videoElement.currentTime = this.#time;
-    }
-
-    if (this.#audioContext) {
-      this.#audioContextStartTime = this.#audioContext.currentTime - this.#time;
-    }
   }
 
   /** Get sync status */

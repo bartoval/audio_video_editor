@@ -13,9 +13,6 @@ export default class VideoUpload {
   setCallbacks({ onLoadVideo }) {
     this.#onLoadVideo = onLoadVideo;
   }
-  isActive() {
-    return this.#active;
-  }
   async handleFileSelect(files) {
     if (!files?.length || this.#active) return;
     const file = files[0];

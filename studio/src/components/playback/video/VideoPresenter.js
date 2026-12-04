@@ -4,7 +4,14 @@ import { getUuid } from '../../../services/workspace';
 import IndexedDB from '../../../services/local/IndexedDB';
 import * as LocalMedia from '../../../services/local/LocalMedia';
 import { MasterClock } from '../../../lib';
-import { AUDIO_ONLY, ERROR_CONTEXT, EVENT, LABEL, NOTIFY_TYPE } from '../../../config/constants';
+import {
+  ERROR_CONTEXT,
+  EVENT,
+  LABEL,
+  NOTIFY_TYPE,
+  audioOnlyDuration
+} from '../../../config/constants';
+import { migrateProject, selectors } from '../../../project';
 import ErrorHandler from '../../../services/ErrorHandler';
 import * as EventService from '../../../services/EventService';
 import * as JobTrackerService from '../../../services/JobTrackerService';
@@ -18,11 +25,8 @@ export default class VideoPresenter {
   #localUrl = null;
   #upload = null;
   #hasVideo = false;
-  #duration = 0;
   /** The project has a video, its file on this device or not */
   #expectsVideo = false;
-  #unsubscribeVideoLoaded = null;
-  #unsubscribeVideoDeleted = null;
   #unsubscribeJobs = null;
 
   constructor($parent) {
@@ -39,12 +43,11 @@ export default class VideoPresenter {
     this.#bindEvents();
 
     Mediator.registerVideo(this);
-    Mediator.registerUploader(this);
   }
 
   #bindViewHandlers() {
-    this.#view.getPlayerElement().addEventListener('error', this.#handlePlaybackError, true);
     this.#view.handlers = {
+      onPlaybackError: () => this.#handlePlaybackError(),
       onFileSelect: files => this.#upload.handleFileSelect(files),
       onDelete: () => this.#handleDelete(),
       onSceneDetect: () => this.#handleSceneDetect(),
@@ -56,15 +59,6 @@ export default class VideoPresenter {
   }
 
   #bindEvents() {
-    this.#unsubscribeVideoLoaded = EventService.on(EVENT.VIDEO_LOADED, () => {
-      this.#view.showVideoActions();
-    });
-
-    this.#unsubscribeVideoDeleted = EventService.on(EVENT.VIDEO_DELETED, () => {
-      this.#view.hide();
-      this.#view.showEmptyState();
-    });
-
     // Scene detection shows its progress on the video
     this.#unsubscribeJobs = JobTrackerService.subscribe(() =>
       this.#view.setSceneProgress(this.#sceneJob()?.progress ?? null)
@@ -85,14 +79,6 @@ export default class VideoPresenter {
     return this.#hasVideo;
   }
 
-  show() {
-    this.#view.show();
-  }
-
-  hide() {
-    this.#view.hide();
-  }
-
   resize(height = 0) {
     this.#view.resize(height);
   }
@@ -111,14 +97,13 @@ export default class VideoPresenter {
       this.#view.show();
       this.#view.hideMissingOverlay();
 
+      // A video whose length is unknown: as long as the project's clips
       const duration =
         response.duration > 0
           ? response.duration / 1000
-          : (project?.tracks || []).reduce(
-              (max, track) => Math.max(max, (track.startTime || 0) + (track.durationTime || 0)),
-              AUDIO_ONLY.DEFAULT_DURATION
+          : audioOnlyDuration(
+              selectors.projectDuration(migrateProject(project, { video: null }).project)
             );
-      this.#duration = duration;
       const displayAspectRatio = response.displayAspectRatio || '16:9';
       this.#view.setDisplayAspectRatio(displayAspectRatio);
       this.#expectsVideo = true;
@@ -130,7 +115,7 @@ export default class VideoPresenter {
         : null;
       if (local?.blob) this.#localUrl = URL.createObjectURL(local.blob);
       const videoSrc = this.#localUrl;
-      this.#view.getPlayerElement().volume = response.isMuteVideo ? 0 : 1;
+      this.#view.setMuted(Boolean(response.isMuteVideo));
       this.#hasVideo = Boolean(videoSrc);
       if (videoSrc) {
         this.#view.setSrc(videoSrc);
@@ -143,14 +128,21 @@ export default class VideoPresenter {
       this.#view.resize();
 
       MasterClock.registerVideo(videoSrc ? this.#view.getPlayerElement() : null);
+      this.#view.showVideoActions();
 
       return { url: videoSrc, duration, displayAspectRatio };
     } catch (err) {
       this.#hasVideo = false;
-      this.#view.hide();
+      this.#showNoVideo();
 
       throw err;
     }
+  }
+
+  /** No video: the place to import one */
+  #showNoVideo() {
+    this.#view.hide();
+    this.#view.showEmptyState();
   }
 
   #handlePlaybackError = () => {
@@ -205,14 +197,10 @@ export default class VideoPresenter {
       this.#hasVideo = false;
       this.#expectsVideo = false;
       Mediator.onVideoDeleted();
+      this.#showNoVideo();
     } catch (err) {
       console.error('Failed to delete video:', err);
     }
-  }
-
-  getDuration() {
-    const duration = this.#view.getDuration();
-    return this.#hasVideo && Number.isFinite(duration) ? duration : this.#duration;
   }
 
   setCurrentTime(time) {
@@ -222,10 +210,6 @@ export default class VideoPresenter {
 
     if (this.#hasVideo) this.#view.setCurrentTime(time);
     return true;
-  }
-
-  getCurrentTime() {
-    return this.#view.getCurrentTime();
   }
 
   isPlaying() {
@@ -247,28 +231,8 @@ export default class VideoPresenter {
     return true;
   }
 
-  reset() {
-    this.#view.resetPlayer();
-    this.#hasVideo = false;
-  }
-
-  showEmptyState() {
-    this.#view.showEmptyState();
-  }
-
-  isActive() {
-    return this.#upload.isActive();
-  }
-
-  openFilePicker() {
-    this.#view.openFilePicker();
-  }
-
   destroy() {
     if (this.#localUrl) URL.revokeObjectURL(this.#localUrl);
-    this.#view.getPlayerElement().removeEventListener('error', this.#handlePlaybackError, true);
-    this.#unsubscribeVideoLoaded?.();
-    this.#unsubscribeVideoDeleted?.();
     this.#unsubscribeJobs?.();
   }
 }

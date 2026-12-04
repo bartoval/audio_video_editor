@@ -10,13 +10,6 @@
 // Global Declarations
 // ============================================================================
 
-declare global {
-  interface Window {
-    /** Shared AudioContext instance */
-    audioContextInstance: AudioContext;
-  }
-}
-
 // Vite environment variables
 interface ImportMetaEnv {
   readonly VITE_API_URL?: string;
@@ -30,29 +23,6 @@ interface ImportMeta {
 // Store Types
 // ============================================================================
 
-export type StateUpdater<T> = Partial<T> | ((prevState: T) => Partial<T> | undefined);
-export type StoreSubscriber<T> = (newState: T) => void;
-export type Unsubscribe = () => boolean;
-
-export type ActionCreator<T, Args extends unknown[] = unknown[]> = (
-  state: T,
-  ...args: Args
-) => Partial<T> | undefined;
-
-export interface StoreOptions<T, A extends Record<string, ActionCreator<T>>> {
-  actions?: A;
-}
-
-export interface Store<
-  T,
-  A extends Record<string, (...args: unknown[]) => void> = Record<string, never>
-> {
-  getState: () => T;
-  setState: (updater: StateUpdater<T>) => void;
-  subscribe: (callback: StoreSubscriber<T>) => Unsubscribe;
-  actions: A;
-}
-
 export interface TimeSlice {
   start: number;
   end: number;
@@ -65,17 +35,6 @@ export interface PlaybackState {
   isLoopEnabled: boolean;
   timeSlice: TimeSlice;
 }
-
-export interface PlaybackActions {
-  sync: (clock: { time: number; isPlaying: boolean; duration: number }) => void;
-  resetLoop: () => void;
-  setTimeSlice: (slice: TimeSlice) => void;
-  resetTimeSlice: () => void;
-  toggleLoop: () => void;
-  setLoopEnabled: (enabled: boolean) => void;
-}
-
-export type PlaybackStore = Store<PlaybackState, PlaybackActions>;
 
 // ============================================================================
 // Audio Types
@@ -100,68 +59,3 @@ export interface VolumeConfig {
   /** 0-2, default 1 */
   gain?: number;
 }
-
-/** -1 (left) to 1 (right), 0 center */
-export type PanValue = number;
-
-// ============================================================================
-// Track Types
-// ============================================================================
-
-export type FadeCurve = 'linear' | 'log' | 's';
-
-export interface FadeHandlesConfig {
-  id: string;
-  duration: number;
-  fadeIn?: number;
-  fadeOut?: number;
-}
-
-export interface FadeChangeData {
-  type: 'in' | 'out';
-  fadeIn: number;
-  fadeOut: number;
-}
-
-export interface FadeHandlesCallbacks {
-  onFadeChange?: (data: FadeChangeData) => void;
-}
-
-export type DragOperation = 'move' | 'resize-left' | 'resize-right';
-
-export interface DragContext {
-  operation: DragOperation;
-  startPosX: number;
-  startTime: number;
-  startDuration: number;
-}
-
-// ============================================================================
-// Services Types
-// ============================================================================
-
-export type TileStatus = 'pending' | 'loading' | 'ready' | 'error';
-
-export interface TileMetadata {
-  status: TileStatus;
-  data: Float32Array | null;
-  timestamp: number;
-  promise: Promise<Float32Array> | null;
-}
-
-export interface TileResult {
-  tileIdx: number;
-  tileStart: number;
-  tileEnd: number;
-  peaks: Float32Array;
-}
-
-export interface PersistOptions {
-  key: string;
-  fields?: string[] | null;
-  debounce?: number;
-}
-
-// ============================================================================
-// Utils Types
-// ============================================================================

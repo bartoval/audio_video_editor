@@ -1,9 +1,9 @@
 /* Popover: details and actions next to a button, on a floating box (ui/floating) placed by
-   Popover.js */
+   Popover.js. Restyle its room with --popover-padding. */
 .popover {
   max-width: min(400px, calc(100vw - 2 * var(--space-4)));
   /* As much room as a dialog's body */
-  padding: var(--space-6);
+  padding: var(--popover-padding, var(--space-6));
 }
 
 .popover:popover-open {

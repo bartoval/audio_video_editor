@@ -3,7 +3,8 @@
  */
 import { ConfirmModal } from '../../core';
 import ErrorHandler from '../../../services/ErrorHandler';
-import { ERROR_CONTEXT } from '../../../config/constants';
+import { uiStore } from '../../../store';
+import { ERROR_CONTEXT, LABEL } from '../../../config/constants';
 
 export default class LibraryActions {
   #model = null;
@@ -48,9 +49,9 @@ export default class LibraryActions {
 
   async confirmDeleteItem(id, name) {
     const confirmed = await ConfirmModal.show({
-      title: 'Delete Track',
-      message: `Are you sure you want to delete "${name}"?`,
-      confirmText: 'Delete',
+      title: LABEL.DELETE_TRACK,
+      message: LABEL.DELETE_TRACK_PROMPT(name),
+      confirmText: LABEL.DELETE,
       danger: true
     });
 
@@ -67,9 +68,9 @@ export default class LibraryActions {
     }
 
     const confirmed = await ConfirmModal.show({
-      title: 'Delete Tracks',
-      message: `Are you sure you want to delete ${count} selected track${count > 1 ? 's' : ''}?`,
-      confirmText: 'Delete',
+      title: LABEL.DELETE_TRACKS,
+      message: LABEL.DELETE_TRACKS_PROMPT(count),
+      confirmText: LABEL.DELETE,
       danger: true
     });
 
@@ -130,11 +131,11 @@ export default class LibraryActions {
   }
 
   handleDragStart() {
-    document.querySelector('.studio')?.classList.add('is-dragging');
+    uiStore.actions.setDraggingAudio(true);
   }
 
   handleDragEnd() {
-    document.querySelector('.studio')?.classList.remove('is-dragging');
+    uiStore.actions.setDraggingAudio(false);
 
     this.#model.deselectAll();
     this.#updateToolbar();

@@ -2,9 +2,9 @@
  * Preview modal: export format choice, progress, then the rendered result
  * ============================================================================ */
 /* The media area stays black: it frames the video like the viewer does */
-.preview-modal .dialog__body {
-  padding: 0;
-  background: var(--surface-viewer);
+.preview-modal {
+  --dialog-body-padding: 0;
+  --dialog-body-background: var(--surface-viewer);
 }
 
 /* Download and Close sit in the dialog footer as its own buttons */

@@ -1,3 +1,4 @@
+import { LABEL } from '../../../../config/constants';
 import { View, applyTransform3d } from '../../../../lib';
 
 /** Pure view for Minimap - handles DOM rendering and user interactions */
@@ -43,16 +44,16 @@ export default class MinimapView extends View {
     this.#$viewport = document.createElement('div');
     this.#$viewport.className = 'minimap-viewport';
     this.#$viewport.setAttribute('role', 'slider');
-    this.#$viewport.setAttribute('aria-label', 'Timeline viewport');
+    this.#$viewport.setAttribute('aria-label', LABEL.TIMELINE_VIEWPORT);
     this.#$viewport.setAttribute('tabindex', '0');
 
     this.#$handleLeft = document.createElement('div');
     this.#$handleLeft.className = 'minimap-handle minimap-handle-left';
-    this.#$handleLeft.setAttribute('aria-label', 'Resize left');
+    this.#$handleLeft.setAttribute('aria-label', LABEL.RESIZE_LEFT);
 
     this.#$handleRight = document.createElement('div');
     this.#$handleRight.className = 'minimap-handle minimap-handle-right';
-    this.#$handleRight.setAttribute('aria-label', 'Resize right');
+    this.#$handleRight.setAttribute('aria-label', LABEL.RESIZE_RIGHT);
 
     this.#$playhead = document.createElement('div');
     this.#$playhead.className = 'minimap-playhead';

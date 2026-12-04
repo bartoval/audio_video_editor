@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-03). Details section 3 of ADR 010.
+Accepted and implemented (2026-12-03): every step of the Work order is done. Details section 3 of ADR 010.
 
 ## Context
 

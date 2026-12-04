@@ -114,13 +114,6 @@ describe('MasterClock', () => {
       expect(MasterClock.getTime()).toBe(25.5);
     });
 
-    it('getTimeMs returns current time in milliseconds', () => {
-      expect(MasterClock.getTimeMs()).toBe(0);
-
-      MasterClock.seekTo(25.5);
-      expect(MasterClock.getTimeMs()).toBe(25500);
-    });
-
     it('getDuration returns total duration', () => {
       expect(MasterClock.getDuration()).toBe(100);
     });
@@ -392,32 +385,6 @@ describe('MasterClock', () => {
         '[MasterClock] Subscriber error:',
         expect.any(Error)
       );
-    });
-  });
-
-  describe('forceSync', () => {
-    beforeEach(() => {
-      MasterClock.init(100);
-      MasterClock.seekTo(50);
-    });
-
-    it('syncs video element', () => {
-      mockVideoElement.currentTime = 0; // Out of sync
-      MasterClock.registerVideo(mockVideoElement);
-
-      MasterClock.forceSync();
-
-      expect(mockVideoElement.currentTime).toBe(50);
-    });
-
-    it('syncs AudioContext', () => {
-      mockAudioContext.currentTime = 100;
-      MasterClock.registerAudioContext(mockAudioContext);
-
-      MasterClock.forceSync();
-
-      const status = MasterClock.getSyncStatus();
-      expect(status.audioTime).toBe(50);
     });
   });
 

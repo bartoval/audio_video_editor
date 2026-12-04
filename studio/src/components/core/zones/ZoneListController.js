@@ -1,5 +1,4 @@
 import { LinkedList } from '../../../lib/collections';
-import { generateUuid } from '../../../lib';
 import ZoneListView from './ZoneListView';
 
 /** Zone list controller managing child zones */
@@ -32,11 +31,12 @@ export default class ZoneListController {
     return true;
   }
 
-  /** Add composite group container */
-  addComposite(id = null) {
-    const groupId = id || generateUuid();
-
-    return this.view.createGroup(groupId);
+  /**
+   * Add composite group container
+   * @param {string} id
+   */
+  addComposite(id) {
+    return this.view.createGroup(id);
   }
 
   getComposite(id) {
@@ -187,11 +187,6 @@ export default class ZoneListController {
    */
   getGroupAtY(clientY) {
     return this.view.getGroupAtY(clientY);
-  }
-
-  /** Generate UUID */
-  getNewId() {
-    return generateUuid();
   }
 
   /** Get ruler reference */
