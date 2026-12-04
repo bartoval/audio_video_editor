@@ -2,9 +2,9 @@
 
 import AudioProcessor from '../AudioProcessor';
 import { AudioError } from '../errors/AudioError';
-import { audioContext, resume } from '../engine/context';
+import { PROJECT_RATE, audioContext, resume } from '../engine/context';
 import { eqOf, toFrames } from '../engine/graph';
-import { loadClipAudio, regionOf } from '../engine/sources';
+import { regionOf } from '../engine/sources';
 import { mediaBands } from '../engine/media';
 import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
 import { renderId } from '../renderId';
@@ -14,10 +14,8 @@ import {
   Heap,
   MASTER_TAP_FRAMES,
   MixerLink,
-  OfflineMixer,
   RECORD,
   RING_SAMPLES,
-  copySource,
   createMemory,
   listenRecord,
   loopRecord,
@@ -27,7 +25,6 @@ import {
   ringSourceRecord,
   sourceChannels,
   sourceInfoRecord,
-  sourceRecord,
   voiceRecords
 } from './module';
 import { FFT_SIZE, createSpectrum } from './spectrum';
@@ -99,6 +96,23 @@ const FORGET_AFTER = 200;
 /** How often playback is checked against the wall clock, ms; a second over 1.05 s ran late */
 const LOAD_CHECK = 1000;
 const LATE = 1.05;
+
+/**
+ * The most spans that overlap at any time
+ * @param {Array<[number, number]>} spans - [start, end)
+ */
+const mostAtOnce = spans => {
+  const edges = spans.flatMap(([from, to]) => [
+    [from, 1],
+    [to, -1]
+  ]);
+  // At the same time an end comes before a start: [0, 1) and [1, 2) never overlap
+  edges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let now = 0;
+  let most = 0;
+  for (const [, change] of edges) most = Math.max(most, (now += change));
+  return most;
+};
 
 /** @type {Promise<ArrayBuffer> | null} */
 let moduleBytes = null;
@@ -263,7 +277,7 @@ export class MixerEngine {
     clearInterval(this.#loadCheck);
     this.#playing = false;
     this.#position = time;
-    this.#send([record(RECORD.PAUSE, -1, [], toFrames(time, audioContext().sampleRate))]);
+    this.#send([record(RECORD.PAUSE, -1, [], toFrames(time, PROJECT_RATE))]);
     if (this.#outgrown) this.#rebuild();
   }
 
@@ -314,56 +328,116 @@ export class MixerEngine {
   }
 
   /**
-   * Render a mix offline through the module, exactly the range asked for: a tail still ringing
-   * at its end fades out over the edge fade (ADR 016)
+   * Render a mix offline (ADR 016, section 7): renderPieces gathered into one buffer
    * @param {Mix} mix
-   * @param {{ start?: number, end: number, sampleRate?: number }} range - seconds
+   * @param {{ start?: number, end: number, signal?: AbortSignal }} range - seconds
    * @returns {Promise<AudioBuffer>}
    */
-  async renderOffline(mix, { start = 0, end, sampleRate = audioContext().sampleRate }) {
-    const ids = Object.keys(mix.clips).sort();
-    const clips = ids.filter(id => {
-      const clip = mix.clips[id];
-      return !clip.muted && clip.start < end && clip.start + clip.duration > start;
-    });
-    const buffers = clips.map(id =>
-      loadClipAudio(mix.sources[mix.clips[id].source], mix.clips[id], this.#loader)
-    );
-    try {
-      const audios = await Promise.all(buffers.map(buffer => buffer.get()));
-      const need = audios.reduce((sum, audio) => sum + audio.length * 8, 0);
-      const mixer = new OfflineMixer(await fetchModule(), {
-        sampleRate,
-        maxBytes: Math.ceil(need * 1.5) + (64 << 20)
-      });
-      const records = [record(RECORD.EDGE, -1, [mix.edgeFade ?? 0])];
-      clips.forEach((id, index) => {
-        const clip = mix.clips[id];
-        const audio = audios[index];
-        const address = copySource(mixer.heap, mixer.memory, audio);
-        if (address === null) throw new Error('The export has no memory left for its audio');
-        records.push(
-          ...voiceRecords(
-            index,
-            this.#placement(clip, { offset: 0, length: audio.length }, ids.indexOf(id), null)
-          ),
-          sourceRecord(index, address, sourceChannels(audio), audio.length, true)
-        );
-      });
-      mixer.apply(records);
-
-      const first = toFrames(start, sampleRate);
-      const length = Math.max(1, toFrames(end, sampleRate) - first);
-      const [left, right] = mixer.render(first, length);
-      if (mixer.status().sounding > 0) this.#fadeEnd(mixer, left, right, sampleRate);
-
-      const output = new AudioBuffer({ length, numberOfChannels: 2, sampleRate });
-      output.copyToChannel(left, 0);
-      output.copyToChannel(right, 1);
-      return output;
-    } finally {
-      buffers.forEach(buffer => buffer.release());
+  async renderOffline(mix, range) {
+    const first = toFrames(range.start ?? 0, PROJECT_RATE);
+    const length = Math.max(1, toFrames(range.end, PROJECT_RATE) - first);
+    const output = new AudioBuffer({ length, numberOfChannels: 2, sampleRate: PROJECT_RATE });
+    let at = 0;
+    for await (const [left, right] of this.renderPieces(mix, range)) {
+      output.copyToChannel(left, 0, at);
+      output.copyToChannel(right, 1, at);
+      at += left.length;
     }
+    return output;
+  }
+
+  /**
+   * Render a mix offline in a worker with its own module and memory, reading the clips' files
+   * through rings as playback does (ADR 016, section 7), handed on in pieces of about a second:
+   * [left, right] at the project's rate. Exactly the range asked for: a tail still ringing at its
+   * end fades out over the edge rule's 4 ms. The whole mix is never in memory.
+   * @param {Mix} mix
+   * @param {{ start?: number, end: number, signal?: AbortSignal }} range - seconds; the signal
+   *   stops the render (the generator then throws its reason)
+   * @returns {AsyncGenerator<[Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>]>}
+   */
+  async *renderPieces(mix, { start = 0, end, signal }) {
+    const first = toFrames(start, PROJECT_RATE);
+    const length = Math.max(1, toFrames(end, PROJECT_RATE) - first);
+    const plan = await this.#exportPlan(mix, start, end);
+    signal?.throwIfAborted();
+
+    const worker = new Worker(new URL('./export.worker.js', import.meta.url), { type: 'module' });
+    /** The worker's next answer; a failure, or the signal, rejects it */
+    const answer = () =>
+      new Promise((resolve, reject) => {
+        const aborted = () => reject(signal?.reason);
+        signal?.addEventListener('abort', aborted, { once: true });
+        worker.onmessage = ({ data }) => {
+          signal?.removeEventListener('abort', aborted);
+          if (data.type === 'failed') reject(new Error(data.message));
+          else resolve(data);
+        };
+        worker.onerror = event => reject(new Error(event.message || 'The export did not start'));
+      });
+    try {
+      worker.postMessage({
+        type: 'start',
+        bytes: await fetchModule(),
+        sampleRate: PROJECT_RATE,
+        edge: mix.edgeFade ?? 0,
+        first,
+        length,
+        ...plan
+      });
+      await answer();
+      for (let done = false; !done;) {
+        worker.postMessage({ type: 'next' });
+        const piece = await answer();
+        done = piece.done;
+        yield [piece.left, piece.right];
+      }
+    } finally {
+      worker.terminate();
+    }
+  }
+
+  /**
+   * What the export worker plays: each clip of the range as a voice on its file (a render made
+   * first where it is missing), the files, and rings for the most clips at once
+   * @param {Mix} mix
+   * @param {number} start - seconds
+   * @param {number} end
+   */
+  async #exportPlan(mix, start, end) {
+    const ids = Object.keys(mix.clips).sort();
+    /** @type {Map<string, { index: number, uuid: string, id: string, channels: number, frames: number }>} */
+    const sources = new Map();
+    /** @type {import('./module').MixerRecord[]} */
+    const records = [];
+    /** @type {Array<[number, number]>} */
+    const spans = [];
+    for (const id of ids) {
+      const clip = mix.clips[id];
+      if (clip.muted || clip.start >= end || clip.start + clip.duration <= start) continue;
+      const entry = { key: clip.source, source: mix.sources[clip.source], clip };
+      const found = await this.#fileOf(entry);
+      const frames = this.#framesOf(entry, found.frames);
+      if (!frames?.length) continue;
+      let source = sources.get(found.id);
+      if (!source) {
+        const channels = sourceChannels({ numberOfChannels: found.channels });
+        source = { ...found, channels, index: sources.size };
+        sources.set(found.id, source);
+      }
+      const slot = spans.length;
+      records.push(
+        ...voiceRecords(slot, this.#placement(clip, frames, ids.indexOf(id), null)),
+        ringSourceRecord(slot, source.index)
+      );
+      spans.push([clip.start, clip.start + clip.duration]);
+    }
+    const { samples, priming, horizon, margin, chunk } = this.#rings;
+    return {
+      records,
+      sources: [...sources.values()],
+      rings: { samples, priming, horizon, margin, chunk, count: mostAtOnce(spans) + MORE_RINGS }
+    };
   }
 
   /**
@@ -417,7 +491,7 @@ export class MixerEngine {
   source(clipId) {
     const voices = this.#voices;
     const loader = this.#loader;
-    const rate = () => audioContext().sampleRate;
+    const rate = () => PROJECT_RATE;
     const empty = (/** @type {number} */ columns) =>
       new Float32Array(Math.max(1, Math.floor(columns)) * 2);
     return {
@@ -510,7 +584,7 @@ export class MixerEngine {
    * @param {EqBand | null} solo
    */
   #placement(clip, file, order, solo) {
-    const rate = audioContext().sampleRate;
+    const rate = PROJECT_RATE;
     return {
       start: clip.start,
       offset: file?.offset ?? 0,
@@ -609,7 +683,7 @@ export class MixerEngine {
   #framesOf({ source, clip }, fileFrames) {
     if (fileFrames === undefined) return null;
     if (source.stretch !== 1 || source.pitch) return { offset: 0, length: fileFrames };
-    const rate = audioContext().sampleRate;
+    const rate = PROJECT_RATE;
     const region = regionOf(source, clip);
     const offset = Math.round(region.start * rate);
     return {
@@ -829,7 +903,7 @@ export class MixerEngine {
    * @param {number} rings - in its pool to begin with
    */
   async #start(maxBytes, rings) {
-    if (!crossOriginIsolated) {
+    if (!globalThis.crossOriginIsolated) {
       throw new Error('The mixer needs a cross-origin isolated page (COOP and COEP)');
     }
     const context = audioContext();
@@ -947,9 +1021,7 @@ export class MixerEngine {
         this.#send([ringSourceRecord(voice.slot, null, true)]);
     });
     if (!this.#playing)
-      this.#send([
-        record(RECORD.PAUSE, -1, [], toFrames(this.#position, audioContext().sampleRate))
-      ]);
+      this.#send([record(RECORD.PAUSE, -1, [], toFrames(this.#position, PROJECT_RATE))]);
   }
 
   #startPolling() {
@@ -1033,25 +1105,6 @@ export class MixerEngine {
       memoryBytes: this.#mixer.memory.buffer.byteLength,
       method: this.#readMethod
     };
-  }
-
-  /**
-   * The last frames of an export that something still rings through: faded out by the edge
-   * fade's curve (equal power, computed by the module)
-   * @param {OfflineMixer} mixer
-   * @param {Float32Array} left
-   * @param {Float32Array} right
-   * @param {number} sampleRate
-   */
-  #fadeEnd(mixer, left, right, sampleRate) {
-    const frames = Math.min(left.length, toFrames(0.004, sampleRate));
-    const { mx_fade_gain } = mixer.instance.exports;
-    for (let i = 0; i < frames; i++) {
-      const at = left.length - frames + i;
-      const gain = mx_fade_gain(1, 1 - (i + 1) / frames);
-      left[at] *= gain;
-      right[at] *= gain;
-    }
   }
 
   /** What reaches the speakers, from the master's tap */

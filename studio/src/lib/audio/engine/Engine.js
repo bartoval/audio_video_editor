@@ -261,6 +261,22 @@ export class AudioEngine {
   }
 
   /**
+   * The export in pieces, as the mixer gives it (ADR 016): this engine renders the whole mix
+   * first, then hands it on a second at a time
+   * @param {Mix} mix
+   * @param {{ start?: number, end: number, signal?: AbortSignal }} range - seconds
+   * @returns {AsyncGenerator<[Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>]>}
+   */
+  async *renderPieces(mix, { signal, ...range }) {
+    const rendered = await this.renderOffline(mix, range);
+    const [left, right] = [0, 1].map(channel => rendered.getChannelData(channel));
+    for (let at = 0; at < rendered.length; at += rendered.sampleRate) {
+      signal?.throwIfAborted();
+      yield [left.slice(at, at + rendered.sampleRate), right.slice(at, at + rendered.sampleRate)];
+    }
+  }
+
+  /**
    * Play one clip alone, as it is heard (overrides included, no fades), from a time in it:
    * the Inspector's preview. One at a time.
    * @param {string} clipId

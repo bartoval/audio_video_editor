@@ -15,15 +15,23 @@
  *
  * Record again only after listening to the change: `npm run test:integration -- -u`.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
 import { mix } from '../../src/project/mix';
 import { createEngine, PROJECT_RATE } from '../../src/lib/audio/engine';
 import { FIXTURES, LIBRARY, digest } from './goldenFixtures';
 import { fadeFrames } from './referenceMixer';
+import BufferLoader from '../../src/services/local/BufferLoader';
+import { storeLibrary } from './conformedLibrary';
 
-const loader = { loadFromCache: async id => LIBRARY[id] ?? null };
-const mixer = createEngine({ loader, mixer: true });
-const native = createEngine({ loader });
+// The mixer reads the library's conformed files (its export runs in a worker, ADR 016); the
+// native engine decodes from memory
+const mixer = createEngine({ loader: new BufferLoader() });
+const native = createEngine({
+  loader: { loadFromCache: async id => LIBRARY[id] ?? null },
+  native: true
+});
+
+beforeAll(() => storeLibrary('module-goldens', LIBRARY));
 
 const END = 2.5;
 /** How long an EQ carries a fade's difference on before it falls below 1e-6, s */

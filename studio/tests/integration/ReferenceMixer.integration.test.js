@@ -6,12 +6,14 @@
  * everywhere. The native engine joins sampled points with straight lines: within 1e-6 where no
  * fade is under way, 1e-3 inside fades (ADR 016, stages).
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
 import { createClip } from '../../src/project';
 import { PROJECT_VERSION } from '../../src/project/model';
 import { mix } from '../../src/project/mix';
 import { createEngine, PROJECT_RATE } from '../../src/lib/audio/engine';
 import { fadeFrames, referenceMix } from './referenceMixer';
+import BufferLoader from '../../src/services/local/BufferLoader';
+import { storeLibrary } from './conformedLibrary';
 
 const RATE = PROJECT_RATE;
 
@@ -42,11 +44,19 @@ const LIBRARY = {
     index % (RATE / 4) === 0 ? (channel ? -0.9 : 0.9) : 0
   )
 };
-const loader = { loadFromCache: async id => LIBRARY[id] ?? null };
 const ENGINES = {
-  native: { engine: createEngine({ loader }), inFades: 1e-3 },
-  mixer: { engine: createEngine({ loader, mixer: true }), inFades: 1e-6 }
+  native: {
+    engine: createEngine({
+      loader: { loadFromCache: async id => LIBRARY[id] ?? null },
+      native: true
+    }),
+    inFades: 1e-3
+  },
+  // Its export reads the library's conformed files, in a worker (ADR 016)
+  mixer: { engine: createEngine({ loader: new BufferLoader() }), inFades: 1e-6 }
 };
+
+beforeAll(() => storeLibrary('reference-mixer', LIBRARY));
 
 const project = clips => ({
   version: PROJECT_VERSION,
