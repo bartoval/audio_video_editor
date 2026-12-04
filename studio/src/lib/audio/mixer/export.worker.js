@@ -6,9 +6,11 @@
  * what playback would give, bit for bit, as fast as the files are read and the mix computed.
  * The mix is handed on in pieces, each when it is asked for: it is never whole in memory.
  *
- * From the page: { type: 'start', bytes, sampleRate, records, sources, rings, first, length },
- * answered by { type: 'ready', method }; then { type: 'next' }, answered by
- * { type: 'piece', left, right, done } (the arrays transferred). Any failure:
+ * From the page: { type: 'start', bytes, sampleRate, records, sources, rings, first, length,
+ * tap }, answered by { type: 'ready', method }; then { type: 'next' }, answered by
+ * { type: 'piece', left, right, done } (the arrays transferred), or once { type: 'measure' },
+ * answered by { type: 'measured', master, voice }: the loudness meters' readings at the end of
+ * the range (ADR 024; `tap`: the voice whose meter runs, -1 for none). Any failure:
  * { type: 'failed', message }.
  */
 import {
@@ -95,9 +97,19 @@ async function step() {
 /**
  * @param {{ bytes: ArrayBuffer | WebAssembly.Module, sampleRate: number,
  *   records: import('./module.js').MixerRecord[], sources: ExportSource[], rings: ExportRings,
- *   edge: number, first: number, length: number }} options
+ *   edge: number, first: number, length: number, tap?: number }} options
  */
-async function start({ bytes, sampleRate, records, sources, rings, edge, first, length }) {
+async function start({
+  bytes,
+  sampleRate,
+  records,
+  sources,
+  rings,
+  edge,
+  first,
+  length,
+  tap = -1
+}) {
   const ringBytes = rings.count * rings.samples * 4;
   const mixer = new OfflineMixer(bytes, {
     sampleRate,
@@ -139,6 +151,7 @@ async function start({ bytes, sampleRate, records, sources, rings, edge, first, 
     poolRecord(pool, rings.count, rings.samples),
     ...sources.map(({ index, channels, frames }) => sourceInfoRecord(index, channels, frames)),
     ...records,
+    ...(tap >= 0 ? [record(RECORD.TAP, tap)] : []),
     record(RECORD.PAUSE, -1, [], first)
   ]);
 
@@ -170,12 +183,26 @@ async function next() {
   }
   current.rendered += count;
 
-  const status = current.link.status();
-  if (status.transport !== TRANSPORT.PLAYING) throw new Error('The export did not play');
-  if (status.underruns) throw new Error(`The export starved for ${status.underruns} frames`);
+  const status = played();
   const done = current.rendered >= current.length;
   if (done && status.sounding > 0) fadeEnd(channels, Math.min(count, current.fade));
   return { channels, done };
+}
+
+/** The meters' readings after every block of the range: whole blocks, up to 127 frames past it */
+async function measure() {
+  const current = /** @type {Export} */ (job);
+  for (; current.rendered < current.length; current.rendered += BLOCK) await step();
+  played();
+  return current.link.meters();
+}
+
+/** The status, once the mix played as it should: from its start, never starved */
+function played() {
+  const status = /** @type {Export} */ (job).link.status();
+  if (status.transport !== TRANSPORT.PLAYING) throw new Error('The export did not play');
+  if (status.underruns) throw new Error(`The export starved for ${status.underruns} frames`);
+  return status;
 }
 
 /**
@@ -201,6 +228,10 @@ scope.onmessage = async ({ data }) => {
   try {
     if (data.type === 'start') {
       scope.postMessage({ type: 'ready', method: await start(data) });
+    } else if (data.type === 'measure') {
+      const meters = await measure();
+      finish();
+      scope.postMessage({ type: 'measured', ...meters });
     } else if (data.type === 'next') {
       const { channels, done } = await next();
       if (done) finish();

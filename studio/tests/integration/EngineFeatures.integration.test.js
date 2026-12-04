@@ -5,11 +5,13 @@
  *   its gain and pan but without its fades, then its end reported;
  * - a playing clip's spectrum (drawn behind the EQ): the mixer reads it from its tap ring;
  * - clips stretched or pitched: rendered by the worker, stored, then played through rings as the
- *   export renders them.
+ *   export renders them;
+ * - loudness (ADR 024): the master's meter and a clip's, live, and measured offline.
  */
 import { beforeAll, describe, it, expect, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { createClip } from '../../src/project';
+import { createEq } from '../../src/project/eq';
 import { PROJECT_VERSION } from '../../src/project/model';
 import { mix } from '../../src/project/mix';
 import { createEngine, PROJECT_RATE } from '../../src/lib/audio/engine';
@@ -186,19 +188,106 @@ describe('the mixer engine', () => {
   );
 
   it('says its capture fell behind, rather than give back frames written over', async () => {
-    engine.setMix(mix(project([{ audioId: 'tone.wav', start: 0, source: { start: 0, end: 3 } }])));
-    await ready(engine, ['c0']);
+    // An engine of its own: the one shared here would keep polling on a timer that never fires
+    const busy = createEngine({ loader: new BufferLoader() });
+    busy.setMix(mix(project([{ audioId: 'tone.wav', start: 0, source: { start: 0, end: 3 } }])));
+    await ready(busy, ['c0']);
     // The capture's reads never come, as on a page busy elsewhere, while the mixer plays a second
     vi.useFakeTimers({ toFake: ['setInterval'] });
     try {
-      const capture = engine.tap('master', 'capture');
+      const capture = busy.tap('master', 'capture');
       await capture.start();
-      engine.play(0);
+      busy.play(0);
       await wait(1000);
-      engine.pause(0);
+      busy.pause(0);
       await expect(capture.stop()).rejects.toThrow('The capture fell behind the mixer');
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('loudness', () => {
+  // A tone, then noise through an EQ, both over more than 3 s before the range ends: every window
+  // of the meters closes on silence, live as offline
+  const fixture = () =>
+    project([
+      { audioId: 'tone.wav', start: 0, source: { start: 0, end: 2 }, gain: 0.5, pan: -0.4 },
+      {
+        audioId: 'noise.wav',
+        start: 0.5,
+        source: { start: 0, end: 2 },
+        eq: {
+          ...createEq(),
+          bands: [
+            { type: 'highpass', frequency: 200, gain: 0, q: 0.71, on: true, slope: 12 },
+            { type: 'peaking', frequency: 2000, gain: 6, q: 1, on: true }
+          ]
+        }
+      }
+    ]);
+  const END = 5.6;
+  /** What both reads must agree on: what the range adds up to, not its last moment */
+  const values = ({ integrated, momentaryMax, shortTermMax, range, truePeak, samplePeak }) => ({
+    integrated,
+    momentaryMax,
+    shortTermMax,
+    range,
+    truePeak,
+    samplePeak
+  });
+
+  it('reads, after playing a range, what measuring it offline gives: the master and a clip', async () => {
+    const played = mix(fixture());
+    engine.setMix(played);
+    await ready(engine, ['c0', 'c1']);
+    const master = engine.tap('master', 'loudness');
+    const clip = engine.tap('c1', 'loudness');
+    expect(clip.read()).toBeNull(); // the clip is tapped from now on
+    // Counted since the mixer started: earlier tests may have starved it
+    const starved = engine.ringStatus()?.starvedFrames ?? 0;
+
+    engine.play(0);
+    for (let reading = master.read(); !reading || reading.seconds < END + 0.1;) {
+      await wait(100);
+      reading = master.read();
+    }
+    engine.pause(0);
+    const live = { master: master.read(), clip: clip.read() };
+    const offline = {
+      master: await engine.measure(played, { end: END }),
+      clip: await engine.measure(played, { end: END, target: 'c1' })
+    };
+
+    expect(engine.ringStatus().starvedFrames).toBe(starved);
+    expect(values(live.master)).toEqual(values(offline.master));
+    expect(values(live.clip)).toEqual(values(offline.clip));
+    // The noise through its EQ, louder than the tone alone at half its level
+    expect(offline.master.integrated).toBeGreaterThan(offline.clip.integrated);
+    expect(offline.clip.range).not.toBeNull();
+    expect(offline.master.truePeak).toBeGreaterThanOrEqual(offline.master.samplePeak);
+  });
+
+  it("starts a meter again when asked: the master's, then the tapped clip's", async () => {
+    engine.setMix(mix(fixture()));
+    await ready(engine, ['c0', 'c1']);
+    const master = engine.tap('master', 'loudness');
+    const clip = engine.tap('c1', 'loudness');
+    clip.read();
+    engine.play(0);
+    await wait(1500);
+    const before = { master: master.read(), clip: clip.read() };
+    master.reset();
+    await wait(200);
+    const after = master.read();
+    clip.reset();
+    await wait(200);
+    const clipAfter = clip.read();
+    engine.pause(0);
+
+    expect(before.master.seconds).toBeGreaterThan(1);
+    expect(before.clip.seconds).toBeGreaterThan(1);
+    expect(after.seconds).toBeLessThan(0.5);
+    expect(clipAfter.seconds).toBeLessThan(0.5);
   });
 });

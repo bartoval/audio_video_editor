@@ -27,6 +27,13 @@
  *
  * @typedef {{ clips: Record<string, ClipStatus>, playback: PlaybackLoad }} EngineStatus
  *
+ * Loudness and peaks as people read them: LUFS, LU and dB (ADR 024)
+ * @typedef {import('../mixer/loudness').Loudness} Loudness
+ *
+ * A loudness meter, of the master or of a clip (ADR 024): `read()` at display rate, null while
+ * there is no mixer or, for a clip, until its meter runs; `reset()` starts it again
+ * @typedef {{ read: () => Loudness | null, reset: () => void }} LoudnessTap
+ *
  * What the master played between `start()` and `stop()`
  * @typedef {Object} Recording
  * @property {Array<{ frame: number, channels: Float32Array[], timeline: number | null, split: number, after: number }>} blocks
