@@ -34,13 +34,25 @@ Footer    "3 changes · whole clip"                 [ Cancel ] [ Apply changes ]
 A clip has four slots, in this order: **Gate → EQ ⇄ Compressor → De-esser**. The compressor's `place` puts it before or after the EQ. A free insert list belongs to buses (ADR 018), not to a source.
 
 ```js
-clip.gate       // null | { on, threshold, depth, attack, release }
+clip.gate       // null | { on, threshold, depth, attack, hold, release }
 clip.eq         // ADR 014
 clip.compressor // null | { on, threshold, ratio, attack, release, knee, makeup, place: 'afterEq' | 'beforeEq' }
 clip.deesser    // null | { on, frequency, amount }
 ```
 
-- One command per slot, like `clip.setEq`: `clip.setGate`, `clip.setCompressor`, `clip.setDeesser` (`null` removes it; undo restores it). Each has its JSON Schema; the agent uses them as they are (ADR 009).
+| Slot | Field | Range (new slot) |
+|---|---|---|
+| Gate | `threshold` | −80 to 0 dB (−45): opens there, closes 3 dB below |
+| | `depth` | −80 to 0 dB (−80): how far it turns the clip down while closed |
+| | `attack`, `hold`, `release` | 0.05–50 ms (1), 0–500 ms (50), 5–2000 ms (150); `hold`: how long it stays open once the level falls below where it closes |
+| Compressor | `threshold`, `ratio`, `knee` | −60 to 0 dB (−18), 1–20 (3), 0–24 dB (6) |
+| | `attack`, `release`, `makeup` | 0.1–200 ms (10), 10–2000 ms (100), −12 to 24 dB (0) |
+| De-esser | `frequency` | 2000–12000 Hz (6500): where its high band starts |
+| | `amount` | 0–18 dB (6): the most it turns the high band down; 0 is a bypass |
+
+How each sounds, and its fixed constants: ADR 024.
+
+- One command per slot, like `clip.setEq`: `clip.setGate`, `clip.setCompressor`, `clip.setDeesser` (`null` removes it; undo restores it). Each has its JSON Schema, with the ranges and units above; the agent uses them as they are (ADR 009). Split, cut and duplicate copy them like the EQ; projects saved before have the three slots empty (version 5).
 - `mix(project)` maps the slots that are set and on to `inserts`, in slot order (ADR 015).
 - No limiter on a clip: it belongs to the Master bus (ADR 018).
 - Gate, compressor and de-esser are dynamics inserts of the WASM mixer (ADR 016, "Not decided yet"), not `DynamicsCompressorNode`: a saved project must sound the same in every browser.

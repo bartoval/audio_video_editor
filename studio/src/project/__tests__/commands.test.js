@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createProject, createProjectStore, describeCommands, selectors } from '..';
 import { createEq } from '../eq';
+import { createCompressor, createDeesser, createGate } from '../dynamics';
 
 const { clipDuration, projectDuration } = selectors;
 
@@ -64,6 +65,75 @@ describe('project commands', () => {
 
       expect(project().clips.left.eq).toEqual(createEq());
       expect(project().clips.right.eq).toEqual(createEq());
+    });
+
+    it.each([
+      ['clip.setGate', 'gate', createGate(), { threshold: -30, hold: 120 }],
+      ['clip.setCompressor', 'compressor', createCompressor(), { ratio: 6, place: 'beforeEq' }],
+      ['clip.setDeesser', 'deesser', createDeesser(), { frequency: 7000, amount: 9 }]
+    ])(
+      "%s sets a clip's %s and removes it; undo brings each back",
+      (type, field, value, change) => {
+        const changed = { ...value, ...change };
+        expect(project().clips.clip[field]).toBeNull();
+
+        run({ type, clipId: 'clip', [field]: value });
+        run({ type, clipId: 'clip', [field]: changed });
+        expect(project().clips.clip[field]).toEqual(changed);
+        run({ type, clipId: 'clip', [field]: null });
+        expect(project().clips.clip[field]).toBeNull();
+
+        store.undo();
+        expect(project().clips.clip[field]).toEqual(changed);
+        store.undo();
+        expect(project().clips.clip[field]).toEqual(value);
+      }
+    );
+
+    it.each([
+      ['clip.setGate', { gate: { ...createGate(), hold: 600 } }, /gate.hold must be 0 to 500 ms/],
+      ['clip.setGate', { gate: { ...createGate(), on: 1 } }, /gate.on must be true or false/],
+      [
+        'clip.setCompressor',
+        { compressor: { ...createCompressor(), ratio: 0.5 } },
+        /compressor.ratio must be 1 to 20 :1/
+      ],
+      [
+        'clip.setCompressor',
+        { compressor: { ...createCompressor(), place: 'last' } },
+        /compressor.place must be afterEq or beforeEq/
+      ],
+      [
+        'clip.setDeesser',
+        { deesser: { ...createDeesser(), frequency: 500 } },
+        /deesser.frequency must be 2000 to 12000 Hz/
+      ]
+    ])('%s refuses a value out of its range, and says why', (type, fields, message) => {
+      expect(run({ type, clipId: 'clip', ...fields }).error).toMatch(message);
+      expect(project().clips.clip).toMatchObject({ gate: null, compressor: null, deesser: null });
+    });
+
+    it('keeps only the slots’ own fields', () => {
+      run({ type: 'clip.setGate', clipId: 'clip', gate: { ...createGate(), extra: 1 } });
+
+      expect(project().clips.clip.gate).toEqual(createGate());
+    });
+
+    it('gives the pieces of a split, and a duplicate, the dynamics of the clip', () => {
+      const slots = {
+        gate: createGate(),
+        compressor: createCompressor(),
+        deesser: createDeesser()
+      };
+      run({ type: 'clip.setGate', clipId: 'clip', gate: slots.gate });
+      run({ type: 'clip.setCompressor', clipId: 'clip', compressor: slots.compressor });
+      run({ type: 'clip.setDeesser', clipId: 'clip', deesser: slots.deesser });
+      run({ type: 'clip.duplicate', clipId: 'clip', id: 'copy' });
+      run({ type: 'clip.split', clipId: 'clip', time: 8, ids: ['left', 'right'] });
+
+      for (const id of ['left', 'right', 'copy']) {
+        expect(project().clips[id]).toMatchObject(slots);
+      }
     });
 
     it('adds a clip with the defaults of one taken from the library', () => {

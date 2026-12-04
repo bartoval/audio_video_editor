@@ -10,6 +10,18 @@
  */
 import { fitFades } from '../fades';
 import { EQ_BAND_TYPES, EQ_LIMITS, EQ_SLOPES, cleanEq, invalidEq } from '../eq';
+import {
+  COMPRESSOR_FIELDS,
+  COMPRESSOR_PLACES,
+  DEESSER_FIELDS,
+  GATE_FIELDS,
+  cleanCompressor,
+  cleanDeesser,
+  cleanGate,
+  invalidCompressor,
+  invalidDeesser,
+  invalidGate
+} from '../dynamics';
 import { createClip, fitStretch, isFadeCurve, isFiniteNumber, LIMITS, newId } from '../model';
 import { clipDuration, clipEnd, isRowFree, rowIndex } from '../selectors';
 import { dropClip, hasRow, missingClip, putClip } from './helpers';
@@ -63,6 +75,34 @@ const EQ = {
   description: 'its EQ, or null for none'
 };
 
+/**
+ * A dynamics slot's schema: its switch and its numbers with their ranges and units, or null
+ * @param {string} name
+ * @param {Record<string, import('../dynamics').Field>} fields
+ * @param {Record<string, import('./schema').JsonSchema>} [more]
+ */
+const slot = (name, fields, more = {}) => ({
+  anyOf: [
+    object({
+      on: boolean(`false bypasses the ${name}`),
+      ...Object.fromEntries(
+        Object.entries(fields).map(([key, { min, max, unit, description }]) => [
+          key,
+          number(`${unit}: ${description}`, { minimum: min, maximum: max })
+        ])
+      ),
+      ...more
+    }),
+    { type: 'null' }
+  ],
+  description: `its ${name}, or null for none`
+});
+const GATE = slot('gate', GATE_FIELDS);
+const COMPRESSOR = slot('compressor', COMPRESSOR_FIELDS, {
+  place: oneOf('after the EQ, or before it', COMPRESSOR_PLACES)
+});
+const DEESSER = slot('de-esser', DEESSER_FIELDS);
+
 const EDGE = 0.001;
 
 /**
@@ -108,7 +148,10 @@ const invalidClip = (project, clip) => {
     invalidPan(clip.pan) ??
     (typeof clip.muted === 'boolean' ? null : 'muted must be true or false') ??
     invalidFades(clip) ??
-    (clip.eq == null ? null : invalidEq(clip.eq))
+    (clip.eq == null ? null : invalidEq(clip.eq)) ??
+    (clip.gate == null ? null : invalidGate(clip.gate)) ??
+    (clip.compressor == null ? null : invalidCompressor(clip.compressor)) ??
+    (clip.deesser == null ? null : invalidDeesser(clip.deesser))
   );
 };
 
@@ -245,7 +288,10 @@ export const clipCommands = {
           fadeOut: SECONDS('optional: fade-out length, seconds'),
           fadeInCurve: oneOf('optional: fade-in shape', CURVES),
           fadeOutCurve: oneOf('optional: fade-out shape', CURVES),
-          eq: { ...EQ, description: 'optional: its EQ' }
+          eq: { ...EQ, description: 'optional: its EQ' },
+          gate: { ...GATE, description: 'optional: its gate' },
+          compressor: { ...COMPRESSOR, description: 'optional: its compressor' },
+          deesser: { ...DEESSER, description: 'optional: its de-esser' }
         },
         ['rowId', 'audioId', 'source', 'start']
       )
@@ -485,6 +531,27 @@ export const clipCommands = {
     { eq: EQ },
     ({ eq }) => (eq === null ? null : invalidEq(eq)),
     (clip, { eq }) => ({ ...clip, eq: eq ? cleanEq(eq) : null })
+  ),
+  'clip.setGate': clipSetter(
+    "Set a clip's gate (before its EQ), or remove it with gate: null",
+    { gate: GATE },
+    ({ gate }) => (gate === null ? null : invalidGate(gate)),
+    (clip, { gate }) => ({ ...clip, gate: gate ? cleanGate(gate) : null })
+  ),
+  'clip.setCompressor': clipSetter(
+    "Set a clip's compressor (after its EQ, or before it), or remove it with compressor: null",
+    { compressor: COMPRESSOR },
+    ({ compressor }) => (compressor === null ? null : invalidCompressor(compressor)),
+    (clip, { compressor }) => ({
+      ...clip,
+      compressor: compressor ? cleanCompressor(compressor) : null
+    })
+  ),
+  'clip.setDeesser': clipSetter(
+    "Set a clip's de-esser (last in its chain), or remove it with deesser: null",
+    { deesser: DEESSER },
+    ({ deesser }) => (deesser === null ? null : invalidDeesser(deesser)),
+    (clip, { deesser }) => ({ ...clip, deesser: deesser ? cleanDeesser(deesser) : null })
   ),
 
   'clip.setMuted': clipSetter(

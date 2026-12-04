@@ -38,7 +38,7 @@ describe('migrateProject', () => {
       { video: { duration: 30, displayAspectRatio: '16:9' } }
     );
 
-    expect(project.version).toBe(4);
+    expect(project.version).toBe(5);
     expect(project.video).toEqual({ duration: 30, displayAspectRatio: '16:9' });
     expect(project.rows).toEqual([{ id: 'row-2' }, { id: 'row-1' }]);
     expect(project.clips.b).toMatchObject({
@@ -54,7 +54,11 @@ describe('migrateProject', () => {
       source: { start: 0, end: 10 },
       stretch: 1,
       fadeIn: 1,
-      fadeOut: 0
+      fadeOut: 0,
+      eq: null,
+      gate: null,
+      compressor: null,
+      deesser: null
     });
     expect(project.markers.map(marker => [marker.id, marker.type])).toEqual([
       ['m1', 'user'],
@@ -88,7 +92,7 @@ describe('migrateProject', () => {
 
   it('reads the project document a saved state keeps', () => {
     const document = {
-      version: 4,
+      version: 5,
       edgeFades: true,
       video: null,
       bpm: 100,
@@ -112,7 +116,7 @@ describe('migrateProject', () => {
 
   it('takes a project of the current version as it is', () => {
     const saved = {
-      version: 4,
+      version: 5,
       edgeFades: false,
       video: null,
       bpm: 100,
@@ -124,7 +128,7 @@ describe('migrateProject', () => {
     expect(migrateProject(saved).project).toEqual(saved);
   });
 
-  it('gives clips saved before the EQ none', () => {
+  it('gives clips saved before the EQ and the dynamics none', () => {
     const clip = {
       id: 'a',
       rowId: 'r',
@@ -134,13 +138,29 @@ describe('migrateProject', () => {
     };
     const saved = { version: 3, rows: [{ id: 'r' }], clips: { a: clip }, markers: [] };
 
-    expect(migrateProject(saved).project.clips.a).toEqual({ ...clip, eq: null });
+    expect(migrateProject(saved).project.clips.a).toEqual({
+      ...clip,
+      eq: null,
+      gate: null,
+      compressor: null,
+      deesser: null
+    });
+  });
+
+  it('gives clips of version 4 empty dynamics slots, and keeps their EQ', () => {
+    const eq = { on: true, bands: [{ type: 'peaking', frequency: 1000, gain: 3, q: 1, on: true }] };
+    const clip = { id: 'a', rowId: 'r', audioId: 'x', start: 0, source: { start: 0, end: 1 }, eq };
+    const saved = { version: 4, rows: [{ id: 'r' }], clips: { a: clip }, markers: [] };
+    const { project } = migrateProject(saved);
+
+    expect(project.version).toBe(5);
+    expect(project.clips.a).toEqual({ ...clip, gate: null, compressor: null, deesser: null });
   });
 
   it('turns the edge fades on for projects saved before they existed', () => {
     const saved = { version: 3, rows: [], clips: {}, markers: [] };
 
-    expect(migrateProject(saved).project).toMatchObject({ version: 4, edgeFades: true });
+    expect(migrateProject(saved).project).toMatchObject({ version: 5, edgeFades: true });
     expect(migrateProject({ tracks: [] }).project.edgeFades).toBe(true);
   });
 
@@ -156,7 +176,7 @@ describe('migrateProject', () => {
 
     const { project } = migrateProject(saved);
 
-    expect(project.version).toBe(4);
+    expect(project.version).toBe(5);
     // What the PannerNode at (x, 0, 1 - |x|) played: atan(x / (1 - |x|)) in quarter turns
     expect(pans.map(pan => project.clips[pan].pan)).toEqual([
       -1,
