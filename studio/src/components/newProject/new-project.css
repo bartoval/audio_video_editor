@@ -1,0 +1,127 @@
+/* New project: a name and the kinds to choose from. The dialog rises in with its kinds; the
+   kind under the pointer lifts, the chosen one glows. */
+.new-project-dialog[open] {
+  animation: new-project-in var(--motion-slow) var(--ease-enter) both;
+}
+
+@keyframes new-project-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+}
+
+.new-project {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.new-project__kinds {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.new-project__legend {
+  margin-bottom: var(--space-3);
+  padding: 0;
+  color: var(--text-subtle);
+  font-size: var(--font-size-3);
+}
+
+.project-kind {
+  --kind-icon-background: var(--surface-raised);
+  --kind-icon-color: var(--accent-text);
+  --kind-icon-shadow: none;
+
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-4);
+  background: var(--surface-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-4);
+  cursor: pointer;
+  transition:
+    transform var(--motion-base) var(--ease-enter),
+    border-color var(--motion-base) var(--ease-enter),
+    background-color var(--motion-base) var(--ease-enter),
+    box-shadow var(--motion-base) var(--ease-enter);
+  animation: project-kind-in var(--motion-slow) var(--ease-enter) both;
+}
+
+@keyframes project-kind-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+.project-kind:hover {
+  transform: translateY(-3px);
+  border-color: var(--border-strong);
+  box-shadow: var(--elevation-2);
+}
+
+.project-kind:has(input:checked) {
+  --kind-icon-background: var(--accent-raised-round);
+  --kind-icon-color: var(--text-on-accent);
+  --kind-icon-shadow: var(--accent-bevel), var(--shadow-handle);
+
+  background: var(--accent-soft);
+  border-color: var(--accent-default);
+  box-shadow: var(--shadow-glow);
+}
+
+.project-kind:has(input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.project-kind__icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: var(--space-2);
+  color: var(--kind-icon-color);
+  background: var(--kind-icon-background);
+  border-radius: var(--radius-full);
+  box-shadow: var(--kind-icon-shadow);
+  transition:
+    transform var(--motion-slow) var(--ease-enter),
+    color var(--motion-base) var(--ease-enter);
+}
+
+.project-kind:hover .project-kind__icon {
+  transform: scale(1.08) rotate(-6deg);
+}
+
+.project-kind__title {
+  font-size: var(--font-size-5);
+  font-weight: 600;
+}
+
+.project-kind__hint {
+  color: var(--text-subtle);
+  font-size: var(--font-size-3);
+  line-height: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-project-dialog[open],
+  .project-kind {
+    animation: none;
+  }
+
+  .project-kind:hover,
+  .project-kind:hover .project-kind__icon {
+    transform: none;
+  }
+}

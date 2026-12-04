@@ -1,0 +1,61 @@
+/* Progress: the native <progress>. With a value it shows how much is done; without one it is
+   busy, an amount not known yet, and moves on its own. Size: --sm. Colour: set
+   --progress-color (accent by default). */
+.progress {
+  --progress-color: var(--accent-default);
+  --progress-track: var(--surface-inset);
+
+  display: block;
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  color: var(--progress-color);
+  background: var(--progress-track);
+  border: 0;
+  border-radius: var(--radius-full);
+  appearance: none;
+}
+
+.progress::-webkit-progress-bar {
+  background: var(--progress-track);
+  border-radius: inherit;
+}
+
+.progress::-webkit-progress-value {
+  background: var(--progress-color);
+  border-radius: inherit;
+  transition: width var(--motion-base) var(--ease-enter);
+}
+
+.progress::-moz-progress-bar {
+  background: var(--progress-color);
+  border-radius: inherit;
+}
+
+/* Busy: stripes of the colour sliding along the whole track */
+.progress:indeterminate,
+.progress:indeterminate::-webkit-progress-bar {
+  background:
+    repeating-linear-gradient(
+        -45deg,
+        transparent 0 6px,
+        color-mix(in srgb, white 25%, transparent) 6px 12px
+      )
+      0 0 / 34px 100%,
+    var(--progress-color);
+  animation: progress-busy 0.8s linear infinite;
+}
+
+.progress:indeterminate::-moz-progress-bar {
+  background: transparent;
+}
+
+@keyframes progress-busy {
+  to {
+    background-position: 34px 0;
+  }
+}
+
+.progress--sm {
+  height: 4px;
+}

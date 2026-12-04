@@ -1,0 +1,27 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "env": {
+    "browser": true,
+    "es2022": true
+  },
+  "rules": {
+    "no-undef": "error",
+    "no-unused-expressions": "off",
+    "unicorn/no-new-array": "off",
+    "no-unused-vars": [
+      "warn",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "destructuredArrayIgnorePattern": "^_"
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["src/**/*-worklet.js"],
+      "env": { "audioworklet": true }
+    }
+  ],
+  "ignorePatterns": ["dist/**", "**/*.test.js", "**/__tests__/**"]
+}

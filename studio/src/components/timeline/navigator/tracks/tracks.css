@@ -1,0 +1,572 @@
+/* ============================================================================
+ * Navigator Tracks
+ * ============================================================================ */
+.tracks {
+  margin: 0 calc(var(--cursor-size) / 2);
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  position: relative;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: var(--space-1) 0 0;
+}
+
+/* Custom scrollbar for tracks */
+.tracks::-webkit-scrollbar {
+  width: 6px;
+}
+
+.tracks::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.tracks::-webkit-scrollbar-thumb {
+  background: var(--accent-soft);
+  border-radius: var(--radius-full);
+}
+
+.tracks::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-default);
+}
+
+.tracks-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--text-faint);
+}
+
+.tracks-placeholder-content {
+  text-align: center;
+}
+
+.tracks-placeholder-content .icon {
+  font-size: var(--icon-size-3xl);
+  opacity: 0.5;
+  margin-bottom: var(--space-2);
+  display: block;
+  color: var(--accent-soft);
+}
+
+.tracks-placeholder-content p {
+  margin: 0;
+  font-size: 1.1rem;
+  opacity: 0.7;
+  color: var(--text-subtle);
+}
+
+.tracks .move {
+  opacity: 0;
+}
+
+.tracks .zone-container {
+  position: relative;
+  overflow-x: hidden;
+  background: transparent;
+}
+
+.tracks .zone-container .zones-wrapper {
+  position: relative;
+  will-change: transform;
+}
+
+/* Room below the last row to drop a clip on a new row; more of it while dragging */
+.tracks .zone-container .zone-spacer {
+  height: var(--row-track-size);
+  pointer-events: none;
+}
+
+.tracks.dragging .zone-spacer {
+  height: calc(var(--row-track-size) * 2);
+}
+
+.tracks .zone-container .zones {
+  white-space: nowrap;
+  position: relative;
+  height: var(--row-track-size);
+  /* Rows sit close: their edges, not the gaps, are where a new row is dropped (ZoneListView) */
+  margin-bottom: var(--space-2);
+  background: transparent;
+}
+
+.zones > .zone {
+  color: var(--text-default);
+  height: calc(100% - 8px);
+  top: 4px;
+  position: absolute;
+  will-change: transform;
+  contain: layout style;
+  transition:
+    opacity var(--motion-fast) var(--ease-enter),
+    transform var(--motion-fast) var(--ease-enter);
+}
+
+/* ============================================================================
+ * Track Zone Content
+ * ============================================================================ */
+.zone-content {
+  position: relative;
+  height: 100%;
+  border-left: 0;
+  border-right: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+/* Clips have no fill: their border and the waveform show them */
+.track-content {
+  border: 1.5px solid var(--border-subtle);
+  border-radius: var(--radius-2);
+  box-shadow: none;
+  transition:
+    border-color var(--motion-base) var(--ease-enter),
+    box-shadow var(--motion-base) var(--ease-enter);
+}
+
+.track-content:hover:not(.is-selected) {
+  border-color: var(--border-strong);
+}
+
+.track-content.is-selected {
+  border-color: var(--accent-default);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+/* Clip tools (ClipToolbar): over the clips the pointer is the tool's icon (--tool-cursor,
+   set by the bar), and the clip under it is the one the tool acts on */
+body.tool-active .track-content,
+body.tool-active .track-content .zone-content {
+  cursor: var(--tool-cursor, crosshair);
+}
+
+/* With a tool on, the handles of the selected clip step aside: the tool takes the click */
+body.tool-active .fade-handle,
+body.tool-active .zone-content .controller {
+  pointer-events: none;
+}
+
+body.tool-split .track-content:hover,
+body.tool-duplicate .track-content:hover,
+body.tool-mute .track-content:hover {
+  outline: 2px dashed var(--accent-default);
+  outline-offset: -3px;
+}
+
+body.tool-delete .track-content:hover {
+  outline: 2px dashed var(--danger-default);
+  outline-offset: -3px;
+}
+
+.zone-content .controller {
+  position: absolute;
+  transition: opacity var(--motion-base) var(--ease-enter);
+}
+
+.zone-content .hook-move {
+  display: none;
+}
+
+.track-content.is-selected .zone-content {
+  cursor: move;
+}
+
+.zone-content .hook-resize {
+  background-color: var(--accent-default);
+  border-radius: var(--radius-full);
+  width: 5px;
+  height: 22px;
+  cursor: ew-resize;
+  transition:
+    background-color var(--motion-fast) var(--ease-enter),
+    opacity var(--motion-fast) var(--ease-enter),
+    transform var(--motion-fast) var(--ease-enter);
+  box-shadow: none;
+  background-image: none;
+}
+
+.zone-content .hook-resize-left {
+  left: 4px;
+  z-index: 1;
+}
+
+.zone-content .hook-resize-right {
+  right: 4px;
+  z-index: 1;
+}
+
+/* Resize handles on selected track */
+.track-content.is-selected .hook-resize {
+  background-color: var(--accent-default);
+  box-shadow: none;
+  width: 5px;
+  height: 22px;
+  background-image: none;
+  border-radius: var(--radius-full);
+}
+
+.is-selected .hook-resize:hover {
+  opacity: 1;
+  transform: scaleX(1.4);
+  background-color: var(--accent-hover);
+  box-shadow: none;
+}
+
+.track-content {
+  --hook-opacity: 0;
+}
+
+.track-content:hover {
+  --hook-opacity: 0.7;
+}
+
+.track-content.is-selected {
+  --hook-opacity: 1;
+}
+
+/* Beats .zone-content .hide-animated, which hides them until the clip is selected */
+.track-content .zone-content .hook-resize {
+  opacity: var(--hook-opacity);
+}
+
+/* Fade handles: triangles on the top edge where each fade ends, dragged to set its length.
+   Only the selected clip shows them; the fades themselves always show as shading. */
+.fade-handle {
+  position: absolute;
+  top: 0;
+  width: 0;
+  height: 0;
+  cursor: ew-resize;
+  z-index: 30;
+  opacity: 0.85;
+  transition: opacity var(--motion-fast) var(--ease-enter);
+}
+
+.track-content:not(.is-selected) .fade-handle {
+  display: none;
+}
+
+.fade-handle-in {
+  border-top: 14px solid var(--fn-volume);
+  border-right: 14px solid transparent;
+}
+
+.fade-handle-out {
+  border-top: 14px solid var(--fn-volume);
+  border-left: 14px solid transparent;
+}
+
+.fade-handle:hover {
+  opacity: 1;
+}
+
+/* A larger invisible area around the small triangle, easier to grab */
+.fade-handle::after {
+  content: '';
+  position: absolute;
+  top: -14px;
+  left: -10px;
+  width: 34px;
+  height: 26px;
+}
+
+.fade-handle-out::after {
+  left: -24px;
+}
+
+/* Fade overlays - gradient from silent to full volume */
+.fade-overlay {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.fade-overlay-in {
+  left: 0;
+}
+
+.fade-overlay-out {
+  right: 0;
+}
+
+/* The fade's shape: shade over what it takes away, a line for the gain */
+.fade-overlay svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  shape-rendering: geometricPrecision;
+}
+
+.fade-overlay__shade {
+  fill: var(--overlay-shade);
+  stroke: none;
+}
+
+.fade-overlay__line {
+  fill: none;
+  stroke: var(--fn-volume);
+  stroke-width: 1.5px;
+}
+
+/* Time Tooltip (ruler, markers, tracks): compact chip */
+.time-tooltip {
+  position: fixed;
+  display: none;
+  opacity: 0;
+  padding: 5px 10px;
+  background: var(--surface-menu);
+  color: var(--text-default);
+  font: 500 var(--font-size-2) / 1.35 var(--font-sans);
+  white-space: nowrap;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-2);
+  box-shadow: var(--elevation-3);
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--ease-enter);
+  max-width: 340px;
+  z-index: 1000;
+}
+
+.time-tooltip.visible {
+  display: block;
+  opacity: 1;
+}
+
+.time-tooltip .tooltip-current {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2);
+  font-weight: 500;
+  color: var(--text-default);
+}
+
+.time-tooltip .tooltip-details {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: 2px;
+  font-size: var(--font-size-1);
+  color: var(--text-faint);
+}
+
+.time-tooltip .tooltip-title {
+  flex-shrink: 0;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-subtle);
+  font-weight: 600;
+}
+
+.time-tooltip .tooltip-range {
+  font-family: var(--font-mono);
+}
+
+/* Time-only mode (ruler, markers): just the time */
+.time-tooltip.time-only .tooltip-details {
+  display: none;
+}
+
+/* Row Drop Indicator */
+.row-drop-indicator {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-enter);
+  z-index: 100;
+}
+
+.row-drop-indicator.visible {
+  opacity: 1;
+}
+
+.row-drop-indicator.new-row {
+  height: 3px;
+  background: var(--accent-default);
+  box-shadow: 0 0 8px var(--accent-default);
+}
+
+.row-drop-indicator.existing-row {
+  background: rgba(var(--accent-rgb-value), 0.15);
+  border: 2px dashed var(--accent-default);
+  border-radius: 4px;
+}
+
+/* ============================================================================
+ * Stretch Info Overlay - Shows stretch factor during track resize
+ * ============================================================================ */
+.stretch-info-overlay {
+  display: none;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--surface-menu);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-3);
+  padding: var(--space-3) var(--space-4);
+  pointer-events: none;
+  z-index: 100;
+  min-width: 200px;
+  text-align: center;
+  box-shadow: var(--elevation-3);
+}
+
+.stretch-info-overlay.visible {
+  display: block;
+  animation: stretchInfoFadeIn var(--motion-fast) var(--ease-enter);
+}
+
+@keyframes stretchInfoFadeIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.stretch-info-overlay .stretch-factor {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--accent-text);
+  font-family: var(--font-mono);
+  margin-bottom: var(--space-2);
+}
+
+.stretch-info-overlay .stretch-factor.compress {
+  color: var(--text-default);
+}
+
+.stretch-info-overlay .stretch-factor.stretch {
+  color: var(--accent-text);
+}
+
+.stretch-info-overlay .stretch-duration-comparison {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  font-size: 0.75rem;
+  color: var(--text-subtle);
+  margin-bottom: var(--space-2);
+}
+
+.stretch-info-overlay .stretch-duration-comparison .arrow {
+  color: var(--accent-default);
+}
+
+.stretch-info-overlay .stretch-duration-comparison .new-duration {
+  color: var(--text-default);
+  font-weight: 600;
+}
+
+.stretch-info-overlay .stretch-progress-bar {
+  width: 100%;
+  height: 4px;
+  background: var(--border-strong);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.stretch-info-overlay .stretch-progress-fill {
+  height: 100%;
+  background: var(--accent-default);
+  transition: width var(--motion-fast) var(--ease-enter);
+}
+
+.zone-content .hide-animated {
+  opacity: 0;
+  transition: opacity var(--motion-base) var(--ease-exit);
+}
+
+/* Track Label - absolute positioning, updated via JS */
+.track-label {
+  position: absolute;
+  left: 12px;
+  bottom: 5px;
+  width: fit-content;
+  max-width: calc(100% - 28px);
+  padding: 1px 8px;
+  font-size: var(--font-size-1);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-subtle);
+  background-color: var(--overlay-shade);
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  z-index: 1;
+}
+
+.track-label:empty {
+  display: none;
+}
+
+.track-content.is-selected .track-label {
+  color: var(--text-default);
+  font-weight: 500;
+}
+
+/* Muted: the clip plays nothing. Greyed and hatched like a disabled control, the waveform
+   almost gone, the name dimmed after the crossed speaker */
+.track-content.is-muted {
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--text-faint) 14%, transparent) 0 2px,
+    transparent 2px 9px
+  );
+}
+
+.track-content.is-muted .waveform {
+  opacity: 0.2;
+  filter: grayscale(1);
+}
+
+.track-content.is-muted .track-label {
+  color: var(--text-faint);
+}
+
+.track-label__muted {
+  margin-right: 4px;
+  color: var(--danger-default);
+}
+.track-gain-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: var(--overlay-shade);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.zone .waveform {
+  --waveform-color: var(--waveform-strong);
+  --waveform-line-width: 0.5px;
+
+  position: absolute;
+  top: 0;
+  transition: opacity var(--motion-base) var(--ease-enter);
+}
+
+/* A clip's waveform being prepared: the skeleton of ui/waveform, outlined */
+.zone .waveform[aria-busy='true'] {
+  border: 1px dashed rgba(var(--accent-rgb-value), 0.4);
+  border-radius: var(--radius-1);
+}
+
+.track-content.is-selected .waveform {
+  --waveform-color: var(--waveform-selected);
+}

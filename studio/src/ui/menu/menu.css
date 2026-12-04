@@ -1,0 +1,64 @@
+/* Menu: actions under a button, on a popover (ui/popover) */
+.menu {
+  --popover-padding: 6px;
+
+  min-width: 200px;
+  max-width: 280px;
+}
+
+.menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  height: 34px;
+  padding: 0 var(--space-3);
+  margin: 0;
+  border: none;
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--text-default);
+  font-size: var(--font-size-3);
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-enter),
+    color var(--motion-fast) var(--ease-enter);
+}
+
+.menu__item:hover:not(:disabled),
+.menu__item:focus-visible {
+  background: var(--surface-hover);
+  outline: none;
+}
+
+.menu__item:disabled {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+
+.menu__item .icon {
+  width: 16px;
+  font-size: var(--icon-size-sm);
+  text-align: center;
+  color: var(--menu-icon-color, var(--text-subtle));
+}
+
+.menu__item span {
+  flex: 1;
+}
+
+/* Destructive: red only on hover */
+.menu__item--danger:hover:not(:disabled) {
+  --menu-icon-color: var(--danger-default);
+
+  background: rgba(var(--danger-rgb-value), 0.14);
+  color: var(--danger-default);
+}
+
+.menu__divider {
+  height: 1px;
+  margin: var(--space-1) var(--space-2);
+  background: var(--border-subtle);
+}

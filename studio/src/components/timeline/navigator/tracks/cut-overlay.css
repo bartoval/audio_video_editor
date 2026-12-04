@@ -1,0 +1,84 @@
+/* Cut mode: two-step cut overlay (the pointer comes from the clip tools, tracks.css) */
+
+.cut-zone-overlay {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--danger-default) 25%, transparent);
+  border-left: 2px solid var(--danger-default);
+  border-right: 2px solid var(--danger-default);
+  pointer-events: none;
+  z-index: 200;
+  transition: background-color var(--motion-fast) var(--ease-enter);
+}
+
+.cut-zone-overlay.pending {
+  background: color-mix(in srgb, var(--warning-default) 20%, transparent);
+  border-color: var(--warning-default);
+}
+
+.cut-zone-overlay.dragging {
+  background: color-mix(in srgb, var(--warning-default) 30%, transparent);
+  border-color: var(--warning-default);
+}
+
+.cut-zone-overlay.ready {
+  background: color-mix(in srgb, var(--danger-default) 35%, transparent);
+  border-color: var(--danger-default);
+  animation: cut-ready-pulse 1s ease-in-out infinite;
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+@keyframes cut-ready-pulse {
+  0%,
+  100% {
+    background: color-mix(in srgb, var(--danger-default) 35%, transparent);
+  }
+  50% {
+    background: color-mix(in srgb, var(--danger-default) 50%, transparent);
+  }
+}
+
+.cut-zone-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--warning-default);
+  pointer-events: none;
+  z-index: 201;
+}
+
+.cut-zone-marker::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  background: var(--warning-default);
+  border-radius: 50%;
+  transform: translateY(-50%);
+}
+
+.cut-zone-marker::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  background: var(--warning-default);
+  border-radius: 50%;
+  transform: translateY(50%);
+}
+
+.cut-zone-marker.ready {
+  background: var(--danger-default);
+}
+
+.cut-zone-marker.ready::before,
+.cut-zone-marker.ready::after {
+  background: var(--danger-default);
+}

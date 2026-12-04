@@ -1,0 +1,176 @@
+/* ============================================================================
+ * Layout - Body & App Structure
+ * ============================================================================ */
+
+/* Global font sizing with responsive clamp */
+html {
+  background: var(--surface-app);
+  font-size: clamp(14px, 1.1vw, 18px);
+}
+
+/* Scale down only on low-density and modest-width displays */
+@media (max-resolution: 1dppx) and (max-width: 1920px) {
+  html {
+    font-size: clamp(10px, 0.8vw, 14px);
+  }
+}
+
+body {
+  min-height: 100vh;
+  background: var(--surface-app);
+  font-family: var(--font-sans);
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  margin: 0;
+  overflow: auto;
+}
+
+/* ============================================================================
+ * Studio Container
+ * ============================================================================ */
+.studio {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: 100vh;
+  background: var(--surface-app);
+  color: var(--text-default);
+  margin: 0;
+  padding: var(--space-3);
+  overflow: hidden;
+  box-shadow: var(--elevation-2);
+  letter-spacing: 0.01em;
+  font-size: 0.875rem;
+  /* 14px base */
+  line-height: 1.5;
+}
+
+/* ============================================================================
+ * Studio Workspace (main content area)
+ * ============================================================================ */
+.studio-workspace {
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  padding-block: var(--space-3);
+  align-items: flex-start;
+  position: relative;
+  gap: var(--space-3);
+}
+
+/* ============================================================================
+ * Studio Timeline: takes the height left under the workspace
+ * ============================================================================ */
+.studio-timeline {
+  position: relative;
+  flex: 1 1 300px;
+  min-height: 200px;
+  padding-top: var(--space-2);
+}
+
+/* Video projects: the video takes the upper half, so the timeline rows are a little lower to
+   show two of them in full */
+.studio--video {
+  --row-track-size: 80px;
+}
+
+/* ============================================================================
+ * Music projects (no video): the library/Inspector in a column on the left, the timeline
+ * beside it at full height with the transport bar over it, as in a DAW
+ * ============================================================================ */
+.studio--music {
+  display: grid;
+  grid-template-columns: var(--music-column-width) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+}
+
+.studio--music .studio-header,
+.studio--music .studio-footer {
+  grid-column: 1 / -1;
+}
+
+.studio--music .studio-workspace {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.studio--music .studio-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  padding-block: var(--space-3);
+}
+
+/* Under the transport bar, the timeline takes the rest of the height */
+.studio--music .studio-timeline > .timeline {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Narrow windows: the panels wrap. The selectors repeat the ones above so these win by order */
+@media only screen and (max-width: 1100px) {
+  .studio-workspace,
+  .studio--music .studio-workspace {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .studio-timeline,
+  .studio--music .studio-timeline {
+    padding-bottom: var(--space-2);
+  }
+}
+
+/* ============================================================================
+ * Studio Footer
+ * ============================================================================ */
+.studio-footer {
+  flex-shrink: 0;
+  position: relative;
+  z-index: 10;
+}
+
+/* Focus: keyboard users always see where they are */
+*:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+[role='button']:focus-visible {
+  box-shadow: none;
+}
+
+[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Workspace unavailable (App.js): the whole page, a message and the way home */
+.workspace-unavailable {
+  height: 100%;
+}
+
+.workspace-unavailable__content {
+  align-items: center;
+  text-align: center;
+}
+
+.workspace-unavailable__title,
+.workspace-unavailable__message {
+  margin: 0;
+  color: var(--text-subtle);
+}
+
+.workspace-unavailable__title {
+  font-size: var(--font-size-7);
+  font-weight: 500;
+}
+
+.workspace-unavailable__message {
+  font-size: var(--font-size-2);
+}

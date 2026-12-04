@@ -1,0 +1,140 @@
+/* ============================================================================
+ * Timeline Component
+ * ============================================================================ */
+.timeline {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-4);
+  box-shadow: var(--elevation-2);
+  overflow: hidden;
+}
+
+/* ============================================================================
+ * Timeline Navigator
+ * ============================================================================ */
+.navigator {
+  /* Strip of video frames above the ruler: the playhead starts below it */
+  --thumbs-height: 80px;
+  --navigator-pad: var(--space-1);
+
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  padding: var(--navigator-pad) 0 0 0;
+  display: flex;
+  flex-direction: column;
+  /* Hide scrollbar */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.navigator::-webkit-scrollbar {
+  display: none;
+}
+
+/* Short screens crop the strip; without a video there is none */
+@media (max-height: 800px) {
+  .navigator {
+    --thumbs-height: 52px;
+  }
+}
+
+.studio:not(.has-video) .navigator {
+  --thumbs-height: 0px;
+  /* Room above the ruler for the upper half of the playhead knob */
+  --navigator-pad: var(--space-3);
+}
+
+/* Clip tool bar (.timeline-dock): the selected clip's tools dock here */
+.timeline-dock {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 0 0 auto;
+  min-height: 46px;
+  padding: 6px var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.clip-toolbar {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* What the active tool does: quiet, it gives way when the bar is short */
+.clip-toolbar__hint {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--font-size-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Buttons: ghost pills with text labels (geometry only; states come from ui Button) */
+.timeline-dock .toolbar-btn {
+  gap: 6px;
+  width: auto;
+  min-width: 32px;
+  height: 30px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-2);
+  font-weight: 500;
+  line-height: 1;
+}
+
+/* Tools: segmented pill, the active one in the accent */
+.toolbar-group--modes {
+  flex: none;
+  padding: 3px;
+  background: var(--surface-inset);
+  border-radius: var(--radius-full);
+}
+
+.toolbar-group--modes .toolbar-btn.active {
+  background: var(--accent-default);
+  color: var(--text-on-accent);
+  border-color: transparent;
+  box-shadow: 0 4px 12px var(--accent-glow-value);
+}
+
+/* Timeline options (Snap, SuperZoom) and zoom: always available, at the right end of the bar */
+.timeline-options {
+  order: 2;
+  margin-left: auto;
+}
+
+.timeline-zoom {
+  display: inline-flex;
+  order: 2;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface-inset);
+  border-radius: var(--radius-full);
+}
+
+/* Zoom buttons are ui ghost buttons: only the geometry lives here */
+.timeline-zoom__btn {
+  min-width: 30px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 0;
+  font-size: var(--font-size-2);
+  font-weight: 500;
+}

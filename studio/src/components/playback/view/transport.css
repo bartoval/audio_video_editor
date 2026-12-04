@@ -1,0 +1,104 @@
+/* ============================================================================
+ * Transport (player controls) — 2026 redesign
+ *
+ * Layout: scrubber across the full width, then
+ *   [ ratio + timecode | rewind · back · PLAY · stop · forward · end | markers · loop ]
+ * ============================================================================ */
+.transport {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: var(--space-3);
+}
+
+.transport-scrubber {
+  display: flex;
+  align-items: center;
+}
+
+.transport-scrubber > * {
+  flex: 1;
+}
+
+.transport-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Buttons take the remaining space: playback centered, markers on the right */
+.transport-buttons {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.transport-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.transport-group--markers {
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--border-subtle);
+}
+
+/* Transport buttons are ui icon buttons (ghost; play/pause primary): geometry only */
+.transport-group .button--icon {
+  --button-size: 34px;
+  border: 0;
+  font-size: var(--font-size-5);
+}
+
+.transport-group .transport-play {
+  --button-size: 44px;
+  margin: 0 var(--space-1);
+  font-size: 20px;
+  box-shadow: 0 6px 20px var(--accent-glow-value);
+}
+
+/* Too narrow for the timecode beside the buttons: one over the other */
+@media (max-width: 1100px) {
+  .transport-controls {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+}
+
+/* Timecode and aspect-ratio badge */
+/* Current time then total, on the text baseline */
+.timer-display {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.timer-current {
+  color: var(--text-default);
+  font-size: var(--font-size-5);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.timer-duration {
+  color: var(--text-subtle);
+  font-size: var(--font-size-2);
+}
+
+.ratio-badge {
+  background: var(--surface-raised);
+  color: var(--text-subtle);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-1);
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+}
+
+.player-panel .button .icon {
+  line-height: 1;
+}

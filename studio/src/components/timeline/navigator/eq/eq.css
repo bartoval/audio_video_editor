@@ -1,0 +1,172 @@
+/* The clip's EQ in the Inspector (ADR 014), as an effect slot (ADR 017): a head that opens
+ * and closes it, with its summary and on switch */
+.eq {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.eq__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.eq__toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--text-default);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.eq__chevron {
+  display: inline-flex;
+  color: var(--text-faint);
+  font-size: var(--font-size-1);
+  transition: transform var(--motion-fast) var(--ease-enter);
+}
+
+.eq.is-open .eq__chevron {
+  transform: rotate(90deg);
+}
+
+.eq__title {
+  font-weight: 500;
+}
+
+/* A change not applied yet */
+.eq__changed {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--text-subtle);
+}
+
+.eq__summary {
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-1);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.eq__body {
+  padding-bottom: var(--space-2);
+}
+
+.eq__actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-1);
+}
+
+.eq__hint {
+  margin: var(--space-1) 0 0;
+  color: var(--text-faint);
+  font-size: var(--font-size-1);
+}
+
+/* The selected band: type, frequency, gain, Q, then its switch, Listen and Remove */
+.eq__band {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.eq__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.eq__field-label {
+  color: var(--text-faint);
+  font-size: var(--font-size-1);
+}
+
+.eq__band-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.eq__remove-band {
+  margin-left: auto;
+}
+
+.eq__graph {
+  display: block;
+  width: 100%;
+  background: var(--surface-inset);
+  border-radius: var(--radius-1);
+  touch-action: none;
+}
+
+.eq__grid line {
+  stroke: var(--border-subtle);
+}
+
+.eq__grid .eq__zero {
+  stroke: var(--border-strong);
+}
+
+.eq__grid text {
+  fill: var(--text-faint);
+  font-size: var(--font-size-1);
+}
+
+.eq__spectrum {
+  fill: var(--accent-soft);
+  stroke: none;
+}
+
+.eq__curve {
+  fill: none;
+  stroke: var(--accent-default);
+  stroke-width: 2;
+}
+
+.eq__point {
+  fill: var(--surface-panel);
+  stroke: var(--accent-text);
+  stroke-width: 2;
+  cursor: grab;
+}
+
+.eq__point:focus-visible {
+  outline: none;
+  stroke-width: 3;
+  fill: var(--accent-soft);
+}
+
+.eq__point.is-selected {
+  fill: var(--accent-default);
+  stroke: var(--text-default);
+}
+
+.eq__point.is-off {
+  stroke: var(--text-faint);
+  stroke-dasharray: 2 2;
+}
+
+.eq.is-disabled .eq__graph {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.eq__graph.is-bypassed .eq__curve {
+  stroke: var(--text-faint);
+}

@@ -1,0 +1,12 @@
+r8brain-free-src 6.5 (https://github.com/avaneev/r8brain-free-src), tag version-6.5,
+commit 3c930bf6825c0cfea4a813210c83b1a650c820b5: the library's files only, unmodified.
+MIT License, Copyright (c) 2013-2023 Aleksey Vaneev: see LICENSE.
+
+fft4g.h wraps the FFT package of Takuya Ooura
+(http://www.kurims.kyoto-u.ac.jp/~ooura/fft.html), whose notice is:
+
+  Copyright Takuya OOURA, 1996-2001
+
+  You may use, copy, modify and distribute this code for any purpose (include
+  commercial use) and without fee. Please refer to this package when you modify
+  this code.

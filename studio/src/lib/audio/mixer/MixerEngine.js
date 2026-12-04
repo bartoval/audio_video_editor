@@ -1,0 +1,1220 @@
+// @ts-check
+
+import AudioProcessor from '../AudioProcessor';
+import { AudioError } from '../errors/AudioError';
+import { PROJECT_RATE, audioContext, resume } from '../engine/context';
+import { eqOf, toFrames } from '../engine/graph';
+import { regionOf } from '../engine/sources';
+import { mediaBands } from '../engine/media';
+import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
+import { renderId } from '../renderId';
+import {
+  AUDITION,
+  BLOCK,
+  Heap,
+  MASTER_TAP_FRAMES,
+  MixerLink,
+  RECORD,
+  RING_SAMPLES,
+  createMemory,
+  listenRecord,
+  loopRecord,
+  paramsRecord,
+  poolRecord,
+  record,
+  ringSourceRecord,
+  sourceChannels,
+  sourceInfoRecord,
+  voiceRecords
+} from './module';
+import { FFT_SIZE, createSpectrum } from './spectrum';
+// Bundled with what it imports: as a plain file the build inlines it, and a worklet loaded from a
+// data: URL cannot import ./module.js
+import WORKLET_URL from './mixer-worklet.js?worker&url';
+
+/**
+ * @typedef {import('../../../project/mix').Mix} Mix
+ * @typedef {import('../../../project/mix').ClipEntry} ClipEntry
+ * @typedef {import('../../../project/eq').EqBand} EqBand
+ * @typedef {import('../nodes/Buffer').AudioLoader} AudioLoader
+ * @typedef {import('../engine/Engine').ClipStatus} ClipStatus
+ * @typedef {import('../engine/Engine').EngineStatus} EngineStatus
+ * @typedef {import('../engine/Engine').Recording} Recording
+ * @typedef {import('../../../ui/waveform/Waveform').WaveformSource} WaveformSource
+ */
+
+/**
+ * @typedef {Object} VoiceFile - the frames of a source a voice plays
+ * @property {string} id - the file: a library audio, or a render of it
+ * @property {number} index - the source, as the mixer and the reader know it
+ * @property {number} offset - its first frame in the file
+ * @property {number} length - frames
+ *
+ * @typedef {Object} Voice
+ * @property {string} id
+ * @property {number} slot - its voice in the mixer
+ * @property {ClipEntry} base - the clip as the mix has it
+ * @property {ClipEntry | null} preview - laid over it, not in the project
+ * @property {string} key - the source its audio is, or is being made, for
+ * @property {VoiceFile | null} file - null until its audio is found, or rendered
+ * @property {EqBand | null} solo
+ * @property {unknown} sentEq - the EQ the mixer has, to send only a change
+ * @property {EqBand | null} sentSolo
+ *
+ * @typedef {Object} RingOptions - frames; the reader's and the mixer's (ADR 016, section 3)
+ * @property {number} [samples] - of a ring: its frames are that over the source's channels
+ * @property {number} [priming] - written before a play starts
+ * @property {number} [horizon] - how far ahead of the playhead rings are assigned
+ * @property {number} [margin] - kept behind the playhead in a ring that slides
+ * @property {number} [lowWater] - a sliding ring is refilled below this much ahead
+ * @property {number} [chunk] - read at a time
+ * @property {'sync' | 'slice' | 'reader'} [method] - how files are read; the reader's choice by default
+ */
+
+const MODULE_URL = new URL('./mixer.wasm', import.meta.url);
+
+/** How long a play waits for the audio of its first second, s (ADR 016) */
+const START_LIMIT = 2;
+/** The mixer's memory to begin with; then the need plus half (ADR 016) */
+const FIRST_MEMORY = 256 << 20;
+/** Rings to begin with, and the fewest added when the mixer wants more */
+const FIRST_RINGS = 32;
+const MORE_RINGS = 16;
+/** The rings' parameters at 48 kHz (ADR 016, section 3), measured in stage 3 */
+const RINGS = {
+  samples: RING_SAMPLES,
+  priming: 24000,
+  horizon: 48000,
+  margin: 12000,
+  lowWater: 72000,
+  chunk: 16384
+};
+/** How often the status, the audition and the frees are checked, ms */
+const POLL = 20;
+/** A source no voice plays is forgotten this long after the mixer let it go, ms */
+const FORGET_AFTER = 200;
+/** How often playback is checked against the wall clock, ms; a second over 1.05 s ran late */
+const LOAD_CHECK = 1000;
+const LATE = 1.05;
+
+/**
+ * The most spans that overlap at any time
+ * @param {Array<[number, number]>} spans - [start, end)
+ */
+const mostAtOnce = spans => {
+  const edges = spans.flatMap(([from, to]) => [
+    [from, 1],
+    [to, -1]
+  ]);
+  // At the same time an end comes before a start: [0, 1) and [1, 2) never overlap
+  edges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let now = 0;
+  let most = 0;
+  for (const [, change] of edges) most = Math.max(most, (now += change));
+  return most;
+};
+
+/** @type {Promise<ArrayBuffer> | null} */
+let moduleBytes = null;
+const fetchModule = () =>
+  (moduleBytes ??= fetch(MODULE_URL).then(response => {
+    if (!response.ok) throw new Error(`The mixer module did not load (${response.status})`);
+    return response.arrayBuffer();
+  }));
+
+/**
+ * The audio engine on the WASM mixer (ADR 016, stage 3): ADR 015's interface. A clip's audio is
+ * frames of a conformed file, read by the reader worker into the rings the mixer asks for: none
+ * of it is decoded, or held whole, here. Selected by a developer switch.
+ */
+export class MixerEngine {
+  /** @type {AudioLoader} */
+  #loader;
+  /** @type {Required<Omit<RingOptions, 'method'>> & { method?: 'sync' | 'slice' | 'reader' }} */
+  #rings;
+  /** @type {Map<string, Voice>} */
+  #voices = new Map();
+  /** @type {number[]} */
+  #freeSlots = Array.from({ length: 1024 }, (_, i) => 1023 - i);
+  /** The files voices play, by id: each a source index for the mixer and the reader */
+  /** @type {Map<string, { index: number, refs: number, uuid: string, channels: number, frames: number }>} */
+  #sources = new Map();
+  /** @type {number[]} */
+  #freeSources = [];
+  #nextSource = 0;
+  /** Renders being made, by id */
+  /** @type {Map<string, Promise<void>>} */
+  #rendering = new Map();
+  /** Slots and sources the mixer may still read: freed once it applied the group after them */
+  /** @type {Array<{ sequence: number, at: number, slots: number[], source: string | null }>} */
+  #leaving = [];
+  #edgeFade = 0;
+  /** @type {{ start: number, end: number } | null} seconds */
+  #loop = null;
+  #playing = false;
+  #position = 0;
+  #playId = 0;
+  /** @type {{ node: AudioWorkletNode, memory: WebAssembly.Memory, maxBytes: number, link: MixerLink, heap: Heap } | null} */
+  #mixer = null;
+  /** @type {Worker | null} */
+  #reader = null;
+  /** @type {'sync' | 'slice' | 'reader' | null} how the reader reads files, once it has started */
+  #readMethod = null;
+  /** @type {Promise<void> | null} */
+  #starting = null;
+  /** Groups sent before the mixer started */
+  /** @type {Array<import('./module').MixerRecord[]>} */
+  #early = [];
+  /** @type {{ clipId: string, onEnded?: () => void } | null} */
+  #audition = null;
+  #auditionToken = 0;
+  /** @type {string | null} */
+  #tapped = null;
+  /** @type {Map<string, ReturnType<typeof createSpectrum>>} */
+  #spectra = new Map();
+  /** @type {EngineStatus} */
+  #status = { clips: {}, playback: { overloaded: false, behindMs: 0, glitches: null } };
+  /** @type {Set<(status: EngineStatus) => void>} */
+  #listeners = new Set();
+  /** @type {ReturnType<typeof setInterval> | undefined} */
+  #poll;
+  /** @type {ReturnType<typeof setInterval> | undefined} */
+  #loadCheck;
+  #lastSequence = 0;
+  /** The pool cannot grow in this memory: the mixer is rebuilt with more once stopped */
+  #outgrown = false;
+
+  /**
+   * @param {{ loader: AudioLoader, rings?: RingOptions }} options - loader: where clips' audio
+   *   is; rings: the rings' parameters, for tests and measures
+   */
+  constructor({ loader, rings = {} }) {
+    this.#loader = loader;
+    this.#rings = { ...RINGS, ...rings };
+  }
+
+  /**
+   * Follow a mix: voices come and go with its clips, a changed clip is updated in place
+   * @param {Mix} mix
+   */
+  setMix(mix) {
+    const edge = mix.edgeFade ?? 0;
+    if (edge !== this.#edgeFade) {
+      this.#edgeFade = edge;
+      this.#send([record(RECORD.EDGE, -1, [edge])]);
+    }
+    for (const id of this.#voices.keys()) {
+      if (!mix.clips[id]) this.#remove(id);
+    }
+
+    const added = [];
+    for (const [id, clip] of Object.entries(mix.clips)) {
+      const entry = { key: clip.source, source: mix.sources[clip.source], clip };
+      const voice = this.#voices.get(id);
+      if (!voice) {
+        added.push(this.#add(id, entry));
+      } else if (voice.base.clip !== clip) {
+        voice.base = entry;
+        if (!voice.preview) this.#update(voice);
+      }
+    }
+    if (added.length) this.#placeAll();
+  }
+
+  /**
+   * Hear a clip as given, not as the mix has it; null hears the mix again
+   * @param {string} clipId
+   * @param {ClipEntry | null} entry
+   */
+  setPreview(clipId, entry) {
+    const voice = this.#voices.get(clipId);
+    if (!voice) return;
+    voice.preview = entry;
+    this.#update(voice);
+  }
+
+  /**
+   * Hear only the frequencies around a band of a clip's EQ, or everything again (null)
+   * @param {string} clipId
+   * @param {EqBand | null} band
+   */
+  listen(clipId, band) {
+    const voice = this.#voices.get(clipId);
+    if (!voice) return;
+    voice.solo = band;
+    voice.sentSolo = band;
+    this.#send([listenRecord(voice.slot, band)]);
+  }
+
+  /**
+   * Play the timeline from a time: the mixer starts once the rings of the first second are primed
+   * (at most START_LIMIT later)
+   * @param {number} [time] - timeline seconds
+   */
+  play(time = this.#position) {
+    if (this.#playing) return;
+    resume();
+    this.#playing = true;
+    this.#position = time;
+    this.#playId = (this.#playId % 0x7fffffff) + 1;
+    const { sampleRate } = audioContext();
+    this.#send([
+      record(
+        RECORD.PLAY,
+        -1,
+        [Math.round(START_LIMIT * sampleRate), this.#playId],
+        toFrames(time, sampleRate)
+      )
+    ]);
+    this.#watchLoad();
+  }
+
+  /**
+   * Stop the timeline (a 4 ms fade, in the mixer) and stand at a time
+   * @param {number} time - timeline seconds
+   */
+  pause(time) {
+    clearInterval(this.#loadCheck);
+    this.#playing = false;
+    this.#position = time;
+    this.#send([record(RECORD.PAUSE, -1, [], toFrames(time, PROJECT_RATE))]);
+    if (this.#outgrown) this.#rebuild();
+  }
+
+  /** @param {number} time - timeline seconds */
+  seek(time) {
+    this.pause(time);
+  }
+
+  stop() {
+    this.pause(0);
+  }
+
+  /**
+   * Loop a range of the timeline, or none: the mixer wraps from its end to its start on the
+   * sample, with the transport's 4 ms fades around the wrap
+   * @param {{ start: number, end: number } | null} range - seconds
+   * @returns {boolean} true: this engine wraps by itself, the transport does not have to
+   */
+  setLoop(range) {
+    this.#loop = range;
+    this.#send([this.#loopRecord()]);
+    return true;
+  }
+
+  #loopRecord() {
+    const { sampleRate } = audioContext();
+    const range = this.#loop;
+    return loopRecord(
+      range && { start: toFrames(range.start, sampleRate), end: toFrames(range.end, sampleRate) }
+    );
+  }
+
+  /**
+   * The timeline time being heard now: the frame at the speakers, through the blocks the mixer
+   * published for this play, so it is exact across a loop's wrap. Null while it does not play,
+   * and until its first frame is heard.
+   * @returns {number | null} timeline seconds
+   */
+  heardTime() {
+    if (!this.#playing || !this.#mixer) return null;
+    const context = audioContext();
+    const { contextTime, performanceTime } = context.getOutputTimestamp();
+    if (contextTime === undefined || performanceTime === undefined) return null;
+    const heard = contextTime + (performance.now() - performanceTime) / 1000;
+    const frame = this.#mixer.link.timelineAt(heard * context.sampleRate, this.#playId);
+
+    return frame === null ? null : frame / context.sampleRate;
+  }
+
+  /**
+   * Render a mix offline (ADR 016, section 7): renderPieces gathered into one buffer
+   * @param {Mix} mix
+   * @param {{ start?: number, end: number, signal?: AbortSignal }} range - seconds
+   * @returns {Promise<AudioBuffer>}
+   */
+  async renderOffline(mix, range) {
+    const first = toFrames(range.start ?? 0, PROJECT_RATE);
+    const length = Math.max(1, toFrames(range.end, PROJECT_RATE) - first);
+    const output = new AudioBuffer({ length, numberOfChannels: 2, sampleRate: PROJECT_RATE });
+    let at = 0;
+    for await (const [left, right] of this.renderPieces(mix, range)) {
+      output.copyToChannel(left, 0, at);
+      output.copyToChannel(right, 1, at);
+      at += left.length;
+    }
+    return output;
+  }
+
+  /**
+   * Render a mix offline in a worker with its own module and memory, reading the clips' files
+   * through rings as playback does (ADR 016, section 7), handed on in pieces of about a second:
+   * [left, right] at the project's rate. Exactly the range asked for: a tail still ringing at its
+   * end fades out over the edge rule's 4 ms. The whole mix is never in memory.
+   * @param {Mix} mix
+   * @param {{ start?: number, end: number, signal?: AbortSignal }} range - seconds; the signal
+   *   stops the render (the generator then throws its reason)
+   * @returns {AsyncGenerator<[Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>]>}
+   */
+  async *renderPieces(mix, { start = 0, end, signal }) {
+    const first = toFrames(start, PROJECT_RATE);
+    const length = Math.max(1, toFrames(end, PROJECT_RATE) - first);
+    const plan = await this.#exportPlan(mix, start, end);
+    signal?.throwIfAborted();
+
+    const worker = new Worker(new URL('./export.worker.js', import.meta.url), { type: 'module' });
+    /** The worker's next answer; a failure, or the signal (also one given already), rejects it */
+    const answer = () =>
+      new Promise((resolve, reject) => {
+        const aborted = () => reject(signal?.reason);
+        if (signal?.aborted) {
+          aborted();
+          return;
+        }
+        signal?.addEventListener('abort', aborted, { once: true });
+        worker.onmessage = ({ data }) => {
+          signal?.removeEventListener('abort', aborted);
+          if (data.type === 'failed') reject(new Error(data.message));
+          else resolve(data);
+        };
+        worker.onerror = event => reject(new Error(event.message || 'The export did not start'));
+      });
+    try {
+      worker.postMessage({
+        type: 'start',
+        bytes: await fetchModule(),
+        sampleRate: PROJECT_RATE,
+        edge: mix.edgeFade ?? 0,
+        first,
+        length,
+        ...plan
+      });
+      await answer();
+      for (let done = false; !done;) {
+        worker.postMessage({ type: 'next' });
+        const piece = await answer();
+        done = piece.done;
+        yield [piece.left, piece.right];
+      }
+    } finally {
+      worker.terminate();
+    }
+  }
+
+  /**
+   * What the export worker plays: each clip of the range as a voice on its file (a render made
+   * first where it is missing), the files, and rings for the most clips at once
+   * @param {Mix} mix
+   * @param {number} start - seconds
+   * @param {number} end
+   */
+  async #exportPlan(mix, start, end) {
+    const ids = Object.keys(mix.clips).sort();
+    /** @type {Map<string, { index: number, uuid: string, id: string, channels: number, frames: number }>} */
+    const sources = new Map();
+    /** @type {import('./module').MixerRecord[]} */
+    const records = [];
+    /** @type {Array<[number, number]>} */
+    const spans = [];
+    for (const id of ids) {
+      const clip = mix.clips[id];
+      if (clip.muted || clip.start >= end || clip.start + clip.duration <= start) continue;
+      const entry = { key: clip.source, source: mix.sources[clip.source], clip };
+      const found = await this.#fileOf(entry);
+      const frames = this.#framesOf(entry, found.frames);
+      if (!frames?.length) continue;
+      let source = sources.get(found.id);
+      if (!source) {
+        const channels = sourceChannels({ numberOfChannels: found.channels });
+        source = { ...found, channels, index: sources.size };
+        sources.set(found.id, source);
+      }
+      const slot = spans.length;
+      records.push(
+        ...voiceRecords(slot, this.#placement(clip, frames, ids.indexOf(id), null)),
+        ringSourceRecord(slot, source.index)
+      );
+      spans.push([clip.start, clip.start + clip.duration]);
+    }
+    const { samples, priming, horizon, margin, chunk } = this.#rings;
+    return {
+      records,
+      sources: [...sources.values()],
+      rings: { samples, priming, horizon, margin, chunk, count: mostAtOnce(spans) + MORE_RINGS }
+    };
+  }
+
+  /**
+   * Play one clip alone, as it is heard (overrides included, no fades), from a time in it
+   * @param {string} clipId
+   * @param {{ from?: number, onEnded?: () => void }} [options]
+   * @returns {Promise<{ from: number, currentTime: () => number, stop: () => void } | null>}
+   */
+  async audition(clipId, { from = 0, onEnded } = {}) {
+    this.#stopAudition();
+    const voice = this.#voices.get(clipId);
+    if (!voice) return null;
+
+    const token = ++this.#auditionToken;
+    await this.#ensure();
+    await this.#whenFound(voice);
+    await resume();
+    if (token !== this.#auditionToken || this.#voices.get(clipId) !== voice || !voice.file) {
+      return null;
+    }
+
+    const { sampleRate } = audioContext();
+    const offset = from >= voice.file.length / sampleRate ? 0 : from;
+    this.#audition = { clipId, onEnded };
+    this.#send([
+      record(
+        RECORD.AUDITION_PLAY,
+        voice.slot,
+        [Math.round(START_LIMIT * sampleRate)],
+        toFrames(offset, sampleRate)
+      )
+    ]);
+
+    return {
+      from: offset,
+      currentTime: () => (this.#mixer?.link.status().auditionFrame ?? 0) / sampleRate,
+      stop: () => {
+        if (this.#audition?.clipId === clipId && token === this.#auditionToken)
+          this.#stopAudition();
+      }
+    };
+  }
+
+  /**
+   * What a clip plays, to draw it: its waveform (never PCM) and the state of its audio. The
+   * waveform comes from the file's stored peaks; closer than they go, from that window of the
+   * conformed file, read when asked for.
+   * @param {string} clipId
+   * @returns {{ waveform: WaveformSource, status: () => ClipStatus | null }}
+   */
+  source(clipId) {
+    const voices = this.#voices;
+    const loader = this.#loader;
+    const rate = () => PROJECT_RATE;
+    const empty = (/** @type {number} */ columns) =>
+      new Float32Array(Math.max(1, Math.floor(columns)) * 2);
+    return {
+      waveform: {
+        get duration() {
+          const voice = voices.get(clipId);
+          if (!voice) return 0;
+          return voice.file
+            ? voice.file.length / rate()
+            : (voice.preview ?? voice.base).clip.duration;
+        },
+        async read({ start, end, columns }) {
+          const file = voices.get(clipId)?.file;
+          if (!file) return empty(columns);
+          const from = file.offset / rate();
+          const peaks = await loader.loadPeaks?.(file.id);
+          if (peaks && canDrawAt(peaks, (end - start) / columns)) {
+            return peaksToColumns(peaks, { columns, start: from + start, end: from + end });
+          }
+          const window = await loader.loadRegion?.(file.id, from + start, from + end);
+          return window
+            ? bufferToColumns(window, { columns, start: 0, end: end - start })
+            : empty(columns);
+        }
+      },
+      status: () => this.#status.clips[clipId] ?? null
+    };
+  }
+
+  /**
+   * @param {string | HTMLMediaElement} target
+   * @param {'spectrum' | 'bands' | 'capture'} kind
+   * @returns {any}
+   */
+  tap(target, kind) {
+    if (target === 'master') {
+      if (kind !== 'capture') throw new Error(`The master has no ${kind} tap`);
+      return this.#capture();
+    }
+    if (typeof target !== 'string') {
+      if (kind !== 'bands') throw new Error(`A media element has no ${kind} tap`);
+      return mediaBands(target);
+    }
+    if (kind !== 'spectrum') throw new Error(`A clip has no ${kind} tap`);
+
+    return {
+      /** @param {number[]} frequencies */
+      read: frequencies => {
+        const voice = this.#voices.get(target);
+        const mixer = this.#mixer;
+        const heard = this.#playing || this.#audition?.clipId === target;
+        if (!voice || !mixer || !heard) return null;
+        if (this.#tapped !== target) {
+          this.#tapped = target;
+          this.#send([record(RECORD.TAP, voice.slot)]);
+          return null;
+        }
+        const spectrum = this.#spectra.get(target) ?? createSpectrum();
+        this.#spectra.set(target, spectrum);
+        return spectrum.read(mixer.link.voiceTap(FFT_SIZE), frequencies, audioContext().sampleRate);
+      }
+    };
+  }
+
+  /** Which clips' audio is ready, read-only */
+  status = {
+    get: () => this.#status,
+    /**
+     * @param {(status: EngineStatus) => void} listener
+     * @returns {() => void}
+     */
+    subscribe: listener => {
+      this.#listeners.add(listener);
+      return () => this.#listeners.delete(listener);
+    }
+  };
+
+  // --- Voices ---
+
+  /** @param {Voice} voice */
+  #heard(voice) {
+    return voice.preview ?? voice.base;
+  }
+
+  /**
+   * Where a clip plays and how, for its records: its frames once its audio is found
+   * @param {import('../../../project/mix').ClipMix} clip
+   * @param {{ offset: number, length: number } | null} file
+   * @param {number} order
+   * @param {EqBand | null} solo
+   */
+  #placement(clip, file, order, solo) {
+    const rate = PROJECT_RATE;
+    return {
+      start: clip.start,
+      offset: file?.offset ?? 0,
+      length: file ? file.length : toFrames(clip.duration, rate),
+      duration: clip.duration,
+      muted: clip.muted,
+      order,
+      gain: clip.gain,
+      pan: clip.pan,
+      fades: clip.fades,
+      eq: eqOf(clip),
+      solo
+    };
+  }
+
+  /**
+   * @param {string} id
+   * @param {ClipEntry} entry
+   * @returns {Voice}
+   */
+  #add(id, entry) {
+    const slot = this.#freeSlots.pop();
+    if (slot === undefined) throw new Error('The mixer has no voice left');
+    /** @type {Voice} */
+    const voice = {
+      id,
+      slot,
+      base: entry,
+      preview: null,
+      key: entry.key,
+      file: null,
+      solo: null,
+      sentEq: null,
+      sentSolo: null
+    };
+    this.#voices.set(id, voice);
+    this.#load(voice);
+    return voice;
+  }
+
+  /** Every voice's place again: the order of the ids changed */
+  #placeAll() {
+    const order = [...this.#voices.keys()].sort();
+    const records = [...this.#voices.values()].flatMap(voice =>
+      this.#records(voice, order.indexOf(voice.id))
+    );
+    this.#send(records);
+  }
+
+  /**
+   * A voice's records, its EQ and Listen only when they changed (a new EQ crossfades)
+   * @param {Voice} voice
+   * @param {number} order
+   */
+  #records(voice, order) {
+    const { clip } = this.#heard(voice);
+    const all = voiceRecords(voice.slot, this.#placement(clip, voice.file, order, voice.solo));
+    const eq = eqOf(clip);
+    const changedEq = eq !== voice.sentEq;
+    const changedSolo = voice.solo !== voice.sentSolo;
+    voice.sentEq = eq;
+    voice.sentSolo = voice.solo;
+    return all.filter(item => {
+      if (item.type === RECORD.VOICE_EQ || item.type === RECORD.VOICE_BAND) return changedEq;
+      if (item.type === RECORD.VOICE_LISTEN) return changedSolo;
+      return true;
+    });
+  }
+
+  /** @param {Voice} voice */
+  #order(voice) {
+    return [...this.#voices.keys()].sort().indexOf(voice.id);
+  }
+
+  /** @param {Voice} voice */
+  #update(voice) {
+    const entry = this.#heard(voice);
+    if (entry.key !== voice.key) {
+      // Another source: silent (after the mixer's fade) until its file is found, or rendered
+      voice.key = entry.key;
+      this.#detach(voice);
+      this.#load(voice);
+    }
+    // The same source may play other frames of its file: a trim, a region moved
+    const frames = voice.file && this.#framesOf(entry, this.#sources.get(voice.file.id)?.frames);
+    if (voice.file && frames) Object.assign(voice.file, frames);
+    this.#send(this.#records(voice, this.#order(voice)));
+  }
+
+  /**
+   * The frames of its file a clip plays: its region of a library audio, as the native engine
+   * cuts it; a render whole
+   * @param {ClipEntry} entry
+   * @param {number | undefined} fileFrames
+   */
+  #framesOf({ source, clip }, fileFrames) {
+    if (fileFrames === undefined) return null;
+    if (source.stretch !== 1 || source.pitch) return { offset: 0, length: fileFrames };
+    const rate = PROJECT_RATE;
+    const region = regionOf(source, clip);
+    const offset = Math.round(region.start * rate);
+    return {
+      offset,
+      length: Math.max(0, Math.min(Math.round(region.end * rate), fileFrames) - offset)
+    };
+  }
+
+  /**
+   * The file a clip plays: the library audio itself, or its render at the clip's stretch and
+   * pitch, made (from the region read alone) and stored when it is not there
+   * @param {ClipEntry} entry
+   */
+  async #fileOf({ source, clip }) {
+    const loader = this.#loader;
+    if (!loader.describe) throw new Error('This loader has no conformed files');
+    if (source.stretch === 1 && !source.pitch) {
+      const found = await loader.describe(source.audioId);
+      if (!found) throw AudioError.missing(source.audioId);
+      return found;
+    }
+
+    const region = regionOf(source, clip);
+    const id = renderId({
+      audioId: source.audioId,
+      ...region,
+      stretch: source.stretch,
+      pitch: source.pitch
+    });
+    const stored = await loader.describe(id);
+    if (stored) return stored;
+    if (!this.#rendering.has(id)) {
+      const rendering = (async () => {
+        const audio = await loader.loadRegion?.(source.audioId, region.start, region.end);
+        if (!audio) throw AudioError.missing(source.audioId);
+        const { buffer } = await AudioProcessor.stretch(audio, source.stretch, source.pitch);
+        await loader.saveRender?.(id, buffer);
+      })().finally(() => this.#rendering.delete(id));
+      this.#rendering.set(id, rendering);
+    }
+    await this.#rendering.get(id);
+    const made = await loader.describe(id);
+    if (!made) throw new Error('The render could not be stored on this device');
+    return made;
+  }
+
+  /**
+   * Find a voice's audio, then give it to the mixer as frames of a source
+   * @param {Voice} voice
+   */
+  #load(voice) {
+    const entry = this.#heard(voice);
+    this.#follow(
+      voice,
+      this.#fileOf(entry).then(found => {
+        // Superseded: another source was asked for meanwhile, or the voice is gone
+        if (this.#voices.get(voice.id) !== voice || voice.key !== entry.key) return null;
+        const frames = this.#framesOf(this.#heard(voice), found.frames);
+        if (!frames) return null;
+        voice.file = { id: found.id, index: this.#retain(found), ...frames };
+        this.#send([
+          ...this.#records(voice, this.#order(voice)),
+          ringSourceRecord(voice.slot, voice.file.index)
+        ]);
+        return true;
+      })
+    );
+  }
+
+  /**
+   * The voice's audio goes: the mixer fades it out and stops reading it
+   * @param {Voice} voice
+   */
+  #detach(voice) {
+    if (!voice.file) return;
+    const { id } = voice.file;
+    voice.file = null;
+    this.#release(id, this.#send([ringSourceRecord(voice.slot, null)]));
+  }
+
+  /**
+   * A file some voice plays: its source index, known to the mixer and the reader
+   * @param {{ uuid: string, id: string, channels: number, frames: number }} file
+   */
+  #retain({ uuid, id, channels, frames }) {
+    const known = this.#sources.get(id);
+    if (known) {
+      known.refs++;
+      return known.index;
+    }
+    const index = this.#freeSources.pop() ?? this.#nextSource++;
+    const source = {
+      index,
+      refs: 1,
+      uuid,
+      channels: sourceChannels({ numberOfChannels: channels }),
+      frames
+    };
+    this.#sources.set(id, source);
+    this.#tellReader(id, source);
+    this.#send([sourceInfoRecord(index, source.channels, frames)]);
+    return index;
+  }
+
+  /**
+   * One voice less plays a file; with none, it is forgotten once the mixer let it go
+   * @param {string} id
+   * @param {number} sequence - of the group that took it from its voice
+   */
+  #release(id, sequence) {
+    const source = this.#sources.get(id);
+    if (!source || --source.refs > 0) return;
+    this.#leaving.push({ sequence, at: performance.now() + FORGET_AFTER, slots: [], source: id });
+    this.#startPolling();
+  }
+
+  /**
+   * @param {string} id
+   * @param {{ index: number, uuid: string, channels: number }} source
+   */
+  #tellReader(id, { index, uuid, channels }) {
+    if (this.#readMethod) this.#reader?.postMessage({ type: 'source', index, uuid, id, channels });
+  }
+
+  /** @param {Voice} voice */
+  async #whenFound(voice) {
+    for (let tries = 0; tries < 150; tries++) {
+      const state = this.#status.clips[voice.id]?.state;
+      if (voice.file || state === 'error' || this.#voices.get(voice.id) !== voice) return;
+      await new Promise(resolve => setTimeout(resolve, POLL));
+    }
+  }
+
+  /** @param {string} id */
+  #remove(id) {
+    const voice = this.#voices.get(id);
+    if (!voice) return;
+    if (this.#audition?.clipId === id) this.#stopAudition();
+    this.#voices.delete(id);
+    const sequence = this.#send([record(RECORD.VOICE_REMOVE, voice.slot)]);
+    this.#leaving.push({ sequence, at: 0, slots: [voice.slot], source: null });
+    if (voice.file) this.#release(voice.file.id, sequence);
+    const { [id]: _gone, ...clips } = this.#status.clips;
+    this.#setStatus({ ...this.#status, clips });
+  }
+
+  /**
+   * Report a voice's audio loading, then ready or failed; null: superseded
+   * @param {Voice} voice
+   * @param {Promise<unknown>} loading
+   */
+  #follow(voice, loading) {
+    const { id } = voice;
+    const version = this.#status.clips[id]?.version ?? 0;
+    this.#setClip(id, { state: 'loading', version });
+    loading
+      .then(result => {
+        if (result === null || this.#voices.get(id) !== voice) return;
+        const current = this.#status.clips[id]?.version ?? 0;
+        this.#setClip(id, { state: 'ready', version: current + 1 });
+      })
+      .catch(error => this.#failed(voice, error));
+  }
+
+  /**
+   * @param {Voice} voice
+   * @param {unknown} error
+   */
+  #failed(voice, error) {
+    const { id } = voice;
+    if (this.#voices.get(id) !== voice) return;
+    console.warn('[audio] Could not load a clip:', error);
+    // Nothing will come: a play starts without waiting for it
+    this.#send([ringSourceRecord(voice.slot, null, true)]);
+    this.#setClip(id, {
+      state: 'error',
+      version: this.#status.clips[id]?.version ?? 0,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+
+  #stopAudition() {
+    this.#auditionToken++;
+    if (!this.#audition) return;
+    this.#audition = null;
+    this.#send([record(RECORD.AUDITION_STOP)]);
+  }
+
+  // --- The mixer ---
+
+  /**
+   * A group to the mixer: its sequence, or 0 while the mixer starts (sent once it has)
+   * @param {import('./module').MixerRecord[]} records
+   */
+  #send(records) {
+    if (!this.#mixer) {
+      this.#early.push(records);
+      this.#ensure().catch(() => {});
+      return 0;
+    }
+    this.#lastSequence = this.#mixer.link.send(records);
+    this.#startPolling();
+    return this.#lastSequence;
+  }
+
+  /** The mixer, started once: the module on the audio thread, its memory shared with this one */
+  #ensure() {
+    this.#starting ??= this.#start(FIRST_MEMORY, FIRST_RINGS).catch(error => {
+      console.error('[audio] The mixer did not start:', error);
+      throw error;
+    });
+    return this.#starting;
+  }
+
+  /**
+   * @param {number} maxBytes
+   * @param {number} rings - in its pool to begin with
+   */
+  async #start(maxBytes, rings) {
+    if (!globalThis.crossOriginIsolated) {
+      throw new Error('The mixer needs a cross-origin isolated page (COOP and COEP)');
+    }
+    const context = audioContext();
+    const bytes = await fetchModule();
+    await context.audioWorklet.addModule(WORKLET_URL);
+    const memory = createMemory(maxBytes);
+    const node = new AudioWorkletNode(context, 'studio-mixer', {
+      numberOfInputs: 0,
+      outputChannelCount: [2],
+      processorOptions: { bytes, memory, sampleRate: context.sampleRate }
+    });
+    /** @type {{ layout?: import('./module').MixerLayout, error?: string, stale?: boolean }} */
+    const reply = await new Promise(resolve => (node.port.onmessage = ({ data }) => resolve(data)));
+    if (!reply.layout) {
+      if (reply.stale) reloadStaleFiles();
+      throw new Error(`The mixer did not start: ${reply.error}`);
+    }
+    const { layout } = reply;
+    const link = new MixerLink(memory, layout);
+    const heap = new Heap(memory, layout.heap);
+    const { samples, priming, horizon, margin, lowWater, chunk, method } = this.#rings;
+    const pool = heap.alloc(rings * samples * 4);
+    if (pool === null) throw new Error('The mixer has no memory for its rings');
+
+    // The reader, on this memory: it fills the rings the mixer asks for
+    this.#readMethod = null;
+    this.#reader ??= this.#createReader();
+    const reader = this.#reader;
+    this.#readMethod = await new Promise(resolve => {
+      const started = (/** @type {MessageEvent} */ { data }) => {
+        if (data.type !== 'started') return;
+        reader.removeEventListener('message', started);
+        resolve(data.method);
+      };
+      reader.addEventListener('message', started);
+      reader.postMessage({ type: 'start', memory, rings: layout.rings, lowWater, chunk, method });
+    });
+    this.#sources.forEach((source, id) => this.#tellReader(id, source));
+
+    node.connect(context.destination);
+    this.#mixer = { node, memory, maxBytes: Math.min(maxBytes, 4 * 2 ** 30), link, heap };
+    link.send([
+      record(RECORD.EDGE, -1, [this.#edgeFade]),
+      paramsRecord({ priming, horizon, margin }),
+      poolRecord(pool, rings, samples),
+      ...[...this.#sources.values()].map(source =>
+        sourceInfoRecord(source.index, source.channels, source.frames)
+      ),
+      this.#loopRecord()
+    ]);
+    const early = this.#early;
+    this.#early = [];
+    early.forEach(group => this.#send(group));
+  }
+
+  #createReader() {
+    const reader = new Worker(new URL('./reader.worker.js', import.meta.url), { type: 'module' });
+    reader.addEventListener('message', ({ data }) => {
+      if (data.type !== 'failed') return;
+      // A file that cannot be read: its clips say so
+      const id = [...this.#sources].find(([, source]) => source.index === data.index)?.[0];
+      this.#voices.forEach(voice => {
+        if (voice.file?.id === id) this.#failed(voice, new Error(data.message));
+      });
+    });
+    return reader;
+  }
+
+  /**
+   * More rings for the pool, when the mixer wanted some it did not have. A shared memory cannot
+   * grow past its maximum: then the mixer is rebuilt with more, once stopped.
+   * @param {number} wanted
+   */
+  #addRings(wanted) {
+    const mixer = this.#mixer;
+    if (!mixer || this.#outgrown) return;
+    const count = Math.max(wanted, MORE_RINGS);
+    const address = mixer.heap.alloc(count * this.#rings.samples * 4);
+    if (address === null) {
+      this.#outgrown = true;
+      if (!this.#playing) this.#rebuild();
+      return;
+    }
+    this.#send([poolRecord(address, count, this.#rings.samples)]);
+  }
+
+  /** A new mixer with room for the rings this one has and wanted, and half more */
+  async #rebuild() {
+    const old = this.#mixer;
+    if (!old) return;
+    this.#outgrown = false;
+    const { rings, ringsWanted } = old.link.status();
+    const count = rings + Math.max(ringsWanted, MORE_RINGS);
+    this.#mixer = null;
+    old.node.disconnect();
+    this.#audition = null;
+    this.#tapped = null;
+    this.#leaving = this.#leaving.filter(({ source }) => source);
+    this.#freeSlots = Array.from({ length: 1024 }, (_, i) => 1023 - i).filter(
+      slot => ![...this.#voices.values()].some(voice => voice.slot === slot)
+    );
+    this.#voices.forEach(voice => {
+      voice.sentEq = null;
+      voice.sentSolo = null;
+    });
+    this.#starting = this.#start(
+      Math.ceil(count * this.#rings.samples * 4 * 1.5) + FIRST_MEMORY / 4,
+      count
+    );
+    await this.#starting;
+    this.#placeAll();
+    this.#voices.forEach(voice => {
+      if (voice.file) this.#send([ringSourceRecord(voice.slot, voice.file.index)]);
+      else if (this.#status.clips[voice.id]?.state === 'error')
+        this.#send([ringSourceRecord(voice.slot, null, true)]);
+    });
+    if (!this.#playing)
+      this.#send([record(RECORD.PAUSE, -1, [], toFrames(this.#position, PROJECT_RATE))]);
+  }
+
+  #startPolling() {
+    if (this.#poll) return;
+    this.#poll = setInterval(() => this.#check(), POLL);
+  }
+
+  /**
+   * Free what the mixer let go, give it the rings it wanted, end an audition that ended, report
+   * what was silent or starved
+   */
+  #check() {
+    const mixer = this.#mixer;
+    if (!mixer) return;
+    const status = mixer.link.status();
+    const now = performance.now();
+    this.#leaving = this.#leaving.filter(({ sequence, at, slots, source }) => {
+      if (status.applied < sequence || now < at) return true;
+      slots.forEach(slot => this.#freeSlots.push(slot));
+      const gone = source ? this.#sources.get(source) : null;
+      // Unless a voice took the file again meanwhile
+      if (source && gone && gone.refs <= 0) {
+        this.#sources.delete(source);
+        this.#freeSources.push(gone.index);
+        this.#reader?.postMessage({ type: 'forget', index: gone.index });
+        this.#send([sourceInfoRecord(gone.index, 0, 0)]);
+      }
+      return false;
+    });
+    if (status.ringsWanted > 0) this.#addRings(status.ringsWanted);
+    if (this.#audition && status.audition === AUDITION.ENDED) {
+      const { onEnded } = this.#audition;
+      this.#audition = null;
+      onEnded?.();
+    }
+    const { silenced, starved } = this.#status.playback;
+    if (status.silenced !== (silenced ?? 0) || status.underruns !== (starved ?? 0)) {
+      this.#setStatus({
+        ...this.#status,
+        playback: { ...this.#status.playback, silenced: status.silenced, starved: status.underruns }
+      });
+    }
+    const idle =
+      !this.#playing &&
+      !this.#audition &&
+      !this.#leaving.length &&
+      status.applied >= this.#lastSequence &&
+      status.ringsWanted === 0;
+    if (idle) {
+      clearInterval(this.#poll);
+      this.#poll = undefined;
+    }
+  }
+
+  /**
+   * Test hook: the reader reads nothing for this long, as a disk that stalls
+   * @param {number} ms
+   */
+  stallReader(ms) {
+    this.#reader?.postMessage({ type: 'stall', ms });
+  }
+
+  /**
+   * For tests and measures: the mixer's memory and where its rings are, to read their headers
+   * (rings.js); null before it runs
+   */
+  ringMemory() {
+    return this.#mixer && { memory: this.#mixer.memory, rings: this.#mixer.link.layout.rings };
+  }
+
+  /** How the mixer stands: its pool, what it wanted, how the reader reads; null before it runs */
+  ringStatus() {
+    if (!this.#mixer) return null;
+    const { rings, ringsFree, ringsWanted, underruns } = this.#mixer.link.status();
+    return {
+      rings,
+      ringsFree,
+      ringsWanted,
+      starvedFrames: underruns,
+      ringBytes: this.#rings.samples * 4,
+      memoryBytes: this.#mixer.memory.buffer.byteLength,
+      method: this.#readMethod
+    };
+  }
+
+  /** What reaches the speakers, from the master's tap */
+  #capture() {
+    /** @type {Recording['blocks']} */
+    const blocks = [];
+    // The play under way when it stopped, as AudioEngine reports it: its last block's mapping
+    let offset = 0;
+    let from = 0;
+    let lost = 0;
+    /** @type {ReturnType<typeof setInterval> | undefined} */
+    let timer;
+    const take = () => {
+      const link = this.#mixer?.link;
+      if (!link) return;
+      const to = link.masterWritten();
+      // The ring holds the last MASTER_TAP_FRAMES: older ones are written over, not to be read
+      if (to - from > MASTER_TAP_FRAMES) {
+        lost += to - from - MASTER_TAP_FRAMES;
+        from = to - MASTER_TAP_FRAMES;
+      }
+      const taken = link.masterBlocks(from, to);
+      lost += to - from - taken.length * BLOCK;
+      taken.forEach(item => {
+        const { frame, channels, timeline, split, after } = item;
+        blocks.push({ frame, channels, timeline, split, after });
+        if (timeline !== null) offset = (split < BLOCK ? after - split : timeline) - frame;
+      });
+      from = to;
+    };
+
+    return {
+      start: async () => {
+        await this.#ensure();
+        await resume();
+        from = this.#mixer?.link.masterWritten() ?? 0;
+        timer = setInterval(take, 50);
+      },
+      stop: async () => {
+        clearInterval(timer);
+        take();
+        if (lost) throw new Error(`The capture fell behind the mixer: ${lost} frames lost`);
+        return {
+          blocks,
+          timelineFrame: (blocks[0]?.frame ?? 0) + offset,
+          outputTimestamp: audioContext().getOutputTimestamp()
+        };
+      }
+    };
+  }
+
+  /** While it plays, compare the audio clock with the wall clock each second (as AudioEngine) */
+  #watchLoad() {
+    clearInterval(this.#loadCheck);
+    const context = audioContext();
+    let audio = context.currentTime;
+    let wall = performance.now();
+    let behindMs = 0;
+    this.#setStatus({
+      ...this.#status,
+      playback: { ...this.#status.playback, overloaded: false, behindMs }
+    });
+    this.#loadCheck = setInterval(() => {
+      const audioNow = context.currentTime;
+      const wallNow = performance.now();
+      const audioSeconds = audioNow - audio;
+      const wallSeconds = (wallNow - wall) / 1000;
+      behindMs += Math.max(0, wallSeconds - audioSeconds) * 1000;
+      audio = audioNow;
+      wall = wallNow;
+      this.#setStatus({
+        ...this.#status,
+        playback: {
+          ...this.#status.playback,
+          overloaded: wallSeconds > audioSeconds * LATE,
+          behindMs
+        }
+      });
+    }, LOAD_CHECK);
+  }
+
+  /**
+   * @param {string} id
+   * @param {ClipStatus} status
+   */
+  #setClip(id, status) {
+    this.#setStatus({ ...this.#status, clips: { ...this.#status.clips, [id]: status } });
+  }
+
+  /** @param {EngineStatus} status */
+  #setStatus(status) {
+    this.#status = status;
+    this.#listeners.forEach(listener => listener(status));
+  }
+}
+
+/** A module built for another ABI was served (a stale cache): the app reloads its files, once */
+function reloadStaleFiles() {
+  try {
+    if (sessionStorage.getItem('studio.mixer.reloaded')) return;
+    sessionStorage.setItem('studio.mixer.reloaded', '1');
+  } catch {
+    return;
+  }
+  const registration = navigator.serviceWorker?.getRegistration();
+  Promise.resolve(registration)
+    .then(found => found?.update())
+    .finally(() => location.reload());
+}

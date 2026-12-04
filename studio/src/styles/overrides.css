@@ -1,0 +1,5 @@
+/* First layer: !important here beats !important in every later layer */
+.hide,
+[hidden] {
+  display: none !important;
+}

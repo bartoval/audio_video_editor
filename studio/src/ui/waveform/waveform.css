@@ -1,0 +1,56 @@
+/* Waveform: min/max columns of an audio source; set the custom properties to restyle */
+.waveform {
+  --waveform-color: var(--waveform);
+  --waveform-highlight-color: var(--accent-default);
+  --waveform-line-width: 1px;
+  --waveform-scale: 1.5;
+  --waveform-busy-color: var(--accent-default);
+
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.waveform__tile {
+  position: absolute;
+  top: 0;
+  display: block;
+  height: 100%;
+}
+
+.waveform[role='slider'] {
+  cursor: pointer;
+  touch-action: none;
+}
+
+.waveform:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* Loading (aria-busy): a moving shade in place of the columns */
+.waveform[aria-busy='true'] {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--waveform-busy-color) 10%, transparent) 0%,
+    color-mix(in srgb, var(--waveform-busy-color) 25%, transparent) 50%,
+    color-mix(in srgb, var(--waveform-busy-color) 10%, transparent) 100%
+  );
+  background-size: 200% 100%;
+  animation: waveform-busy 1.2s ease-in-out infinite;
+}
+
+.waveform[aria-busy='true'] .waveform__tile {
+  opacity: 0;
+}
+
+@keyframes waveform-busy {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}

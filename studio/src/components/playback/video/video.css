@@ -1,0 +1,387 @@
+/* ============================================================================
+ * Video Component - Preview and Upload UI
+ * ============================================================================ */
+
+/* ============================================================================
+ * Studio Preview Container
+ * ============================================================================ */
+.studio-preview {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  position: relative;
+  padding: 0;
+  min-height: 0;
+  height: auto;
+  max-height: none;
+  max-width: 70vw;
+}
+
+/* When no video: as wide as the default video (978px), short (see .video-uploader) */
+.studio:not(.has-video) .studio-preview {
+  width: min(978px, 100%);
+  height: auto;
+}
+
+/* Make uploader static when no video so it connects with player panel. Short: without a
+   video the songs and the timeline need the room */
+.studio:not(.has-video) .video-uploader {
+  position: relative;
+  height: 300px;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-4) var(--radius-4) 0 0;
+  box-shadow: var(--elevation-2);
+}
+
+.studio:not(.has-video) .video-empty-state {
+  position: relative;
+  padding: var(--space-8);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+/* When video is loaded, dimensions are set by LayoutManager */
+.studio.has-video .studio-preview {
+  width: auto;
+  max-width: none;
+  height: auto;
+}
+
+/* Hide empty state when video is loaded */
+.studio.has-video .video-empty-state {
+  display: none;
+}
+
+/* ============================================================================
+ * Video Uploader Container
+ * ============================================================================ */
+.video-uploader {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.video-uploader > * {
+  pointer-events: auto;
+}
+
+/* ============================================================================
+ * Video Empty State
+ * ============================================================================ */
+.video-empty-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-faint);
+  z-index: 10;
+}
+
+.video-empty-state.hide {
+  display: none;
+}
+
+.video-empty-state > .icon {
+  font-size: var(--icon-size-2xl);
+  margin-bottom: var(--space-4);
+  opacity: 0.5;
+}
+
+.video-empty-state > p {
+  margin: 0;
+  font-size: 1rem;
+}
+
+/* ============================================================================
+ * Video Import Button
+ * ============================================================================ */
+/* Call to action: accent gradient, lighter on hover */
+.video-import-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: var(--space-2) var(--space-4);
+  margin-top: var(--space-4);
+  border: none;
+  background: linear-gradient(135deg, var(--accent-hover) 0%, var(--accent-default) 100%);
+  color: var(--text-on-accent);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  box-shadow:
+    0 4px 12px var(--accent-soft),
+    0 0 20px var(--accent-glow-value);
+  transition: all var(--motion-fast) var(--ease-enter);
+}
+
+.video-import-btn .icon {
+  font-size: var(--icon-size-md);
+}
+
+.video-import-btn:active {
+  transform: translateY(0);
+}
+
+.video-import-btn:hover {
+  background: linear-gradient(135deg, var(--accent-highlight) 0%, var(--accent-hover) 100%);
+  transform: translateY(-2px);
+  box-shadow:
+    0 6px 20px var(--accent-soft),
+    0 0 30px var(--accent-glow-value);
+}
+
+/* ============================================================================
+ * Video Upload Progress
+ * ============================================================================ */
+.video-upload-progress {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-scrim);
+  z-index: 10;
+  padding: 20px;
+  box-sizing: border-box;
+  border-radius: 4px;
+}
+
+.video-upload-progress.hide {
+  display: none;
+}
+
+.video-upload-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-4);
+  max-width: 80%;
+}
+
+.video-upload-name {
+  font-size: 0.875rem;
+  color: var(--text-default);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.video-upload-size {
+  font-size: 0.75rem;
+  color: var(--text-faint);
+}
+
+.video-upload-bar-container {
+  width: 80%;
+  max-width: 400px;
+  height: 8px;
+  background: var(--surface-panel);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.video-upload-bar {
+  height: 100%;
+  background: var(--accent-default);
+  transition: width var(--motion-fast) var(--ease-enter);
+}
+
+.video-upload-status {
+  margin-top: var(--space-3);
+  font-size: 0.875rem;
+  color: var(--accent-default);
+  font-weight: 500;
+}
+
+/* ============================================================================
+ * Video Actions
+ * ============================================================================ */
+/* Top-left: the uploader layer can be wider than the frame, so the right edge is not the video's */
+.video-actions {
+  position: absolute;
+  top: var(--space-3);
+  left: var(--space-3);
+  z-index: 10;
+}
+
+.video-actions.hide {
+  display: none;
+}
+
+/* Solid, so it stays readable over any frame */
+/* ui icon button on the video frame: its own surface and elevation */
+.video-menu-btn {
+  border: 0;
+  background: var(--surface-menu);
+  box-shadow: var(--elevation-1);
+}
+
+.video-menu-btn:hover {
+  background: var(--surface-raised);
+}
+
+.video-menu-btn .icon {
+  font-size: var(--icon-size-lg);
+}
+
+/* ============================================================================
+ * Video Container
+ * ============================================================================ */
+.content-video {
+  /* Set by VideoView.resize() */
+  width: var(--video-width, auto);
+  height: var(--video-height, auto);
+  min-height: 200px;
+  min-width: 300px;
+  max-height: 100%;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--elevation-2);
+  border-radius: var(--radius-4) var(--radius-4) 0 0;
+  position: relative;
+  will-change: width, height;
+  contain: layout style;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.content-video.hide {
+  display: none;
+}
+
+.content-video .resizer {
+  cursor: nwse-resize;
+  width: 28px;
+  height: 28px;
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  opacity: 0.7;
+  transition: opacity var(--motion-fast) var(--ease-enter);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-default);
+  font-size: 1.125rem;
+  background: var(--overlay-shade);
+  border-radius: 4px;
+}
+
+.content-video .resizer .icon {
+  transform: rotate(90deg);
+}
+
+.content-video .resizer:hover {
+  opacity: 1;
+}
+
+.content-video .viewer {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+/* ============================================================================
+ * Scene detection progress: a strip at the bottom of the video, with a stop
+ * ============================================================================ */
+.video-scene-progress {
+  position: absolute;
+  /* Clear of the resize handle in the corner */
+  right: calc(var(--space-3) + var(--space-8));
+  bottom: var(--space-3);
+  left: var(--space-3);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  color: var(--text-default);
+  font-size: var(--font-size-2);
+  background: var(--surface-scrim);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  box-shadow: var(--elevation-2);
+}
+
+.video-scene-progress .progress {
+  flex: 1;
+}
+
+.video-scene-progress__value {
+  min-width: 4ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============================================================================
+ * Missing Video Overlay
+ * ============================================================================ */
+.video-missing-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--surface-scrim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+}
+
+.video-missing-overlay.hide {
+  display: none;
+}
+
+.video-missing-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-subtle);
+}
+
+.video-missing-content .icon {
+  font-size: var(--icon-size-2xl);
+}
+
+.video-missing-content span {
+  font-size: 0.875rem;
+}
+
+/* ============================================================================
+ * Responsive Styles
+ * ============================================================================ */
+@media only screen and (max-width: 1100px) {
+  /* The same selectors as the widths above, so the narrow layout wins by order */
+  .studio:not(.has-video) .studio-preview,
+  .studio.has-video .studio-preview {
+    width: 100%;
+    max-height: none;
+    height: auto;
+    max-width: 100%;
+  }
+
+  /* The full width, whatever size VideoView.resize() set */
+  .studio-preview .content-video {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+  }
+}

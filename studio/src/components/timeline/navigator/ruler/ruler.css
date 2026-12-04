@@ -1,0 +1,153 @@
+/* ============================================================================
+ * Navigator Ruler
+ * ============================================================================ */
+/* Playhead: from the top of the ruler (below the frame strip) down through the tracks */
+.navigator .progress-bar-container {
+  position: absolute;
+  top: calc(var(--navigator-pad) + var(--thumbs-height));
+  height: 1px;
+  background-color: var(--text-subtle);
+}
+
+.scrubber-container {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 100;
+  will-change: transform;
+}
+
+/* --cursor-size wide: its center falls on its time, half of it from the navigator edge */
+.scrubber-container .scrubber-button {
+  cursor: grab;
+  width: var(--cursor-size);
+  height: var(--cursor-size);
+  /* The playhead's color, lit like the other knobs */
+  background: var(--accent-raised-round);
+  border: none;
+  border-radius: 50%;
+  z-index: 100;
+  position: relative;
+  /* Centered on the top edge of the ruler, where the playhead line starts */
+  transform: translateY(-50%);
+  box-shadow:
+    var(--accent-bevel),
+    var(--shadow-handle),
+    0 0 12px var(--accent-glow-value);
+}
+
+.scrubber-container .scrubber-button:active {
+  cursor: grabbing;
+}
+
+.scrubber-container .scrubber-button::before {
+  content: '';
+  position: absolute;
+  top: -12px;
+  left: -12px;
+  right: -12px;
+  bottom: -12px;
+  cursor: grab;
+}
+
+.scrubber-container .scrubber-button:active::before {
+  cursor: grabbing;
+}
+
+.scrubber-container .line {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 2px;
+  background: var(--playhead);
+  z-index: 99;
+  box-shadow: 0 0 8px var(--accent-glow-value);
+  /* Drawn over the clips but never in the way: the button above drags the playhead */
+  pointer-events: none;
+}
+
+.ruler {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  margin: 0 calc(var(--cursor-size) / 2);
+  cursor: pointer;
+}
+
+.ruler .rulerDiv {
+  flex: 1;
+  position: relative;
+}
+
+.ruler .loop-region {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  background: rgba(var(--accent-rgb-value), 0.25);
+  border-left: 2px solid var(--accent-default);
+  border-right: 2px solid var(--accent-default);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--motion-base) var(--ease-enter);
+}
+
+.ruler .loop-region.visible {
+  opacity: 1;
+}
+
+/* Cursor line (ghost line that follows mouse) */
+/* Moved by the pointer's time position, which starts where the timeline content does */
+.cursor-container {
+  position: absolute;
+  top: 0;
+  left: calc(var(--cursor-size) / 2);
+  z-index: 90;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-enter);
+  will-change: transform;
+}
+
+.cursor-container.visible {
+  opacity: 1;
+}
+
+.cursor-line-bar {
+  width: 1px;
+  background: var(--text-faint);
+  margin: 0 auto;
+  position: relative;
+}
+
+/* The ruler's drawing (timeline and minimap): crisp ticks, labels in the subtle text colour */
+.rulerImg {
+  height: 35px;
+  shape-rendering: optimizeSpeed;
+}
+
+.rulerImg line {
+  stroke: var(--text-subtle);
+  stroke-width: 1px;
+}
+
+.rulerImg text {
+  font-size: var(--font-size-1);
+  fill: var(--text-subtle);
+}
+
+/* Main ruler only: the minimap has its own ruler inside .minimap-ruler */
+.navigator > .ruler {
+  height: 26px;
+  flex: 0 0 26px;
+}
+
+/* The SVG fills the row: at 35px the second ticks fell out of the 26px ruler */
+.navigator > .ruler .rulerDiv {
+  align-self: stretch;
+}
+
+.navigator > .ruler .rulerImg {
+  display: block;
+  height: 100%;
+}

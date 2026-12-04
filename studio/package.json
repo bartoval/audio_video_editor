@@ -1,0 +1,54 @@
+{
+  "name": "video_audio_sync",
+  "version": "1.0.0",
+  "description": "Video and audio synchronization studio",
+  "author": "bartoval",
+  "license": "AGPL-3.0-or-later",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "format": "oxfmt \"**/*.{js,mjs,css}\"",
+    "format:check": "oxfmt --check \"**/*.{js,mjs,css}\"",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:integration": "vitest run --config vitest.browser.config.js",
+    "test:stems": "vitest run --config vitest.stems.config.js",
+    "test:smoke": "vite build && playwright test -c playwright.smoke.config.mjs",
+    "test:all": "npm test && npm run test:integration",
+    "typecheck": "tsc --noEmit",
+    "typecheck:watch": "tsc --noEmit --watch",
+    "lint": "oxlint src/",
+    "lint:fix": "oxlint src/ --fix",
+    "lint:css": "node scripts/check-css.mjs",
+    "visual:baseline": "playwright test --update-snapshots=all",
+    "visual:check": "playwright test",
+    "bench:audio": "node tools/bench/run-audio-bench.mjs",
+    "build:dsp": "node dsp/build.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@testing-library/dom": "^10.4.2",
+    "@vitest/browser": "^5.1.2",
+    "@vitest/browser-playwright": "^5.1.2",
+    "@vitest/coverage-v8": "^5.1.2",
+    "happy-dom": "^21.0.4",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.96.0",
+    "playwright": "^1.65.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "mediabunny": "1.66.0",
+    "rubberband-wasm": "^3.3.0"
+  }
+}

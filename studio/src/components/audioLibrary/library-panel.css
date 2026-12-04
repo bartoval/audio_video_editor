@@ -1,0 +1,65 @@
+/* ============================================================================
+ * Library Mini Player
+ * ============================================================================ */
+.library-mini-player {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: var(--surface-raised);
+  border-top: 1px solid var(--border-subtle);
+  border-radius: var(--radius-3) var(--radius-3) 0 0;
+  padding: 10px 14px;
+  z-index: 50;
+  transform: translateY(100%);
+  /* Hidden below the list: without visibility its top border shows in the panel padding */
+  visibility: hidden;
+  transition:
+    transform var(--motion-fast) var(--ease-enter),
+    visibility var(--motion-fast);
+  display: flex;
+  align-items: center;
+}
+
+.library-mini-player.visible {
+  transform: translateY(0);
+  visibility: visible;
+}
+
+.library-mini-player .mini-player-content {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+}
+
+.library-mini-player .mini-player-track {
+  flex-shrink: 0;
+  max-width: 150px;
+  overflow: hidden;
+  color: var(--text-default);
+  font-size: var(--font-size-3);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.library-mini-player .mini-player-waveform-container {
+  flex: 1;
+  height: 24px;
+  min-width: 0;
+}
+
+.library-mini-player .mini-player-waveform-container .waveform {
+  --waveform-line-width: 2px;
+}
+
+.library-mini-player .mini-player-pause,
+.library-mini-player .mini-player-goto {
+  padding: 4px 8px;
+  flex-shrink: 0;
+}
+
+/* The mini player comes after the list and covers its bottom */
+.library-list-container:has(~ .library-mini-player.visible) {
+  padding-bottom: 50px;
+}

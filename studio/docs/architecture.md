@@ -1,0 +1,31 @@
+# Architecture
+
+Where state lives and how the parts talk. Why: [adr/](adr/).
+
+## State
+
+| Owner | Holds | Changed by |
+|---|---|---|
+| `src/project/` | the project: rows, clips, markers, bpm, video facts | commands (`project.execute`, `project.transaction`), undoable |
+| `store/uiStore` | session: active tool, snap, SuperZoom, Advanced, toasts | store actions |
+| `lib/MasterClock` | time, playing, length; `playbackStore` mirrors it and owns the loop | `PlaybackController` |
+| IndexedDB (`services/local/`) | saved projects, audio records, renders, peaks, thumbnails, the video file | Save (`api.backup`); the video file's `videoInfo` on import and delete |
+| OPFS (`services/local/MediaFiles.js`) | each audio's original and conformed copy (float32, 48 kHz), ADR 016 | The import (`conform.worker.js`), files first and the record last |
+
+## Flow
+
+- **Open**: `App` → `api.load()` (drops renders the saved project does not use) → `Mediator.open(saved)` loads the project store; the timeline and player draw from it.
+- **Edit**: view → presenter → command → project store → `TracksController` (which sends the mix to the audio engine), `MarkerController` and the Inspector follow the store.
+- **Play**: player or timeline → `PlaybackController` → the audio engine plays; `MasterClock` follows the time being heard (the engine's `heardTime()`), starts the video with the first sound and keeps it in step → `playbackStore` → views.
+- **Audio** (ADR 015): `project/mix.js` turns the project into a mix (plain data); the engine (`lib/audio/engine`, one instance in `services/audioEngine.js`) plays it in the app's one `AudioContext` at 48 kHz, renders it offline for the export and plays the Inspector's draft as a preview over it. Outside `lib/audio/` nothing touches Web Audio (a test checks). Stretch and pitch render in a worker (rubberband WASM), cached by `renderId`. The engine is the WASM mixer in `lib/audio/mixer` (ADR 016): it holds no decoded audio, a reader worker fills its rings from the conformed files as it plays. Until stage 4b, `localStorage['studio.engine'] = 'native'` selects the native graph of ADR 015.
+- **Export**: Preview → `HeaderActionsService` → `services/local/LocalExport.js`: the engine's `renderPieces` (the mixer's module in a worker, reading the files through rings) hands the mix on a second at a time to the WAV writer, or to the MP4 muxer with the video copied (`lib/export/muxVideo`, mediabunny), written to OPFS. An MP4's sound lasts as long as its picture; closing the preview stops the export and leaves no file.
+- **Scenes**: video menu → `VideoPresenter` → `lib/video/detectScenes` (frames converted on workers) → `EVENT.SCENE_DETECTION_READY` → `MarkerController` → `marker.setScenes`; the thumbnail strip starts a tile at each scene marker.
+- **Agent**: MCP → Go server → `services/agentBridge.js` → the same commands (ADR 009).
+
+## Channels
+
+Stores for shared state, direct calls for actions (`PlaybackController`, `Mediator`), `EventService` only for one-shot signals between components.
+
+## Server
+
+`server/` is the opt-in local helper (ADR 013): stems with CUDA (`POST /api/v1/stems`, `services/StemsServer.js`) and the agent bridge. It stores nothing; projects never leave the browser (no sync since 2026-12-03, ADR 010).

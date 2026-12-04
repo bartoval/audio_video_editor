@@ -1,0 +1,180 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Module goldens > renders each clip of "channels" and the whole mix as recorded 1`] = `
+{
+  "c0": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.472464,
+    "rms": 0.106414,
+    "sha256": "87b1fab5c69aff14a747b2bcb6c45aa8ca996ac8acc17cdcd73ae7e65112b099",
+  },
+  "c1": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.273191,
+    "rms": 0.06308,
+    "sha256": "b429250a1d8be61052731f1223f105337c981b7e1e9a20e12dd55aff8bd65e7c",
+  },
+  "c2": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.2,
+    "rms": 0.089264,
+    "sha256": "c8226db9b5e68bcf77a4b3c5fc8589d35f5fcaa60e163e188da33b309e5c506e",
+  },
+  "mix": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.585893,
+    "rms": 0.176,
+    "sha256": "7f5c9a00199eb14f27f67709fcc1e0c91346659380cba7a48bec043c78ada4e8",
+  },
+}
+`;
+
+exports[`Module goldens > renders each clip of "eq" and the whole mix as recorded 1`] = `
+{
+  "c0": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.383229,
+    "rms": 0.083227,
+    "sha256": "7ea5a305a80dccc10c98a302f833d107e6ed6c64e28d1372ee1dea9e79a91097",
+  },
+  "c1": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.403699,
+    "rms": 0.002842,
+    "sha256": "992ea14e54d3f8f77c835ca8721e857b26339d39203641cf78ba44edc65be07f",
+  },
+  "mix": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.499871,
+    "rms": 0.083282,
+    "sha256": "3f4fd35217b01dd0aef9ae8d4479d4d1cb7d5448dc2a2adf53853bfd2eb4f553",
+  },
+}
+`;
+
+exports[`Module goldens > renders each clip of "fades" and the whole mix as recorded 1`] = `
+{
+  "c0": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.299999,
+    "rms": 0.087109,
+    "sha256": "5e0a53fa1e23f7ffacac85ed9efba4634cfd0042a7151ae844b5c9c7aeca1803",
+  },
+  "c1": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.299999,
+    "rms": 0.093194,
+    "sha256": "6d833e82aec42439143efab091edeb359dd9434593c9b4c49ceec9a3107054e9",
+  },
+  "c2": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.299999,
+    "rms": 0.088661,
+    "sha256": "1d1b9a096d8c88bfae5be66f847a21a688b7cf4eb3d6d4abc7f0ae51e824b840",
+  },
+  "mix": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.442693,
+    "rms": 0.155267,
+    "sha256": "45daad15b7730493f083f318d1da10136aea87bf7c20d2ceb3208de6a897c7c4",
+  },
+}
+`;
+
+exports[`Module goldens > renders each clip of "gain and pan" and the whole mix as recorded 1`] = `
+{
+  "c0": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.207867,
+    "rms": 0.055678,
+    "sha256": "94dd4b5443c50797b1c7482f3ee863b785ada138f443a48eea9468103a8a6228",
+  },
+  "c1": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.740766,
+    "rms": 0.167033,
+    "sha256": "b423afe84ebaff489b59991f61d5fc24f05aff8777730203a9bf6f3cd3dba5d6",
+  },
+  "c2": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.414138,
+    "rms": 0.077293,
+    "sha256": "159dcef6e3d0269674ff12c7b0f176c52199f3200d37785e513cdf6cead9c328",
+  },
+  "c3": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.408593,
+    "rms": 0.054271,
+    "sha256": "80b329a6ecbf99eefe9b3e3b92aab9a36ee80db8ffb3bf9d3b9bd6ac01916d9d",
+  },
+  "c4": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0,
+    "rms": 0,
+    "sha256": "12f0e1bfa2ecbe679effbd1c70d5cbf71eb1e8bc56c7555200759661aa6ff527",
+  },
+  "mix": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.740766,
+    "rms": 0.199799,
+    "sha256": "2a32eb13de1e81fea16729bba10b152ca698df68fdd0805c2f1fc003f7618e8e",
+  },
+}
+`;
+
+exports[`Module goldens > renders each clip of "placement" and the whole mix as recorded 1`] = `
+{
+  "c0": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.353553,
+    "rms": 0.157797,
+    "sha256": "8bc296cdb94fa233e72059ab7a48cad92f929992c120797e79201fcdd2a16277",
+  },
+  "c1": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.299999,
+    "rms": 0.097635,
+    "sha256": "e42d04d9743367382861b8a9c38a505a9b227622285a9a4509b57cc0b59b4042",
+  },
+  "c2": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.9,
+    "rms": 0.006364,
+    "sha256": "7f4e6019460030c34e87e7d2b3bac958606721b8e4c729b1c9f19f80e0c0230a",
+  },
+  "c3": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0,
+    "rms": 0,
+    "sha256": "b9163d03c43083a18e6101539b555cb5e363eed61fa4b3a3b54f50ae60eb5b52",
+  },
+  "mix": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 1.196388,
+    "rms": 0.185838,
+    "sha256": "0f8ab7c7cb0378ef02f6d26f9db7c8773707de49c7993d6629a37f3330f6ec0f",
+  },
+}
+`;

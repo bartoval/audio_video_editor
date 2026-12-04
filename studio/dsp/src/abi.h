@@ -1,0 +1,150 @@
+// What the mixer and JavaScript share in memory (ADR 016): the command records, the queue, the
+// status and the taps. JavaScript reads the layout from the module's exports and checks
+// ABI_VERSION when it starts the mixer; a change here bumps it (src/lib/audio/mixer/module.js).
+#pragma once
+
+#include <stdint.h>
+
+namespace mixer {
+
+constexpr int32_t ABI_VERSION = 4;
+
+constexpr int BLOCK = 128;
+constexpr int MAX_VOICES = 1024;
+constexpr int32_t MAX_CHANNELS = 8;  // a source's; more than two are down-mixed (Web Audio's rules)
+constexpr int MAX_BANDS = 8;
+constexpr int MAX_SECTIONS = MAX_BANDS * 4;  // a 48 dB cut is four filters
+constexpr uint32_t QUEUE_RECORDS = 4096;
+constexpr uint32_t VOICE_TAP_FRAMES = 1u << 13;
+constexpr uint32_t MASTER_TAP_FRAMES = 1u << 15;
+constexpr uint32_t MASTER_TAP_BLOCKS = MASTER_TAP_FRAMES / BLOCK;
+constexpr int32_t MAX_SOURCES = 4096;  // files read through rings
+constexpr int32_t MAX_RINGS = 4096;
+
+// Record types. A group of records ends with COMMIT and applies at once; its frame (the
+// COMMIT's) is the timeline frame to apply it at while playing, -1 for the next block
+enum RecordType : uint32_t {
+  COMMIT = 1,         // v0: the group's sequence number
+  PLAN = 2,           // v0: address of staged records, v1: their count (applied in this group)
+  EDGE = 3,           // v0: edge fade, seconds
+  SOURCE = 4,         // index: a source read through rings; v0: its channels (0: gone), v1: its frames
+  POOL = 5,           // rings added to the pool: v0: address of their samples, v1: how many,
+                      // v2: samples of each (the same for every ring)
+  PARAMS = 6,         // frames: v0: primed before a play starts, v1: how far ahead rings are assigned,
+                      // v2: kept behind the playhead in a sliding ring
+  VOICE_SOURCE = 10,  // v0: address (a source in memory), v1: its channels (1 to 8), v2: its frames,
+                      // v3: source index + 1 when it is read through rings (0: in memory),
+                      // v4: 1 when its audio will not come (missing, unreadable): a play does
+                      // not wait for it, v5: 1 when its audio is there
+  VOICE_PLACE = 11,   // v0: timeline start s, v1: first frame in its audio, v2: frames it plays,
+                      // v3: duration s (its fades), v4: 1 muted, v5: its place in the sum (clip-id rank)
+  VOICE_MIX = 12,     // v0: gain, v1: pan
+  VOICE_FADES = 13,   // v0: fade in s, v1: its curve, v2: fade out s, v3: its curve
+  VOICE_EQ = 14,      // v0: bands that follow (VOICE_BAND records); 0: no EQ
+  VOICE_BAND = 15,    // v0..v5: type, frequency, gain, q, slope, on
+  VOICE_LISTEN = 16,  // v0: 1 to hear one band alone, v1: its frequency, v2: its q
+  VOICE_REMOVE = 17,
+  TAP = 18,           // index: the voice whose post-EQ signal goes to the voice tap, -1: none
+  PLAY = 20,          // frame: timeline frame to play from, v0: frames to wait for its audio,
+                      // v1: an id for this play, given back with each of its blocks
+  PAUSE = 21,         // frame: timeline frame to stand at
+  AUDITION_PLAY = 22, // index: the voice, frame: frames into it, v0: frames to wait for its audio
+  AUDITION_STOP = 23,
+  LOOP = 24           // v0: 1 on; frame: its first timeline frame, v1: its end (exclusive)
+};
+
+struct Record {
+  uint32_t type;
+  int32_t index;
+  int64_t frame;
+  double v[6];
+};
+static_assert(sizeof(Record) == 64, "a record is 64 bytes");
+
+// Single producer (the main thread) and single consumer (the mixer): `written` counts records
+// published, `read` records consumed; both only grow (modulo 2^32)
+struct Queue {
+  uint32_t written;
+  uint32_t read;
+  uint32_t reserved[14];
+  Record records[QUEUE_RECORDS];
+};
+
+enum Transport : int32_t { STOPPED = 0, WAITING = 1, PLAYING = 2, STOPPING = 3 };
+// PRIMING: an audition waiting for its audio, as a play does
+enum AuditionState : int32_t { IDLE = 0, AUDITIONING = 1, ENDED = 2, PRIMING = 3 };
+
+// Published after every block. `sequence` is odd while the mixer writes it: a reader takes the
+// values only between two equal, even readings of it
+struct Status {
+  int64_t timeline_frame;  // the next block's timeline frame
+  int64_t context_frame;   // the context frame the next block plays at
+  int64_t audition_frame;  // frames into the auditioned voice
+  int32_t sequence;
+  int32_t transport;
+  int32_t audition;
+  int32_t applied;         // sequence of the last group applied
+  int32_t silenced;        // voices not there when this play started: their audio was not primed
+  int32_t underruns;       // frames a voice played faded or silent because its audio was not there
+  int32_t blocks;          // blocks processed
+  int32_t sounding;        // timeline voices sounding or ringing
+  int32_t starts;          // plays started
+  int32_t rings;           // rings in the pool
+  int32_t rings_free;
+  int32_t rings_wanted;    // requests the pool could not serve at the last block
+};
+
+// One block of the master: where it was heard from. A loop's wrap inside it splits it: frames
+// before `split` count from `timeline`, the others from `after`
+struct BlockInfo {
+  int64_t context;   // its context frame
+  int64_t timeline;  // its first timeline frame, INT64_MIN while stopped
+  int64_t after;
+  int32_t split;     // BLOCK without a wrap
+  int32_t play;      // the id of the play it belongs to (the PLAY record's)
+};
+
+// What the main thread reads back: the tapped voice after its EQ, and the master; frames
+// interleaved, counts only grow
+struct Taps {
+  uint32_t voice_written;
+  int32_t voice;
+  uint32_t master_written;
+  uint32_t reserved;
+  BlockInfo block[MASTER_TAP_BLOCKS];  // each block of the master ring
+  float voice_ring[2 * VOICE_TAP_FRAMES];
+  float master_ring[2 * MASTER_TAP_FRAMES];
+};
+
+// A ring: a window on a source's frames, [first, end), filled by the reader (ADR 016, section 3).
+// The mixer alone writes a request: `request` goes odd, the fields change, `request` goes to the
+// next even value, the request's generation. The reader writes samples, then publishes in one
+// store how many frames from `first` it has written, tagged with the generation it wrote them
+// for: a count of another generation is not this window's.
+// A window that fits the ring is filled once. A longer one slides forward: the mixer publishes
+// `consumed`, the frames from `first` it no longer reads, and the reader never writes past
+// consumed + frames.
+struct RingHeader {
+  int32_t request;   // seqlock and generation (even); only grows
+  int32_t source;    // -1: the ring is free
+  int64_t first;
+  int64_t end;
+  int64_t consumed;
+  int64_t written;   // (generation & 0xFFFFFF) << 40 | frames written from `first`
+  uint32_t data;     // address of its samples, interleaved in the source's channels
+  int32_t frames;    // its frames at the source's channels: samples / channels, a power of two
+  int32_t channels;
+  int32_t reserved[3];
+};
+static_assert(sizeof(RingHeader) == 64, "a ring header is 64 bytes");
+
+// The pool. `wake` changes, and its waiters are notified, when a request is made
+struct Rings {
+  int32_t count;
+  int32_t samples;   // of each ring
+  int32_t wake;
+  int32_t reserved[13];
+  RingHeader ring[MAX_RINGS];
+};
+
+}  // namespace mixer

@@ -1,0 +1,88 @@
+/* ============================================================================
+ * Preview modal: export format choice, progress, then the rendered result
+ * ============================================================================ */
+/* The media area stays black: it frames the video like the viewer does */
+.preview-modal {
+  --dialog-body-padding: 0;
+  --dialog-body-background: var(--surface-viewer);
+}
+
+/* Download and Close sit in the dialog footer as its own buttons */
+.preview-modal-actions {
+  display: contents;
+}
+
+.preview-modal-actions .button {
+  gap: var(--space-2);
+}
+
+.preview-video {
+  display: block;
+  max-width: 80vw;
+  max-height: 60vh;
+  width: auto;
+  height: auto;
+}
+
+.preview-audio {
+  display: block;
+  width: 100%;
+  min-width: 400px;
+  padding: 40px var(--space-6);
+  background: var(--surface-panel);
+}
+
+/* ----------------------------------------------------------------------------
+ * States: exporting, error, done
+ * ---------------------------------------------------------------------------- */
+.preview-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 320px;
+  padding: 56px 40px;
+  background: var(--surface-panel);
+}
+
+.preview-spinner {
+  width: 40px;
+  height: 40px;
+  margin-bottom: var(--space-6);
+  border: 3px solid var(--border-strong);
+  border-top-color: var(--accent-default);
+  border-radius: 50%;
+  animation: preview-spin 1s linear infinite;
+}
+
+@keyframes preview-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.preview-loader-text {
+  margin-bottom: var(--space-1);
+  color: var(--text-default);
+  font-size: var(--font-size-5);
+  font-weight: 500;
+}
+
+.preview-loader-subtext,
+.preview-error-subtext {
+  color: var(--text-faint);
+  font-size: var(--font-size-3);
+}
+
+.preview-error-icon {
+  margin-bottom: var(--space-4);
+  color: var(--danger-default);
+  font-size: 2.5rem;
+}
+
+.preview-error-text {
+  margin-bottom: var(--space-1);
+  color: var(--danger-default);
+  font-size: var(--font-size-5);
+  font-weight: 500;
+}

@@ -1,0 +1,70 @@
+/* ============================================================================
+ * Studio Header
+ * ============================================================================ */
+/* No box: the header sits on the app background */
+.studio-header {
+  position: relative;
+  z-index: 1050;
+  padding: 6px var(--space-3);
+}
+
+.studio-header .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-3);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Undo and redo: square, icon only */
+.studio-header .button--icon {
+  --button-size: 34px;
+
+  padding: 0;
+  justify-content: center;
+}
+
+/* Advanced: a switch with its name, quiet like the status bar's */
+.header-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: var(--font-size-3);
+  cursor: pointer;
+}
+
+/* Between the history buttons and the project actions */
+.header-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--border-strong);
+}
+
+.studio-header .button--primary {
+  font-weight: 600;
+}
+
+/* On the header's surface: raised like its buttons */
+.project-select {
+  width: 200px;
+  background-color: var(--surface-raised);
+  font-weight: 500;
+}
+
+/* Narrow windows: the action buttons keep only their icon */
+@media (max-width: 767.98px) {
+  .header-label {
+    display: none;
+  }
+}
+
+.delete-workspace-warning {
+  color: var(--danger-default);
+  font-size: var(--font-size-2);
+}

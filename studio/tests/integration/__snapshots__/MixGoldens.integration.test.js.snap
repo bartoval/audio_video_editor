@@ -1,0 +1,145 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Mix goldens > renders each clip of "channels" as recorded, and the mix as their sum 1`] = `
+{
+  "c0": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.472464,
+    "rms": 0.106414,
+    "sha256": "041c506149cc7e22907b3dd7eada769f1ee581ddd81820cdd282447ad7e9c58d",
+  },
+  "c1": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.273191,
+    "rms": 0.06308,
+    "sha256": "db9e431d1d0694be76b29e24604f98125dd1ada2f8ebc282d87c32e435969b59",
+  },
+  "c2": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.2,
+    "rms": 0.089264,
+    "sha256": "2d100712c3290f6f884e1c6aad27a20cd820f176c37e757551fa4a485cdf7829",
+  },
+}
+`;
+
+exports[`Mix goldens > renders each clip of "eq" as recorded, and the mix as their sum 1`] = `
+{
+  "c0": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.383225,
+    "rms": 0.083227,
+    "sha256": "8106fbab5a0be91e71e45488c9ab722624a554ab2c39ee282efe861e1ab2ab27",
+  },
+  "c1": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.403699,
+    "rms": 0.002842,
+    "sha256": "c04fbd443544448da09612e0df1f153089d37a521589fa71a3e11d1ee90abc0f",
+  },
+}
+`;
+
+exports[`Mix goldens > renders each clip of "fades" as recorded, and the mix as their sum 1`] = `
+{
+  "c0": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.299999,
+    "rms": 0.087109,
+    "sha256": "da21864c77e829ad6e26fab7c25d1d9589ed25bc6d901e12f24a477e7c1dfe6d",
+  },
+  "c1": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.299999,
+    "rms": 0.093183,
+    "sha256": "e24a09b591f9c9796b033f07164ce1f546e70db6d7fb3b89590ce91f1b0cf597",
+  },
+  "c2": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.299999,
+    "rms": 0.08865,
+    "sha256": "08ac6a13c8b5609c8043ab18d8c544bc3bbdd0eb089b9b6361eecfcbd4948b1f",
+  },
+}
+`;
+
+exports[`Mix goldens > renders each clip of "gain and pan" as recorded, and the mix as their sum 1`] = `
+{
+  "c0": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.207867,
+    "rms": 0.055677,
+    "sha256": "e0130d3b0493b4af8e55c78abba80ba5c335014156ec282969d7d0f6d5579e5e",
+  },
+  "c1": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.740766,
+    "rms": 0.167032,
+    "sha256": "0fafa09bdf6b5c1a9a72176f95302d2e7f80f7111026cac76a10c239990188dc",
+  },
+  "c2": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.414138,
+    "rms": 0.077293,
+    "sha256": "ef991f2444913d320a39a04bf1f161c6a0cb5506027a7e233a2438d288672a67",
+  },
+  "c3": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.408593,
+    "rms": 0.054271,
+    "sha256": "c227e94ffec4fa8fb6a3da5e99ebc10bcc92cc87c8c8905d72634b22abb5a0a4",
+  },
+  "c4": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0,
+    "rms": 0,
+    "sha256": "e087a42bd369a7861788f2114f54698e35d02f79cb887c054c9b5d055283d135",
+  },
+}
+`;
+
+exports[`Mix goldens > renders each clip of "placement" as recorded, and the mix as their sum 1`] = `
+{
+  "c0": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.353553,
+    "rms": 0.157797,
+    "sha256": "567d9e3f6e19449101edce479f3610dd847a20fb510f19a0b1fbc00a478846a5",
+  },
+  "c1": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.299999,
+    "rms": 0.097635,
+    "sha256": "fbd337437c407e830ddbf0a8e90373ce072f7aae9e24778a072433c12eb1dc08",
+  },
+  "c2": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.9,
+    "rms": 0.006364,
+    "sha256": "7f4e6019460030c34e87e7d2b3bac958606721b8e4c729b1c9f19f80e0c0230a",
+  },
+  "c3": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0,
+    "rms": 0,
+    "sha256": "b9163d03c43083a18e6101539b555cb5e363eed61fa4b3a3b54f50ae60eb5b52",
+  },
+}
+`;

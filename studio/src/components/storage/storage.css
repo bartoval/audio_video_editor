@@ -1,0 +1,166 @@
+/* Storage manager: each project unfolds into its files, with their size and what to delete */
+.storage-manager__status {
+  margin: 0;
+  color: var(--text-subtle);
+}
+
+.storage-manager__projects {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.storage-manager[aria-busy='true'] .storage-manager__projects {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.storage-project {
+  background: var(--surface-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-3);
+}
+
+.storage-project__summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: var(--radius-3);
+}
+
+.storage-project__summary:hover {
+  background: var(--surface-hover);
+}
+
+.storage-project__summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.storage-project__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.storage-project__badge {
+  padding: 0 var(--space-2);
+  color: var(--accent-text);
+  font-size: var(--font-size-1);
+  font-weight: 600;
+  background: var(--accent-soft);
+  border-radius: var(--radius-full);
+}
+
+.storage-project__size,
+.storage-file__size {
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.storage-project__body {
+  padding: 0 var(--space-4) var(--space-3);
+}
+
+.storage-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.storage-file {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.storage-file__icon {
+  color: var(--text-faint);
+}
+
+.storage-file__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.storage-file__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.storage-file__status {
+  color: var(--text-faint);
+  font-size: var(--font-size-2);
+}
+
+/* The delete button, or its empty place: sizes line up in one column */
+.storage-file__action {
+  justify-self: end;
+  min-width: 28px;
+}
+
+.storage-project__actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Icon and label: a flex button drops the space between them */
+.storage-project__actions .button {
+  gap: var(--space-2);
+}
+
+.storage-project__hint {
+  color: var(--text-faint);
+  font-size: var(--font-size-2);
+}
+
+/* Quick cleanup: what goes, with its size */
+.storage-cleanup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.storage-cleanup__row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.storage-cleanup__row > span {
+  flex: 1;
+}
+
+.storage-cleanup__row strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.storage-cleanup__option {
+  cursor: pointer;
+}
+
+.storage-cleanup__option small {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-faint);
+  font-size: var(--font-size-2);
+  overflow-wrap: anywhere;
+}
