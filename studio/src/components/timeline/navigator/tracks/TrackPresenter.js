@@ -228,14 +228,13 @@ export default class TrackPresenter extends ZonePresenter {
     // The first audio is drawn as it loads; a new one (stretch, pitch) shows a skeleton
     if (status.state === 'loading' && status.version > 0) {
       this.setWaveformLoading(true);
-    } else if (
-      status.state === 'ready' &&
-      before &&
-      before.version > 0 &&
-      status.version !== before.version
-    ) {
+    } else if (status.state === 'ready' && status.version !== before?.version) {
+      // Drawn again even the first time: a read before the file was found got silence
       this.refreshWaveform();
-      EventService.emitLocal(EVENT.CLIP_AUDIO_CHANGED, { clip: this });
+
+      if (before && before.version > 0) {
+        EventService.emitLocal(EVENT.CLIP_AUDIO_CHANGED, { clip: this });
+      }
     } else if (status.state !== 'loading') {
       this.setWaveformLoading(false);
     }

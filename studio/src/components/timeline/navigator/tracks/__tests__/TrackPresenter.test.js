@@ -170,13 +170,15 @@ describe('TrackPresenter', () => {
     audioEngine.report(CLIP.id, { state: 'loading', version: 0 });
     audioEngine.report(CLIP.id, { state: 'ready', version: 1 });
     expect(clip.waveform.setLoading).not.toHaveBeenCalledWith(true);
+    // The first audio is drawn again once found: a read before it got silence
+    expect(clip.waveform.refresh).toHaveBeenCalledTimes(1);
     expect(EventService.emitLocal).not.toHaveBeenCalledWith(expect.anything(), { clip });
 
     audioEngine.report(CLIP.id, { state: 'loading', version: 1 });
     expect(clip.waveform.setLoading).toHaveBeenLastCalledWith(true);
 
     audioEngine.report(CLIP.id, { state: 'ready', version: 2 });
-    expect(clip.waveform.refresh).toHaveBeenCalled();
+    expect(clip.waveform.refresh).toHaveBeenCalledTimes(2);
     expect(clip.waveform.setLoading).toHaveBeenLastCalledWith(false);
     expect(EventService.emitLocal).toHaveBeenCalledWith(expect.anything(), { clip });
   });
