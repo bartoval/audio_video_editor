@@ -89,7 +89,7 @@
   border-right: 2px solid var(--accent-default);
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.2s ease;
+  transition: opacity var(--motion-base) var(--ease-enter);
 }
 
 .ruler .loop-region.visible {
@@ -105,7 +105,7 @@
   z-index: 90;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--motion-fast) var(--ease-enter);
   will-change: transform;
 }
 

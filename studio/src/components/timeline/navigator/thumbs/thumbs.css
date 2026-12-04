@@ -51,7 +51,7 @@
   box-shadow: var(--elevation-2);
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--motion-fast) var(--ease-enter);
 }
 
 .thumb-preview.visible {

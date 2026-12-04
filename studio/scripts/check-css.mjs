@@ -7,6 +7,7 @@
  *  - important:      `!important`
  *  - backdropFilter: `backdrop-filter` (the old glass effect)
  *  - deepSelectors:  selectors with 4+ classes/attributes/pseudo-classes, or an id
+ *  - rawMotion:      times written in transition/animation declarations, not the motion tokens
  *
  * Fails when a count is above css-budget.json. When a count drops, it asks to
  * lower the budget so the gain is locked in. Run: npm run lint:css
@@ -26,7 +27,8 @@ const HINTS = {
   hardColors: 'use a semantic token from src/styles/tokens.css',
   important: 'put the rule in the right cascade layer (src/styles/index.css) instead',
   backdropFilter: 'use a solid --surface-* token',
-  deepSelectors: 'layers decide precedence: use a short selector in the right layer'
+  deepSelectors: 'layers decide precedence: use a short selector in the right layer',
+  rawMotion: 'use --motion-fast, --motion-base or --motion-slow (ADR 020)'
 };
 
 /** Class-level specificity of a selector (ids weigh like ten classes) */
@@ -48,11 +50,18 @@ const countDeepSelectors = css =>
 
 const count = pattern => css => (css.match(pattern) || []).length;
 
+/** Times in transition and animation declarations (loops such as spinners keep theirs) */
+const countRawMotion = css =>
+  [...css.matchAll(/(?:transition|animation)[\w-]*\s*:([^;{}]*)/g)]
+    .map(match => match[1])
+    .reduce((total, value) => total + count(/(?<![\w.-])\d*\.?\d+m?s\b/g)(value), 0);
+
 const METRICS = {
   hardColors: count(/#[0-9a-fA-F]{3,8}\b|(?:rgba?|hsla?)\(\s*[\d.]/g),
   important: count(/!important/g),
   backdropFilter: count(/backdrop-filter\s*:/g),
-  deepSelectors: countDeepSelectors
+  deepSelectors: countDeepSelectors,
+  rawMotion: countRawMotion
 };
 
 const listCss = dir =>

@@ -15,8 +15,8 @@
   /* Hidden below the list: without visibility its top border shows in the panel padding */
   visibility: hidden;
   transition:
-    transform 0.15s ease-out,
-    visibility 0.15s;
+    transform var(--motion-fast) var(--ease-enter),
+    visibility var(--motion-fast);
   display: flex;
   align-items: center;
 }

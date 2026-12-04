@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-04). Prototype: the "Motion" artboard of the design canvas (private to the owner): https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU
+Accepted (2026-12-04): tokens and migration done; traces come with the agent proposals (ADR 023). Prototype: the "Motion" artboard of the design canvas (private to the owner): https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU
 
 ## Context
 
@@ -36,11 +36,11 @@ A trace fades over 600 ms: it does not move, so it is not motion. Loading indica
 
 ### 3. Reduced motion
 
-With `prefers-reduced-motion: reduce`, movement becomes a `--motion-fast` fade; a trace stays as a static outline until the next action.
+With `prefers-reduced-motion: reduce`, every motion token is `--motion-fast`, and a component whose movement carries no meaning drops it (as tabs, toasts and the new-project dialog do); a trace stays as a static outline until the next action.
 
 ## Consequences
 
-- Existing transitions move to the tokens and the overshoot curves go; a CSS check can then refuse raw durations in components, like the `!important` budget.
+- Every transition and animation uses the tokens; the overshoot curves and the new-project cards' staggered entrance are gone. `npm run lint:css` counts times written in transition and animation declarations (`rawMotion`); only the loading loops keep theirs.
 - Every change the agent makes is visible where it happens.
 
 ## Alternatives considered

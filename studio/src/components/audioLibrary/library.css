@@ -148,9 +148,9 @@
   border: 1px solid transparent;
   border-radius: var(--radius-3);
   transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
+    background-color var(--motion-fast) var(--ease-enter),
+    border-color var(--motion-fast) var(--ease-enter),
+    box-shadow var(--motion-fast) var(--ease-enter);
 }
 
 .library-item-inner:hover,
@@ -272,8 +272,7 @@
   color: var(--text-default);
 }
 
-.library-item-inner .audio-menu,
-.library-item-inner .audio-delete {
+.library-item-inner .audio-menu {
   width: 28px;
   height: 28px;
   padding: 0;
@@ -288,18 +287,13 @@
   color: var(--text-default);
 }
 
-.library-item-inner .audio-delete:hover {
-  background: rgba(var(--danger-rgb-value), 0.14);
-  color: var(--danger-default);
-}
-
 /* Drag handle: visible on hover only */
 .drag-handle {
   position: relative;
   color: var(--text-faint);
   cursor: grab;
   opacity: 0;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--motion-fast) var(--ease-enter);
 }
 
 .drag-handle:active {
@@ -327,8 +321,8 @@
   cursor: pointer;
   box-sizing: border-box;
   transition:
-    background-color 0.2s ease,
-    border-color 0.2s ease;
+    background-color var(--motion-base) var(--ease-enter),
+    border-color var(--motion-base) var(--ease-enter);
 }
 
 .library-drop-zone:hover {
@@ -409,7 +403,7 @@
   padding: 10px 12px;
   background: var(--surface-inset);
   border-radius: var(--radius-2);
-  transition: background-color 0.2s ease;
+  transition: background-color var(--motion-base) var(--ease-enter);
 }
 
 .upload-list .upload-item:hover {

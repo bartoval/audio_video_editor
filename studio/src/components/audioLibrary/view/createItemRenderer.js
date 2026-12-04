@@ -9,15 +9,27 @@ const DOWNLOADS = [
 ];
 const SEPARATE = { id: 'stems', label: LABEL.SEPARATE_STEMS, icon: 'music-note-list' };
 const CANCEL_SEPARATION = { id: 'cancel-stems', label: LABEL.CANCEL_STEMS, icon: 'x-lg' };
+// Delete lives in the item's menu, not as a button beside it (ADR 018)
+const DELETE = { id: 'delete', label: LABEL.LIBRARY_DELETE, icon: 'trash', danger: true };
+const DELETE_SELECTED = 'delete-selected';
 
 /**
- * The downloads, then the stems: none for a stem, and a stop while they are being separated
- * @param {{ isStem: boolean, separating: boolean }} state
+ * The downloads, then the stems (none for a stem, and a stop while they are being separated),
+ * then Delete: of every selected file when the item is one of several selected
+ * @param {{ isStem: boolean, separating: boolean, selectedCount: number }} state
  */
-const menuItems = ({ isStem, separating }) => {
-  if (isStem) return DOWNLOADS;
+const menuItems = ({ isStem, separating, selectedCount }) => {
+  const stems = isStem ? [] : [{ type: 'divider' }, separating ? CANCEL_SEPARATION : SEPARATE];
+  const remove =
+    selectedCount > 1
+      ? {
+          ...DELETE,
+          id: DELETE_SELECTED,
+          label: LABEL.LIBRARY_DELETE_SELECTED.replace('{count}', String(selectedCount))
+        }
+      : DELETE;
 
-  return [...DOWNLOADS, { type: 'divider' }, separating ? CANCEL_SEPARATION : SEPARATE];
+  return [...DOWNLOADS, ...stems, { type: 'divider' }, remove];
 };
 
 /**
@@ -104,9 +116,6 @@ export function createItemRenderer(handlers) {
           <button class="button audio-menu" data-id="${id}" data-tooltip="${LABEL.MORE_OPTIONS}" aria-label="${LABEL.MORE_OPTIONS}">
             ${icon('three-dots')}
           </button>
-          <button class="button audio-delete" data-id="${id}" data-tooltip="${LABEL.LIBRARY_DELETE}" aria-label="${LABEL.LIBRARY_DELETE}">
-            ${icon('trash')}
-          </button>
         </div>
       </div>
     `;
@@ -160,19 +169,22 @@ export function createItemRenderer(handlers) {
       createMenu({
         anchor: $menuButton,
         label: LABEL.MORE_OPTIONS,
-        items: () =>
-          menuItems({
+        items: () => {
+          const selected = handlers.onGetSelectedTracks?.() ?? [];
+
+          return menuItems({
             isStem: Boolean(data.stem),
-            separating: handlers.onGetStemsProgress?.(id) != null
-          }),
-        onSelect: formatId => handlers.onDownload?.(data, formatId)
+            separating: handlers.onGetStemsProgress?.(id) != null,
+            selectedCount: selected.some(track => track.id === id) ? selected.length : 0
+          });
+        },
+        onSelect: itemId => {
+          if (itemId === DELETE.id) handlers.onDeleteSelected?.([id], name);
+          else if (itemId === DELETE_SELECTED) handlers.onDeleteSelected?.();
+          else handlers.onDownload?.(data, itemId);
+        }
       })
     );
-
-    $li.querySelector('.audio-delete').addEventListener('click', event => {
-      event.stopPropagation();
-      handlers.onDeleteSelected?.([id], name);
-    });
 
     return $li;
   };

@@ -9,7 +9,7 @@
   border-right: 2px solid var(--danger-default);
   pointer-events: none;
   z-index: 200;
-  transition: background-color 0.15s ease;
+  transition: background-color var(--motion-fast) var(--ease-enter);
 }
 
 .cut-zone-overlay.pending {

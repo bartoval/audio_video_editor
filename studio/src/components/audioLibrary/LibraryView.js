@@ -71,7 +71,6 @@ export default class LibraryView extends View {
     this.#toolbar.bind({
       onImportFiles: () => this.openFilePicker(),
       onImportFolder: () => this.openFolderPicker(),
-      onDeleteSelected: () => this.handlers.onDeleteSelected?.(),
       onAddToTimeline: () => this.handlers.onAddToTimeline?.(),
       onSearch: query => this.handlers.onSearch?.(query),
       onSortField: field => this.handlers.onSort?.(field),

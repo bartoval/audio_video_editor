@@ -9,7 +9,7 @@
   padding: var(--space-2);
   pointer-events: none;
   opacity: 1;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--motion-fast) var(--ease-enter);
 }
 
 .superzoom-popup.hide {

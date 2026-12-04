@@ -159,6 +159,13 @@
     'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
+  /* Motion (ADR 020): longer only when something travels farther; nothing moves past 300ms */
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 280ms;
+  --ease-enter: cubic-bezier(0.3, 0.7, 0.4, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
   /* Icon sizes (ui/icon: .icon--sm .. --4xl) */
   --icon-size-sm: 14px;
   --icon-size-md: 16px;
@@ -170,8 +177,17 @@
 
   /* Layout */
   --cursor-size: 18px;
-  --row-track-size: 88px;
+  /* Music rows (ADR 018): 60px; video projects set their own (layout.css) */
+  --row-track-size: 60px;
   --timeline-min-height: 320px;
   /* Music projects: the library/Inspector and player column beside the timeline */
   --music-column-width: 420px;
+}
+
+/* Reduced motion: every movement takes the shortest time; components that move also drop it */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-base: var(--motion-fast);
+    --motion-slow: var(--motion-fast);
+  }
 }

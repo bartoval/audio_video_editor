@@ -122,7 +122,7 @@
   box-shadow:
     0 4px 12px var(--accent-soft),
     0 0 20px var(--accent-glow-value);
-  transition: all 0.15s ease;
+  transition: all var(--motion-fast) var(--ease-enter);
 }
 
 .video-import-btn .icon {
@@ -197,7 +197,7 @@
 .video-upload-bar {
   height: 100%;
   background: var(--accent-default);
-  transition: width 0.15s ease;
+  transition: width var(--motion-fast) var(--ease-enter);
 }
 
 .video-upload-status {
@@ -271,7 +271,7 @@
   bottom: 4px;
   right: 4px;
   opacity: 0.7;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--motion-fast) var(--ease-enter);
   display: flex;
   align-items: center;
   justify-content: center;

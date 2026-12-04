@@ -37,8 +37,8 @@ export function createNewProjectView({ onChange, onSubmit }) {
         <fieldset class="new-project__kinds">
           <legend class="new-project__legend">${LABEL.PROJECT_KIND}</legend>
           ${KINDS.map(
-            (kind, index) => `
-              <label class="project-kind" style="--index: ${index}">
+            kind => `
+              <label class="project-kind">
                 <input type="radio" name="kind" value="${kind.id}" class="visually-hidden">
                 <span class="project-kind__icon">${icon(kind.icon, { size: 'xl' })}</span>
                 <span class="project-kind__title">${kind.label}</span>
