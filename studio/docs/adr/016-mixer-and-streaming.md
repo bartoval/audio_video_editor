@@ -25,7 +25,7 @@ Busy: share of the block's 2.67 ms, mean of 60 s. Every realtime run (headless a
 
 ### 1. Structure
 
-- **One AudioWorklet mixer**, C++ built to WASM, holds the whole plan and mixes every clip: ring or memory source → fades → gain → EQ → pan → sum in a fixed order → buses → master → transport declick → output. A reader worker fills ring buffers in the module's shared memory (section 3). The main thread is out of the audio path: it sends plan changes and transport commands, and reads status.
+- **One AudioWorklet mixer**, C++ built to WASM, holds the whole plan and mixes every clip: ring or memory source → fades → gain → gate → EQ ⇄ compressor → de-esser (ADR 024) → pan → sum in a fixed order → buses → master → transport declick → output. A reader worker fills ring buffers in the module's shared memory (section 3). The main thread is out of the audio path: it sends plan changes and transport commands, and reads status.
 - **One instance runs code on that memory, the worklet's** (each instance has its own stack at the same address). The main thread and the reader only write bytes from JS, through single-producer single-consumer structures: one command queue from the main thread, the rings from the reader.
 - **Native stays** for the context, the output and the library player's media element.
 - **ADR 015's interface does not change** for callers: `setMix`, transport, `setPreview`, `listen`, `audition`, `tap`, `status`, `source`, `renderOffline`, `decode`.
@@ -151,7 +151,7 @@ The plan's binary form leaves room for each, without changing its records:
 - **Buses and sends:** a voice's output is a bus index; a send is its own record (source, bus, gain, pre or post).
 - **Automation:** a parameter command already carries a frame and a ramp; automation is a stream of such commands, or a points block in the plan.
 - **Latency compensation:** an insert record has a latency field; the mixer delays the parallel paths.
-- **Dynamics** (compressor, limiter, gate, de-esser): new insert types, numbered after the EQ, with their own parameter blocks.
+- **A limiter** on the Master bus (ADR 018): gate, compressor and de-esser are built (ADR 024).
 
 ## Stages
 
