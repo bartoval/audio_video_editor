@@ -490,6 +490,17 @@ inline bool covers(int32_t ref, int32_t source_ref, int64_t frame) {
   return at >= ring.consumed && at < ring.consumed + ring.frames;
 }
 
+// What a sliding ring keeps behind its playhead, and what a start waits for in it: the
+// parameters, or a quarter and a half of a ring too small for them (a source of many channels)
+inline int64_t margin_of(const PoolRing &ring) {
+  int64_t most = ring.frames / 4;
+  return margin_frames < most ? margin_frames : most;
+}
+inline int64_t priming_of(const PoolRing &ring) {
+  int64_t most = ring.frames / 2;
+  return ring.fixed || priming_frames < most ? priming_frames : most;
+}
+
 // The mixer no longer reads a sliding ring before `at` (frames from its first)
 inline void consume(int32_t ref, int64_t at) {
   PoolRing &ring = pool[ref - 1];
@@ -613,7 +624,10 @@ void assign(Voice &voice, const Place &place, const Piece *need, int count, bool
       voice.ring_ref = request_for(place, need[0].a, looped);
     }
   }
-  if (voice.ring_ref) consume(voice.ring_ref, need[0].a - pool[voice.ring_ref - 1].first - margin_frames);
+  if (voice.ring_ref) {
+    const PoolRing &ring = pool[voice.ring_ref - 1];
+    consume(voice.ring_ref, need[0].a - ring.first - margin_of(ring));
+  }
 
   // What comes after: the rest of this piece past a fixed window, else the next piece
   Piece then{0, 0};
@@ -643,7 +657,8 @@ bool primed(const Voice &voice, int32_t source_ref, const Piece &need) {
   if (!ref) return false;
   const PoolRing &ring = pool[ref - 1];
   int64_t until = ring.end < need.b ? ring.end : need.b;
-  int64_t want = until - need.a < priming_frames ? until - need.a : priming_frames;
+  int64_t priming = priming_of(ring);
+  int64_t want = until - need.a < priming ? until - need.a : priming;
   return ring.first + written_of(ref - 1) - need.a >= want;
 }
 

@@ -79,25 +79,33 @@ describe('rings', () => {
     expect(blocks.at(-1).status.underruns).toBeGreaterThan(0);
   });
 
-  it('resumes within a block where it stands, from what its rings keep behind the playhead', () => {
-    const rig = createRig(bytes);
-    const source = rig.addSource(2, 40000, noise(3));
-    rig.voice(0, { source, start: 0, length: 40000 });
-    rig.play(0);
-    const { blocks } = rig.run(100);
-    const stand = blocks.at(-1).status.timelineFrame - 100;
-    const requests = rig.stats.requests;
+  // A source of 8 channels has rings of a quarter of the frames (2048 here): narrower than this
+  // priming and this margin together, which then take a half and a quarter of it
+  it.each([
+    [2, {}],
+    [8, { ringSamples: 16384, priming: 2048, margin: 1024 }]
+  ])(
+    'resumes within a block where it stands, from what its rings keep behind the playhead (%i channels)',
+    (channels, options) => {
+      const rig = createRig(bytes, options);
+      const source = rig.addSource(channels, 40000, noise(3));
+      rig.voice(0, { source, start: 0, length: 40000 });
+      rig.play(0);
+      const { blocks } = rig.run(100);
+      const stand = blocks.at(-1).status.timelineFrame - 100;
+      const requests = rig.stats.requests;
 
-    rig.pause(stand);
-    rig.run(4);
-    rig.reader.paused = true;
-    rig.play(stand);
-    const [first] = rig.run(1).blocks;
+      rig.pause(stand);
+      rig.run(4);
+      rig.reader.paused = true;
+      rig.play(stand);
+      const [first] = rig.run(1).blocks;
 
-    expect(first.status.transport).toBe(TRANSPORT.PLAYING);
-    expect(first.info.timeline).toBe(stand);
-    expect(rig.stats.requests).toBe(requests);
-  });
+      expect(first.status.transport).toBe(TRANSPORT.PLAYING);
+      expect(first.info.timeline).toBe(stand);
+      expect(rig.stats.requests).toBe(requests);
+    }
+  );
 
   it('seeks while it plays and while it stands, on fresh rings', () => {
     const rig = createRig(bytes, { latency: () => 2 });
