@@ -1,6 +1,6 @@
 # Workflows
 
-What a user does end to end in a Production project, and whether the design covers it (ADR 016–019; prototypes: https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU, private to the owner). Ordered by the phases of audio post-production.
+What a user does end to end in a Production project, and whether the design covers it (ADR 016–020; prototypes: https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU, private to the owner). Ordered by the phases of audio post-production.
 
 ✔ covered · ◐ the place exists, the how is missing · ✖ missing
 
@@ -11,8 +11,8 @@ What a user does end to end in a Production project, and whether the design cove
 | | E3 | Edit several clips at once | ✔ | |
 | Restoration | R1 | Noise (AI, as takes) | ✔ | |
 | | R2 | Sibilance (de-esser) | ✔ | |
-| | R3 | Clicks and hum | ✖ | de-click, de-hum |
-| | R4 | Spectral repair (a cough, a phone) | ✖ | the spectral editor |
+| | R3 | Clicks and hum | ✔ | |
+| | R4 | Spectral repair (a cough, a phone) | ✔ | |
 | Mix | X1 | Separate stems and balance them | ◐ | where the stems land (aligned, one bus each) |
 | | X2 | EQ and dynamics on a clip | ✔ | |
 | | X3 | Fix one moment | ✔ | |
