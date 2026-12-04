@@ -17,7 +17,8 @@
  * { type: 'forget', index }; and, for tests, { type: 'stall', ms }: nothing is read for that long.
  * To the page: { type: 'failed', index, message } when a source cannot be read.
  */
-import { createRingFiller, readMethod, wakeView } from './rings.js';
+import { createRingFiller, wakeView } from './rings.js';
+import { chooseMethod, closeConformed, openConformed, readFrames } from './files.js';
 
 /**
  * @typedef {{ onmessage: ((event: MessageEvent) => void) | null,
@@ -25,25 +26,17 @@ import { createRingFiller, readMethod, wakeView } from './rings.js';
  */
 const scope = /** @type {WorkerScope} */ (/** @type {unknown} */ (globalThis));
 
-/** FileReaderSync, a worker's own (not in the page's types) */
-const SyncReader = /** @type {any} */ (globalThis).FileReaderSync;
 /** How long it waits for a request before it looks at the rings again, ms */
 const WAKE = 10;
-const FOLDER = 'audio';
-const CONFORMED = 'conformed';
 
 /**
  * @typedef {Object} Source
- * @property {number} channels
- * @property {Promise<void>} opening
- * @property {any} [handle] - a read-only sync access handle
- * @property {File} [file] - else the file, read by slices
- * @property {boolean} [failed]
+ * @property {Promise<import('./files.js').OpenFile | null>} opening - null when it failed
  */
 
 /** @type {Map<number, Source>} */
 const sources = new Map();
-/** @type {'sync' | 'slice' | 'reader'} */
+/** @type {import('./files.js').ReadMethod} */
 let method = 'slice';
 /** @type {ReturnType<typeof createRingFiller> | null} */
 let filler = null;
@@ -61,74 +54,21 @@ const turn = () =>
   });
 const sleep = (/** @type {number} */ ms) => new Promise(resolve => setTimeout(resolve, ms));
 
-/** Whether two read-only sync access handles open on one file here: then reads share it */
-async function sharedHandles() {
-  const root = await navigator.storage.getDirectory();
-  const name = `reader-probe-${crypto.randomUUID()}`;
-  const handles = [];
-  try {
-    const file = /** @type {any} */ (await root.getFileHandle(name, { create: true }));
-    handles.push(await file.createSyncAccessHandle({ mode: 'read-only' }));
-    handles.push(await file.createSyncAccessHandle({ mode: 'read-only' }));
-    return true;
-  } catch {
-    return false;
-  } finally {
-    handles.forEach(handle => handle.close());
-    await root.removeEntry(name).catch(() => {});
-  }
-}
-
 /** @param {{ index: number, uuid: string, id: string, channels: number }} message */
 function open({ index, uuid, id, channels }) {
   close(index);
-  /** @type {Source} */
-  const source = { channels, opening: Promise.resolve() };
-  source.opening = (async () => {
-    const root = await navigator.storage.getDirectory();
-    const folder = await (
-      await (await root.getDirectoryHandle(FOLDER)).getDirectoryHandle(uuid)
-    ).getDirectoryHandle(id);
-    const file = /** @type {any} */ (await folder.getFileHandle(CONFORMED));
-    if (method === 'sync') source.handle = await file.createSyncAccessHandle({ mode: 'read-only' });
-    else source.file = await file.getFile();
-  })().catch(error => {
-    source.failed = true;
+  const opening = openConformed({ uuid, id, channels }, method).catch(error => {
     scope.postMessage({ type: 'failed', index, message: error?.message ?? String(error) });
+    return null;
   });
-  sources.set(index, source);
+  sources.set(index, { opening });
 }
 
 /** @param {number} index */
 function close(index) {
   const source = sources.get(index);
   sources.delete(index);
-  source?.opening.then(() => source.handle?.close());
-}
-
-/**
- * Frames of a source, interleaved: fewer than asked past the file's end
- * @param {Source} source
- * @param {number} frame
- * @param {number} count
- * @returns {Float32Array | Promise<Float32Array>}
- */
-function read(source, frame, count) {
-  const at = frame * source.channels * 4;
-  const bytes = count * source.channels * 4;
-  if (source.handle) {
-    const samples = new Float32Array(count * source.channels);
-    const got = source.handle.read(samples, { at });
-    return got === bytes ? samples : samples.subarray(0, Math.floor(got / 4));
-  }
-  const slice = /** @type {File} */ (source.file).slice(at, at + bytes);
-  if (method === 'reader') {
-    const buffer = new SyncReader().readAsArrayBuffer(slice);
-    return new Float32Array(buffer, 0, Math.floor(buffer.byteLength / 4));
-  }
-  return slice
-    .arrayBuffer()
-    .then(buffer => new Float32Array(buffer, 0, Math.floor(buffer.byteLength / 4)));
+  source?.opening.then(file => file && closeConformed(file));
 }
 
 /** @param {number} mine - this run: another start ends it */
@@ -148,13 +88,13 @@ async function loop(mine) {
         filler.retry(job);
         continue;
       }
-      await source.opening;
-      if (source.failed) {
+      const file = await source.opening;
+      if (!file) {
         filler.fail(job);
         continue;
       }
       try {
-        filler.complete(job, await read(source, job.frame, job.count));
+        filler.complete(job, await readFrames(file, job.frame, job.count));
       } catch (error) {
         filler.fail(job);
         scope.postMessage({ type: 'failed', index: job.source, message: String(error) });
@@ -171,9 +111,7 @@ async function loop(mine) {
 scope.onmessage = async ({ data }) => {
   if (data.type === 'start') {
     const mine = ++run;
-    method =
-      data.method ??
-      readMethod({ sharedHandles: await sharedHandles(), fileReaderSync: Boolean(SyncReader) });
+    method = data.method ?? (await chooseMethod());
     if (mine !== run) return;
     filler = createRingFiller(data.memory, data.rings, {
       lowWater: data.lowWater,
