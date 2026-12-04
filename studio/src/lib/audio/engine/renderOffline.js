@@ -34,8 +34,11 @@ export async function renderOffline(mix, { start = 0, end, sampleRate = PROJECT_
 
   try {
     const audios = await Promise.all(buffers.map(buffer => buffer.get()));
+    // The master bus, as playback has it
+    const master = context.createGain();
+    master.connect(context.destination);
     clips.forEach((clip, index) => {
-      const nodes = wireClip(context, context.destination, {
+      const nodes = wireClip(context, master, {
         buffer: audios[index],
         gain: clip.gain,
         pan: clip.pan,

@@ -2,7 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /** One context whose clock the tests move */
 const fake = vi.hoisted(() => ({
-  context: { currentTime: 10, sampleRate: 48000, destination: { name: 'speakers' } },
+  context: {
+    currentTime: 10,
+    sampleRate: 48000,
+    destination: { name: 'speakers' },
+    createGain: () => ({ gain: { value: 1 }, connect() {}, disconnect() {} })
+  },
   /** Every clip wired, in order */
   wired: [],
   /** Every audio loaded, in order */
@@ -437,6 +442,7 @@ describe('AudioEngine', () => {
     it('refuses a measure its target does not have', () => {
       expect(() => engine.tap({}, 'spectrum')).toThrow('A media element has no spectrum tap');
       expect(() => engine.tap('a', 'bands')).toThrow('A clip has no bands tap');
+      expect(() => engine.tap('master', 'spectrum')).toThrow('The master has no spectrum tap');
     });
   });
 

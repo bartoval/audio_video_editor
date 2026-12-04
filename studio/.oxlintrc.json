@@ -17,5 +17,11 @@
       }
     ]
   },
+  "overrides": [
+    {
+      "files": ["src/**/*-worklet.js"],
+      "env": { "audioworklet": true }
+    }
+  ],
   "ignorePatterns": ["dist/**", "**/*.test.js", "**/__tests__/**"]
 }

@@ -35,6 +35,17 @@ import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
 /** @typedef {{ clips: Record<string, ClipStatus>, playback: PlaybackLoad }} EngineStatus */
 
 /**
+ * What the master played between `start()` and `stop()`
+ * @typedef {Object} Recording
+ * @property {Array<{ frame: number, channels: Float32Array[] }>} blocks - 128 frames each, with
+ *   the context frame of their first; no channels: silence
+ * @property {number} timelineFrame - the timeline frame the first block played, for the play
+ *   under way when it stopped
+ * @property {AudioTimestamp} outputTimestamp - when it stopped: the context time at the output
+ *   and its wall-clock time, to place the recording's frames in wall-clock time
+ */
+
+/**
  * @typedef {Object} Voice
  * @property {string} id
  * @property {ClipEntry} base - the clip as the mix has it
@@ -86,6 +97,11 @@ export class AudioEngine {
   #status = { clips: {}, playback: { overloaded: false, behindMs: 0, glitches: null } };
   /** @type {ReturnType<typeof setInterval> | undefined} */
   #loadCheck;
+  /** Everything heard passes here on its way to the speakers */
+  /** @type {GainNode | null} */
+  #masterNode = null;
+  /** @type {Promise<void> | null} */
+  #captureModule = null;
   /** @type {Set<(status: EngineStatus) => void>} */
   #listeners = new Set();
 
@@ -215,7 +231,7 @@ export class AudioEngine {
     const { clip } = this.#heard(voice);
     const context = audioContext();
     const offset = from >= buffer.duration ? 0 : from;
-    const nodes = wireClip(context, context.destination, {
+    const nodes = wireClip(context, this.#master(), {
       buffer,
       gain: clip.gain,
       pan: clip.pan,
@@ -283,6 +299,14 @@ export class AudioEngine {
   }
 
   /**
+   * What reaches the speakers, recorded from the master: `start()`, then `stop()` gives its
+   * blocks of 128 frames, the context frame of the first, and the timeline frame it played
+   * @overload
+   * @param {'master'} target
+   * @param {'capture'} kind
+   * @returns {{ start: () => Promise<void>, stop: () => Promise<Recording> }}
+   */
+  /**
    * A clip's spectrum after its EQ, around each frequency, in dB: the audition's, else the
    * timeline's; null while it does not play
    * @overload
@@ -301,9 +325,14 @@ export class AudioEngine {
   /**
    * The only way to measure what plays: no analyser outside the engine
    * @param {string | HTMLMediaElement} target
-   * @param {'spectrum' | 'bands'} kind
+   * @param {'spectrum' | 'bands' | 'capture'} kind
    */
   tap(target, kind) {
+    if (target === 'master') {
+      if (kind !== 'capture') throw new Error(`The master has no ${kind} tap`);
+      return this.#capture();
+    }
+
     if (typeof target !== 'string') {
       if (kind !== 'bands') throw new Error(`A media element has no ${kind} tap`);
       return mediaBands(target);
@@ -551,7 +580,7 @@ export class AudioEngine {
   #startVoice(voice, buffer, from) {
     const { clip } = this.#heard(voice);
     const context = audioContext();
-    voice.nodes = wireClip(context, context.destination, {
+    voice.nodes = wireClip(context, this.#master(), {
       buffer,
       gain: clip.gain,
       pan: clip.pan,
@@ -580,6 +609,68 @@ export class AudioEngine {
     this.#auditionToken++;
     this.#audition?.nodes.release();
     this.#audition = null;
+  }
+
+  /** The master bus, made with the app's context */
+  #master() {
+    const context = audioContext();
+    if (this.#masterNode?.context !== context) {
+      this.#masterNode = context.createGain();
+      this.#masterNode.connect(context.destination);
+    }
+    return this.#masterNode;
+  }
+
+  /** A recording of the master */
+  #capture() {
+    const context = audioContext();
+    /** @type {AudioWorkletNode | null} */
+    let node = null;
+    /** @type {Recording['blocks']} */
+    const blocks = [];
+    /** @type {() => void} */
+    let finished = () => {};
+
+    return {
+      start: async () => {
+        this.#captureModule ??= context.audioWorklet.addModule(
+          new URL('./capture-worklet.js', import.meta.url)
+        );
+        await this.#captureModule;
+        await resume();
+        node = new AudioWorkletNode(context, 'engine-capture', {
+          channelCount: 2,
+          channelCountMode: 'explicit'
+        });
+        const recorder = node;
+        recorder.port.onmessage = ({ data }) => {
+          if (data.done) finished();
+          else blocks.push(data);
+        };
+        this.#master().connect(recorder);
+        // Pulled by the speakers, heard as nothing
+        const silent = context.createGain();
+        silent.gain.value = 0;
+        recorder.connect(silent).connect(context.destination);
+        recorder.port.postMessage('start');
+      },
+      stop: async () => {
+        if (!node)
+          return { blocks: [], timelineFrame: 0, outputTimestamp: context.getOutputTimestamp() };
+        const recorder = node;
+        const done = new Promise(resolve => (finished = () => resolve(undefined)));
+        recorder.port.postMessage('stop');
+        await done;
+        this.#master().disconnect(recorder);
+        recorder.disconnect();
+        node = null;
+        return {
+          blocks,
+          timelineFrame: (blocks[0]?.frame ?? 0) - this.#originFrame,
+          outputTimestamp: context.getOutputTimestamp()
+        };
+      }
+    };
   }
 
   /**
