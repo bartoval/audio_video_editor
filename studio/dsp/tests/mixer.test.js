@@ -405,6 +405,36 @@ describe("the module's own math", () => {
     }
     expect(worst).toBeLessThan(5e-16);
   });
+
+  it('computes log within a unit of the last place of JS Math, exactly at the known values', () => {
+    const { dm_log, dm_exp } = mixer.instance.exports;
+    expect(dm_log(1)).toBe(0);
+    expect(Object.is(dm_log(1), 0)).toBe(true);
+    expect(dm_exp(0)).toBe(1);
+    expect(dm_log(2)).toBe(Math.LN2);
+    expect(dm_log(10)).toBe(Math.LN10);
+    expect(dm_log(0)).toBe(-Infinity);
+    expect(dm_log(-1)).toBeNaN();
+    expect(dm_log(Infinity)).toBe(Infinity);
+    // The smallest subnormal: scaled up before the kernel
+    expect(dm_log(5e-324)).toBeCloseTo(Math.log(5e-324), 12);
+
+    // Levels a detector reads, from 1e-30 to 1e3, and their neighbours of 1
+    let worst = 0;
+    for (let i = 0; i <= 40000; i++) {
+      const x = 10 ** (-30 + (i / 40000) * 33);
+      worst = Math.max(
+        worst,
+        Math.abs(dm_log(x) - Math.log(x)) / Math.max(1, Math.abs(Math.log(x)))
+      );
+      const near = 1 + (i - 20000) * 1e-9;
+      worst = Math.max(
+        worst,
+        Math.abs(dm_log(near) - Math.log(near)) / Math.abs(Math.log(near) || 1)
+      );
+    }
+    expect(worst).toBeLessThan(2.3e-16);
+  });
 });
 
 describe('determinism', () => {

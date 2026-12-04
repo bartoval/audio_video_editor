@@ -176,3 +176,4 @@ EXPORT(fx_release) void fx_release() { release_all(); }
 EXPORT(dm_sin) double dm_sin(double x) { return dmath::sin(x); }
 EXPORT(dm_cos) double dm_cos(double x) { return dmath::cos(x); }
 EXPORT(dm_exp) double dm_exp(double x) { return dmath::exp(x); }
+EXPORT(dm_log) double dm_log(double x) { return dmath::log(x); }
