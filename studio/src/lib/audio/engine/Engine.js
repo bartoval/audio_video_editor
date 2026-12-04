@@ -24,7 +24,15 @@ import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
  * @typedef {{ state: 'loading' | 'ready' | 'error', version: number, error?: string }} ClipStatus
  */
 
-/** @typedef {{ clips: Record<string, ClipStatus> }} EngineStatus */
+/**
+ * How playback keeps up. `overloaded`: in the last second the audio clock fell behind the wall
+ * clock (render quanta late or missed), or the browser reported glitches; `behindMs`: how far the
+ * audio clock fell behind since play; `glitches`: underruns the browser reports
+ * (`playoutStats`), null where it reports none
+ * @typedef {{ overloaded: boolean, behindMs: number, glitches: number | null }} PlaybackLoad
+ */
+
+/** @typedef {{ clips: Record<string, ClipStatus>, playback: PlaybackLoad }} EngineStatus */
 
 /**
  * @typedef {Object} Voice
@@ -43,6 +51,11 @@ import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
 
 /** How far ahead every clip of a play is scheduled, s: one start time for all of them */
 const LOOKAHEAD = 0.08;
+
+/** How often playback is checked against the wall clock, ms */
+const LOAD_CHECK = 1000;
+/** A second of audio that took longer than this, in seconds of wall clock, ran late */
+const LATE = 1.05;
 
 /** How fast the audition follows a change, s: quick, without clicks */
 const RAMP = 0.01;
@@ -70,7 +83,9 @@ export class AudioEngine {
   #audition = null;
   #auditionToken = 0;
   /** @type {EngineStatus} */
-  #status = { clips: {} };
+  #status = { clips: {}, playback: { overloaded: false, behindMs: 0, glitches: null } };
+  /** @type {ReturnType<typeof setInterval> | undefined} */
+  #loadCheck;
   /** @type {Set<(status: EngineStatus) => void>} */
   #listeners = new Set();
 
@@ -145,6 +160,7 @@ export class AudioEngine {
     const startsAt = Math.ceil((currentTime + LOOKAHEAD) * sampleRate);
     this.#originFrame = startsAt - toFrames(time, sampleRate);
     this.#scheduleFrom(time);
+    this.#watchLoad();
   }
 
   /**
@@ -152,6 +168,7 @@ export class AudioEngine {
    * @param {number} time - timeline seconds
    */
   pause(time) {
+    clearInterval(this.#loadCheck);
     this.#voices.forEach(voice => this.#stopVoice(voice));
     this.#playing = false;
     this.#position = time;
@@ -359,7 +376,7 @@ export class AudioEngine {
     voice.buffer.release();
     this.#voices.delete(id);
     const { [id]: _gone, ...clips } = this.#status.clips;
-    this.#setStatus({ clips });
+    this.#setStatus({ ...this.#status, clips });
   }
 
   /**
@@ -566,11 +583,46 @@ export class AudioEngine {
   }
 
   /**
+   * While it plays, compare the audio clock with the wall clock each second, and read the
+   * browser's glitch count where it has one: the status says when playback cannot keep up
+   */
+  #watchLoad() {
+    clearInterval(this.#loadCheck);
+    const context = audioContext();
+    /** @type {{ playoutStats?: { fallbackFramesEvents: number } }} */
+    const stats = /** @type {unknown} */ (context);
+    const glitchesAt = () => stats.playoutStats?.fallbackFramesEvents ?? null;
+    const startGlitches = glitchesAt();
+    let audio = context.currentTime;
+    let wall = performance.now();
+    let behindMs = 0;
+    let glitches = startGlitches === null ? null : 0;
+    this.#setStatus({ ...this.#status, playback: { overloaded: false, behindMs, glitches } });
+
+    this.#loadCheck = setInterval(() => {
+      const audioNow = context.currentTime;
+      const wallNow = performance.now();
+      const audioSeconds = audioNow - audio;
+      const wallSeconds = (wallNow - wall) / 1000;
+      const late = wallSeconds > audioSeconds * LATE;
+      behindMs += Math.max(0, wallSeconds - audioSeconds) * 1000;
+      const before = glitches;
+      glitches = startGlitches === null ? null : (glitchesAt() ?? startGlitches) - startGlitches;
+      audio = audioNow;
+      wall = wallNow;
+      this.#setStatus({
+        ...this.#status,
+        playback: { overloaded: late || (glitches ?? 0) > (before ?? 0), behindMs, glitches }
+      });
+    }, LOAD_CHECK);
+  }
+
+  /**
    * @param {string} id
    * @param {ClipStatus} status
    */
   #setClip(id, status) {
-    this.#setStatus({ clips: { ...this.#status.clips, [id]: status } });
+    this.#setStatus({ ...this.#status, clips: { ...this.#status.clips, [id]: status } });
   }
 
   /** @param {EngineStatus} status */

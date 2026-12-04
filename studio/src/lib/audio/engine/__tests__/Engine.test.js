@@ -282,6 +282,59 @@ describe('AudioEngine', () => {
     });
   });
 
+  describe('playback load', () => {
+    it('says when the audio clock falls behind the wall clock, and by how much', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      const wall = vi.spyOn(performance, 'now').mockReturnValue(0);
+      await engineWith(clip('a'));
+      engine.play(0);
+      expect(engine.status.get().playback).toEqual({
+        overloaded: false,
+        behindMs: 0,
+        glitches: null
+      });
+
+      // A second of wall clock, a second of audio: keeping up
+      fake.context.currentTime = 11;
+      wall.mockReturnValue(1000);
+      vi.advanceTimersByTime(1000);
+      expect(engine.status.get().playback.overloaded).toBe(false);
+
+      // The next second of wall clock renders only 0.8 s of audio
+      fake.context.currentTime = 11.8;
+      wall.mockReturnValue(2000);
+      vi.advanceTimersByTime(1000);
+      expect(engine.status.get().playback).toMatchObject({ overloaded: true });
+      expect(engine.status.get().playback.behindMs).toBeCloseTo(200, 6);
+
+      engine.pause(0);
+      fake.context.currentTime = 11.9;
+      wall.mockReturnValue(5000);
+      vi.advanceTimersByTime(3000);
+      expect(engine.status.get().playback.behindMs).toBeCloseTo(200, 6);
+
+      wall.mockRestore();
+      vi.useRealTimers();
+    });
+
+    it('counts the glitches the browser reports', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      fake.context.playoutStats = { fallbackFramesEvents: 3 };
+      await engineWith(clip('a'));
+      engine.play(0);
+      expect(engine.status.get().playback.glitches).toBe(0);
+
+      fake.context.currentTime = 11;
+      fake.context.playoutStats = { fallbackFramesEvents: 5 };
+      vi.advanceTimersByTime(1000);
+      expect(engine.status.get().playback).toMatchObject({ overloaded: true, glitches: 2 });
+
+      delete fake.context.playoutStats;
+      engine.pause(0);
+      vi.useRealTimers();
+    });
+  });
+
   describe('previews', () => {
     it('hears a clip as previewed until the preview is dropped', async () => {
       const a = clip('a', { gain: 0.5 });
