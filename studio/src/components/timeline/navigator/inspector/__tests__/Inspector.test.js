@@ -589,6 +589,18 @@ describe('Inspector', () => {
       expect(field('gate', 'hold').closest('details')).not.toBe(null);
     });
 
+    it('moves a field to its next value with each arrow key', () => {
+      const $makeup = field('compressor', 'makeup');
+      fireEvent.keyDown($makeup, { key: 'ArrowRight' });
+      expect(zone.preview).toHaveBeenLastCalledWith({
+        compressor: { ...createCompressor(), ratio: 4, makeup: 0.5 }
+      });
+      fireEvent.keyDown($makeup, { key: 'ArrowRight' });
+      expect(slot('compressor').querySelector('[data-value="makeup"]').textContent).toBe('+1 dB');
+      fireEvent.keyDown($makeup, { key: 'ArrowLeft' });
+      expect(slot('compressor').querySelector('[data-value="makeup"]').textContent).toBe('+0.5 dB');
+    });
+
     it('moves the compressor before the EQ, in the draft and in signal order', () => {
       const order = () =>
         Array.from(document.querySelector('.inspector-effects').children).map(

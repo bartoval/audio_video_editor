@@ -28,6 +28,9 @@ import { POSITIONS, formatReduction, reductionShare, summarizeSlot } from './dyn
  * @property {() => void} onRemove
  */
 
+/** Arrow keys and which way each moves a fader */
+const ARROWS = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
+
 /**
  * A field's row: its name (what it does on hover), its fader, its value
  * @param {string} id
@@ -132,9 +135,22 @@ export function createDynamicsSlotView($parent, options) {
     const fader = createFader($input, { origin: row.origin, $value, parse: row.parse });
     // Heard while it moves: the engine glides to each value
     const onInput = () => options.onField(row.name, row.value(Number($input.value)));
+    // A native step can be finer than the field's values: an arrow goes to the next value
+    const onKey = (/** @type {KeyboardEvent} */ event) => {
+      const direction = ARROWS[/** @type {keyof typeof ARROWS} */ (event.key)];
+      if (!direction) return;
+      event.preventDefault();
+      const from = Number($input.value);
+      const to = row.next(from, /** @type {1 | -1} */ (direction));
+      if (to === from) return;
+      $input.value = String(to);
+      $input.dispatchEvent(new Event('input', { bubbles: true }));
+      $input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
     $input.addEventListener('input', onInput);
+    $input.addEventListener('keydown', onKey);
 
-    return { row, $input, $value, $dot, fader, onInput };
+    return { row, $input, $value, $dot, fader, onInput, onKey };
   });
 
   // Opening and closing is the view's own: it changes nothing of the clip, nor the other slots
@@ -187,8 +203,9 @@ export function createDynamicsSlotView($parent, options) {
       $toggle.removeEventListener('click', handleToggle);
       $on.removeEventListener('change', options.onBypass);
       $remove.removeEventListener('click', options.onRemove);
-      fields.forEach(({ $input, fader, onInput }) => {
+      fields.forEach(({ $input, fader, onInput, onKey }) => {
         $input.removeEventListener('input', onInput);
+        $input.removeEventListener('keydown', onKey);
         fader.destroy();
       });
       place?.destroy();

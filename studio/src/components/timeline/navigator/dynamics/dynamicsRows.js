@@ -30,6 +30,8 @@ import { clamp } from '../../../../lib/utils/animation';
  * @property {(position: number) => number} value - the value at a step, rounded for the ear
  * @property {(value: number) => string} format - the value as shown, with its unit
  * @property {(text: string) => number} parse - a typed value, in the field's unit
+ * @property {(position: number, direction: 1 | -1) => number} next - the nearest step that way
+ *   holding another value: an arrow key always moves it, however fine the steps
  *
  * @typedef {Object} SlotRows
  * @property {SlotType} type
@@ -118,7 +120,14 @@ export const fieldRow = (name, field) => {
     position,
     value,
     format: number => formatField(number, field),
-    parse: text => position(parseTyped(text))
+    parse: text => position(parseTyped(text)),
+    next: (from, direction) => {
+      const current = value(from);
+      for (let step = from + direction; step >= 0 && step <= POSITIONS; step += direction) {
+        if (value(step) !== current) return step;
+      }
+      return from;
+    }
   };
 };
 

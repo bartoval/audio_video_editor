@@ -88,6 +88,18 @@ describe('dynamics rows', () => {
     expect(formatField(150, GATE_FIELDS.release)).toBe('150 ms');
   });
 
+  it('moves an arrow key to the next value, however fine the steps', () => {
+    const makeup = fieldRow('makeup', COMPRESSOR_FIELDS.makeup);
+    const zero = makeup.position(0);
+    expect(makeup.value(makeup.next(zero, 1))).toBe(0.5);
+    expect(makeup.value(makeup.next(zero, -1))).toBe(-0.5);
+    expect(makeup.next(POSITIONS, 1)).toBe(POSITIONS);
+    expect(makeup.next(0, -1)).toBe(0);
+    // A steep end of a taper: still the next value, not the same one again
+    const release = fieldRow('release', GATE_FIELDS.release);
+    expect(release.value(release.next(0, 1))).toBeGreaterThan(GATE_FIELDS.release.min);
+  });
+
   it('reads typed values in the field unit', () => {
     const frequency = fieldRow('frequency', DEESSER_FIELDS.frequency);
     expect(frequency.value(frequency.parse('6.5k'))).toBeCloseTo(6500, -2);
