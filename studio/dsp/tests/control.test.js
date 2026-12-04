@@ -195,6 +195,17 @@ describe('audition', () => {
     expect(left[500]).toBe(0);
     expect(link.status().audition).toBe(AUDITION.ENDED);
   });
+
+  it('gives the tap back to the timeline voice once its audition has ended', () => {
+    mixer.apply([...voice(source(RATE)), record(RECORD.TAP, 0)]);
+    mixer.apply([record(RECORD.AUDITION_PLAY, 0, [], RATE - 300)]);
+    blocks(4);
+    expect(link.status().audition).toBe(AUDITION.ENDED);
+
+    mixer.apply([record(RECORD.PLAY, -1, [0], 0)]);
+    blocks(4);
+    expect(link.voiceTap(BLOCK).every(value => value === 0.25)).toBe(true);
+  });
 });
 
 /** Magnitude of a signal's spectrum at a frequency, dB */

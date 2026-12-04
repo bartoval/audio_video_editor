@@ -858,7 +858,11 @@ const float *process(int64_t context_frame) {
 
   if (audition_state == AUDITIONING) {
     audition_position += BLOCK;
-    if (audition.run == OVER) audition_state = ENDED;
+    // Over: its voice is the timeline's again (the tap, record mirroring)
+    if (audition.run == OVER) {
+      audition_state = ENDED;
+      audition_source = -1;
+    }
   }
 
   for (int i = 0; i < BLOCK; i++) {
