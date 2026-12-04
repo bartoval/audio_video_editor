@@ -38,7 +38,9 @@ export const RATE = 48000;
 /**
  * @param {Buffer | WebAssembly.Module} bytes - mixer.wasm
  * @param {object} [options] - frames, small so that windows slide and wrap within a few blocks;
- *   latency: blocks a read takes
+ *   latency: blocks a read takes; external: a reader on another thread fills and poisons the
+ *   rings (reader.thread.js), told of the sources and of a reset through these callbacks; pace:
+ *   ms each block takes, so that such a reader can keep up
  */
 export function createRig(
   bytes,
@@ -50,10 +52,13 @@ export function createRig(
     margin = 256,
     lowWater = 1024,
     chunk = 512,
-    latency = () => 0
+    latency = () => 0,
+    external = null,
+    pace = 0
   } = {}
 ) {
   const mixer = new OfflineMixer(bytes, { sampleRate: RATE, maxBytes: 64 << 20 });
+  const sleeping = new Int32Array(new SharedArrayBuffer(4));
   const reference = new OfflineMixer(bytes, { sampleRate: RATE, maxBytes: 256 << 20 });
   const { memory } = mixer;
   const at = mixer.instance.layout.rings;
@@ -185,9 +190,14 @@ export function createRig(
       auditioning = null;
       passClean = auditionClean = true;
       auditionHeard = false;
+      external?.reset();
       setUp();
       last = link.status();
     },
+
+    /** The reader has what it was told: at once for the simulated one */
+    ready: () => external?.ready() ?? Promise.resolve(),
+    layout: { rings: at, ringSamples, lowWater, chunk },
 
     /**
      * A source of interleaved frames: read through rings by one instance, whole in the memory
@@ -203,6 +213,7 @@ export function createRig(
       const address = reference.heap.alloc(data.byteLength);
       new Float32Array(reference.memory.buffer, address, data.length).set(data);
       sources.push({ channels, frames, data, address });
+      external?.source(sources.length - 1, channels, data);
       mixer.apply([sourceInfoRecord(sources.length - 1, channels, frames)]);
       return sources.length - 1;
     },
@@ -290,9 +301,13 @@ export function createRig(
      * in the pass and the audition heard in it)
      */
     block() {
-      // Poison first: a ring asked for anew is NaN before the reader writes to it
-      poison();
-      reader.step();
+      if (external) {
+        if (pace) Atomics.wait(sleeping, 0, 0, pace);
+      } else {
+        // Poison first: a ring asked for anew is NaN before the reader writes to it
+        poison();
+        reader.step();
+      }
       const [l, r] = mixer.instance.process(context);
       const left = Float32Array.from(l);
       const right = Float32Array.from(r);

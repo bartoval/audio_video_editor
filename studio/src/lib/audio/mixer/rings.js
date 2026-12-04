@@ -1,6 +1,6 @@
 // @ts-check
 
-import { RINGS_HEAD, RING_HEADER } from './module';
+import { RINGS_HEAD, RING_HEADER } from './module.js';
 
 /**
  * The reader's side of the rings (ADR 016, section 3). The reader knows nothing of clips, loops
