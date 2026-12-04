@@ -44,6 +44,14 @@ const FIXTURES = {
   'source.opus': ['-c:a', 'libopus', '-b:a', '128k'],
   'source-16.flac': ['-c:a', 'flac', '-sample_fmt', 's16'],
   'source-24.flac': ['-c:a', 'flac', '-sample_fmt', 's32', '-bits_per_raw_sample', '24'],
+  // No trim information, or one we do not trust: these go through decodeAudioData
+  'noxing.mp3': ['-c:a', 'libmp3lame', '-b:a', '192k', '-write_xing', '0'],
+  'noedit.m4a': ['-c:a', 'aac', '-b:a', '192k', '-use_editlist', '0'],
+  'offset.opus': ['-c:a', 'libopus', '-b:a', '128k', '-output_ts_offset', '0.25'],
+  // A length that is no round number of milliseconds or of codec frames
+  'odd.mp3': ['-af', 'atrim=end_sample=66127', '-c:a', 'libmp3lame', '-b:a', '192k'],
+  'odd.m4a': ['-af', 'atrim=end_sample=66127', '-c:a', 'aac', '-b:a', '192k'],
+  'odd.opus': ['-af', 'atrim=end_sample=66127', '-c:a', 'libopus', '-b:a', '128k'],
   'short-8.aiff': ['-t', '0.1', '-c:a', 'pcm_s8', '-f', 'aiff'],
   'short-16.aiff': ['-t', '0.1', '-c:a', 'pcm_s16be', '-f', 'aiff'],
   'short-24.aiff': ['-t', '0.1', '-c:a', 'pcm_s24be', '-f', 'aiff'],
