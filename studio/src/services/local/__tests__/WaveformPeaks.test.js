@@ -23,25 +23,17 @@ const decoded = {
 };
 
 describe('WaveformPeaks', () => {
-  let decodeAudioData;
-
   beforeEach(() => {
     rows.clear();
     WaveformPeaks.clearMemory();
-    decodeAudioData = vi.fn().mockResolvedValue(decoded);
-    vi.stubGlobal(
-      'OfflineAudioContext',
-      class {
-        decodeAudioData = decodeAudioData;
-      }
-    );
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  const blob = () => ({ arrayBuffer: async () => new ArrayBuffer(8) });
+  /** A conformed copy, as LocalMedia.conformedAudio reads it */
+  const conformed = () => ({ sampleRate: 48000, channels: [new Float32Array(1024).fill(0.5)] });
 
   it('returns null for a file without peaks', async () => {
     await expect(WaveformPeaks.get('ws', 'a.mp3')).resolves.toBeNull();
@@ -74,29 +66,45 @@ describe('WaveformPeaks', () => {
     expect(rows.get('ws:old.mp3').channels).toBe(1);
   });
 
-  it('decodes a file once, even when asked twice at the same time', async () => {
-    const getBlob = vi.fn(blob);
+  it('reads a conformed copy once, even when asked twice at the same time, without decoding', async () => {
+    const readAudio = vi.fn(async () => conformed());
 
     const [first, second] = await Promise.all([
-      WaveformPeaks.ensure('ws', 'a.mp3', getBlob),
-      WaveformPeaks.ensure('ws', 'a.mp3', getBlob)
+      WaveformPeaks.ensure('ws', 'a.mp3', readAudio),
+      WaveformPeaks.ensure('ws', 'a.mp3', readAudio)
     ]);
 
     expect(first).toBe(second);
-    expect(decodeAudioData).toHaveBeenCalledTimes(1);
-    expect(getBlob).toHaveBeenCalledTimes(1);
+    expect(first).toMatchObject({ sampleRate: 48000, length: 1024, channels: 1 });
+    expect(first.data[0]).toBe(0.5);
+    expect(readAudio).toHaveBeenCalledTimes(1);
   });
 
-  it('does not decode when the peaks are already stored', async () => {
+  it('reads nothing when the peaks are already stored', async () => {
     await WaveformPeaks.saveFromBuffer('ws', 'a.mp3', decoded);
+    const readAudio = vi.fn(async () => conformed());
 
-    await WaveformPeaks.ensure('ws', 'a.mp3', blob);
+    await WaveformPeaks.ensure('ws', 'a.mp3', readAudio);
 
-    expect(decodeAudioData).not.toHaveBeenCalled();
+    expect(readAudio).not.toHaveBeenCalled();
   });
 
-  it('returns null when the file is not available', async () => {
-    await expect(WaveformPeaks.ensure('ws', 'missing.mp3', () => null)).resolves.toBeNull();
+  it('stores the peaks the import made', async () => {
+    const made = {
+      sampleRate: 48000,
+      length: 256,
+      bucket: 256,
+      channels: 1,
+      data: new Float32Array([0.5, -0.5])
+    };
+
+    await WaveformPeaks.save('ws', 'b.mp3', made);
+
+    expect(await WaveformPeaks.get('ws', 'b.mp3')).toMatchObject({ length: 256, channels: 1 });
+  });
+
+  it('returns null for an audio not moved to its files yet', async () => {
+    await expect(WaveformPeaks.ensure('ws', 'missing.mp3', async () => null)).resolves.toBeNull();
   });
 
   it('forgets the peaks of a deleted file', async () => {

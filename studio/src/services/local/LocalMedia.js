@@ -1,10 +1,29 @@
 import IndexedDB, { STORES } from './IndexedDB';
+import * as MediaFiles from './MediaFiles';
+import { CannotDecodeError, SimulatedCrash, writeMedia } from './MediaImport';
 import * as WaveformPeaks from './WaveformPeaks';
 import * as VideoThumbs from './VideoThumbs';
+import { wavHeader } from './TempWav';
 import { getUuid } from '../workspace';
 import { formatDuration } from '../../lib/utils/format';
-import { decode } from '../../lib/audio/engine';
+import { PROJECT_RATE, decode } from '../../lib/audio/engine';
+import { audioBufferToWavBlob } from '../../lib/audio/utils/AudioBufferSerializer';
 import { LABEL } from '../../config/constants';
+
+/**
+ * @typedef {Object} MediaFacts - where an audio's files are and what they hold (ADR 016)
+ * @property {boolean} original - the file as imported is kept
+ * @property {number} channels
+ * @property {number} frames - of the conformed copy
+ * @property {number} rate - of the conformed copy, the project's
+ * @property {number} sourceRate - the file's own
+ * @property {number} sourceFrames
+ * @property {string} codec
+ * @property {'source' | 'fallback'} decoder - ours, or the browser's
+ * @property {number | null} originalBytes
+ * @property {number} conformedBytes
+ * @property {string | null} sha256 - of the original
+ */
 
 const urls = new Map();
 const keyFor = (uuid, id) => `${uuid}:${id}`;
@@ -40,15 +59,76 @@ export async function videoFile(uuid = getUuid()) {
   return record.blob;
 }
 
+/**
+ * An audio as a file: the original as imported, else its conformed copy as a WAV, else (an
+ * audio not moved to the files yet) its stored blob; null when it is not on this device
+ * @param {string} uuid
+ * @param {string} id
+ * @returns {Promise<Blob | null>}
+ */
+export async function audioFile(uuid, id) {
+  const record = await audioRecord(uuid, id);
+  if (record?.blob) return record.blob;
+  if (!record?.media) return null;
+  return record.media.original
+    ? MediaFiles.file(uuid, id, MediaFiles.ORIGINAL)
+    : conformedWav(uuid, id, record.media);
+}
+
+/**
+ * The conformed copy as a WAV file, without reading it: a header before the file
+ * @param {string} uuid
+ * @param {string} id
+ * @param {MediaFacts} media
+ */
+const conformedWav = async (uuid, id, media) =>
+  new Blob(
+    [
+      wavHeader(media.frames, media.channels, media.rate),
+      await MediaFiles.file(uuid, id, MediaFiles.CONFORMED)
+    ],
+    { type: 'audio/wav' }
+  );
+
+/**
+ * An audio as a WAV at the project's rate: its conformed copy, or one decoded from its blob
+ * @param {string} uuid
+ * @param {string} id
+ */
+export async function audioWav(uuid, id) {
+  const record = await audioRecord(uuid, id);
+  if (record?.media) return conformedWav(uuid, id, record.media);
+  if (!record?.blob) throw new Error(LABEL.AUDIO_MISSING);
+  return audioBufferToWavBlob(await decode(record.blob));
+}
+
+/**
+ * An audio's conformed samples, read without decoding; null for one not moved to its files yet
+ * @param {string} uuid
+ * @param {string} id
+ * @returns {Promise<{ sampleRate: number, channels: Float32Array[] } | null>}
+ */
+export async function conformedAudio(uuid, id) {
+  const media = (await audioRecord(uuid, id))?.media;
+  if (!media) return null;
+  return {
+    sampleRate: media.rate,
+    channels: await MediaFiles.readConformed(uuid, id, media.channels)
+  };
+}
+
 export async function audioUrl(id) {
   const uuid = getUuid();
-  const record = await audioRecord(uuid, id);
-  if (!record?.blob) throw new Error(LABEL.AUDIO_MISSING);
   const key = keyFor(uuid, id);
-  if (!urls.has(key)) urls.set(key, URL.createObjectURL(record.blob));
+  if (!urls.has(key)) {
+    const file = await audioFile(uuid, id);
+    if (!file) throw new Error(LABEL.AUDIO_MISSING);
+    urls.set(key, URL.createObjectURL(file));
+  }
   return urls.get(key);
 }
 
+/** The record first, then its files: a record never points at missing files */
 export async function remove(uuid, id) {
   const key = keyFor(uuid, id);
   await db().delete(STORES.LOCAL_MEDIA, key);
@@ -56,9 +136,63 @@ export async function remove(uuid, id) {
     URL.revokeObjectURL(urls.get(key));
     urls.delete(key);
   }
+  await MediaFiles.remove(uuid, id).catch(() => {});
   await WaveformPeaks.remove(uuid, id).catch(() => {});
   await VideoThumbs.remove(uuid, id).catch(() => {});
 }
+
+/**
+ * What a crash or a full disk left: audio folders and waveform peaks without a record. Run when
+ * the app starts.
+ * @returns {Promise<{ folders: number, peaks: number }>}
+ */
+export async function removeOrphans() {
+  const media = await db().getAll(STORES.LOCAL_MEDIA);
+  const known = new Set(media.map(record => record.key));
+  const folders = await MediaFiles.removeOrphans((uuid, id) => known.has(keyFor(uuid, id)));
+  let peaks = 0;
+  for (const record of await db().getAll(STORES.WAVEFORM_PEAKS)) {
+    if (known.has(record.key)) continue;
+    await WaveformPeaks.remove(record.workspaceUuid, record.id);
+    peaks++;
+  }
+  return { folders, peaks };
+}
+
+/**
+ * The record of an audio whose files are written: written last, it makes them count
+ * @param {{ uuid: string, id: string, kind: 'audio' | 'derived', metadata: object, media: MediaFacts }} record
+ */
+export const putConformed = ({ uuid, id, kind, metadata, media }) =>
+  put({
+    key: keyFor(uuid, id),
+    workspaceUuid: uuid,
+    id,
+    metadata,
+    kind,
+    media,
+    updatedAt: Date.now()
+  });
+
+/**
+ * What a record keeps of the files the worker wrote
+ * @param {import('./MediaImport').ConformedFiles} files
+ * @param {boolean} original
+ * @returns {MediaFacts}
+ */
+export const mediaFacts = (files, original) => ({
+  original,
+  channels: files.channels,
+  frames: files.frames,
+  rate: PROJECT_RATE,
+  sourceRate: files.sourceRate,
+  sourceFrames: files.sourceFrames,
+  codec: files.codec,
+  decoder: files.decoder,
+  originalBytes: files.originalBytes,
+  conformedBytes: files.conformedBytes,
+  sha256: files.sha256
+});
 
 export async function library(uuid = getUuid()) {
   const items = {};
@@ -68,77 +202,72 @@ export async function library(uuid = getUuid()) {
   return items;
 }
 
-async function readAudioDuration(file) {
-  const audio = document.createElement('audio');
-  const url = URL.createObjectURL(file);
-  let timeout;
-  try {
-    return await new Promise((resolve, reject) => {
-      timeout = setTimeout(() => reject(new Error('Audio metadata timed out')), 15000);
-      audio.onloadedmetadata = () => {
-        if (Number.isFinite(audio.duration) && audio.duration > 0) resolve(audio.duration);
-        else reject(new Error('Audio duration is unavailable'));
-      };
-      audio.onerror = () => reject(new Error('Audio metadata is unavailable'));
-      audio.preload = 'metadata';
-      audio.src = url;
-    });
-  } finally {
-    clearTimeout(timeout);
-    audio.onloadedmetadata = null;
-    audio.onerror = null;
-    audio.removeAttribute('src');
-    audio.load();
-    URL.revokeObjectURL(url);
-  }
-}
-
 /**
- * Store an audio file in the project's library
+ * Store an audio file in the project's library (ADR 016): the original as imported (unless told
+ * not to keep it) and its conformed copy, written by the worker, with its waveform peaks; its
+ * record last. A failure leaves nothing behind; a crash leaves files the next start removes.
  * @param {File} file
  * @param {string} [uuid] - the project, the open one unless given
  * @param {(stage: string) => void} [onStage]
  * @param {Record<string, string>} [facts] - kept with the file, e.g. which stem of which audio it is
+ * @param {{ keepOriginal?: boolean, onStep?: (step: string) => void }} [options] - keepOriginal:
+ *   false for audio made here (stems), kept conformed only; onStep: after each step (tests)
  */
-export async function importAudio(file, uuid = getUuid(), onStage = () => {}, facts = {}) {
-  onStage('reading');
-  let duration;
-  let details = {};
-  try {
-    // Read container metadata without allocating PCM for the entire song.
-    duration = await readAudioDuration(file);
-  } catch {
-    // Preserve support for files Web Audio can decode but the media element cannot inspect.
-    onStage('decoding');
-    try {
-      const buffer = await decode(file);
-      duration = buffer.duration;
-      details = { channels: buffer.numberOfChannels, sampleRate: buffer.sampleRate };
-    } catch {
-      throw new Error(`The browser cannot decode "${file.name}". Import a supported audio format.`);
-    }
-  }
+export async function importAudio(
+  file,
+  uuid = getUuid(),
+  onStage = () => {},
+  facts = {},
+  { keepOriginal = true, onStep } = {}
+) {
   const extension = file.name.split('.').pop().toLowerCase();
   const id = `${crypto.randomUUID()}.${extension}`;
-  const metadata = {
-    id,
-    name: file.name.replace(/\.[^.]+$/, ''),
-    duration: duration * 1000,
-    durationFormatted: formatDuration(duration),
-    ...details,
-    format: extension,
-    fileSize: file.size,
-    createdAt: new Date().toISOString(),
-    ...facts
-  };
-  onStage('saving');
-  await store(uuid, id, file, { ...metadata, filename: file.name });
-  // Prepare the waveform in the background: the import does not wait for the decode,
-  // and the library and timeline can draw it without decoding again.
-  WaveformPeaks.ensure(uuid, id, () => file).catch(error => {
-    console.warn('[LocalMedia] Waveform peaks not prepared:', error?.message);
-  });
-  return { status: 'complete', file: id, metadata };
+  const cannotDecode = () =>
+    new Error(`The browser cannot decode "${file.name}". Import a supported audio format.`);
+
+  try {
+    onStage('decoding');
+    let files;
+    try {
+      files = await writeMedia({ file, uuid, id, keepOriginal, onStep });
+    } catch (error) {
+      throw error instanceof CannotDecodeError ? cannotDecode() : error;
+    }
+    if (!files.frames) throw cannotDecode();
+
+    onStage('saving');
+    await WaveformPeaks.save(uuid, id, files.peaks);
+    onStep?.('peaks');
+    const duration = files.frames / PROJECT_RATE;
+    const metadata = {
+      id,
+      name: file.name.replace(/\.[^.]+$/, ''),
+      duration: duration * 1000,
+      durationFormatted: formatDuration(duration),
+      channels: files.channels,
+      sampleRate: files.sourceRate,
+      format: extension,
+      fileSize: file.size,
+      createdAt: new Date().toISOString(),
+      ...facts
+    };
+    await putConformed({
+      uuid,
+      id,
+      kind: 'audio',
+      metadata: { ...metadata, filename: file.name },
+      media: mediaFacts(files, keepOriginal)
+    });
+    onStep?.('record');
+    return { status: 'complete', file: id, metadata };
+  } catch (error) {
+    // A crash cleans nothing: the next start does
+    if (!(error instanceof SimulatedCrash)) {
+      await MediaFiles.remove(uuid, id).catch(() => {});
+      await WaveformPeaks.remove(uuid, id).catch(() => {});
+    }
+    throw error;
+  }
 }
 
 export async function importVideo(file, uuid = getUuid()) {

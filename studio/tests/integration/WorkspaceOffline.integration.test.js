@@ -119,19 +119,19 @@ describe('Local projects', () => {
     expect(await Api.load()).toEqual({ ...snapshot('resaved'), hasVideo: false });
   });
 
-  it('imports audio metadata without full decoding and keeps the original file locally', async () => {
+  it('imports audio without the browser decoding it, and keeps the original file locally', async () => {
     const buffer = new AudioBuffer({ length: 8000, sampleRate: 8000, numberOfChannels: 1 });
     const file = new File([audioBufferToWavBlob(buffer)], 'Song.wav', { type: 'audio/wav' });
-    const decode = vi.spyOn(AudioContext.prototype, 'decodeAudioData');
+    const decode = vi.spyOn(BaseAudioContext.prototype, 'decodeAudioData');
     const stages = vi.fn();
 
     const result = await LocalMedia.importAudio(file, 'first', stages);
 
     expect(result.metadata.duration).toBeCloseTo(1000);
-    expect(stages.mock.calls.map(([stage]) => stage)).toEqual(['reading', 'saving']);
+    expect(stages.mock.calls.map(([stage]) => stage)).toEqual(['decoding', 'saving']);
     expect(decode).not.toHaveBeenCalled();
-    const saved = await LocalMedia.get('first', result.file);
-    expect(new Uint8Array(await saved.blob.arrayBuffer())).toEqual(
+    const saved = await LocalMedia.audioFile('first', result.file);
+    expect(new Uint8Array(await saved.arrayBuffer())).toEqual(
       new Uint8Array(await file.arrayBuffer())
     );
     expect(fetch).not.toHaveBeenCalled();

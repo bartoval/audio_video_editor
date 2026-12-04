@@ -2,7 +2,7 @@
  * LibraryPlayback - plays library files, shown on their row and in the mini player
  */
 import LibraryPlaybackEngine from '../LibraryPlaybackEngine';
-import { audioRecord } from '../../../services/local/LocalMedia';
+import { conformedAudio } from '../../../services/local/LocalMedia';
 import * as WaveformPeaks from '../../../services/local/WaveformPeaks';
 import { getUuid } from '../../../services/workspace';
 
@@ -54,14 +54,12 @@ export default class LibraryPlayback {
         this.#view?.showMiniPlayer(item?.name || 'Unknown');
         this.#view?.updateMiniPlayerState(true);
 
-        // Stored peaks draw at once; without them the file is decoded once and its
-        // peaks kept, so the next play is immediate. No peaks: the file cannot be decoded.
+        // The import stored its peaks; without them they are read from its conformed copy
+        // once and kept. None for an audio not moved to its files yet.
         const uuid = getUuid();
-        const peaks = await WaveformPeaks.ensure(
-          uuid,
-          id,
-          async () => (await audioRecord(uuid, id))?.blob
-        ).catch(() => null);
+        const peaks = await WaveformPeaks.ensure(uuid, id, () => conformedAudio(uuid, id)).catch(
+          () => null
+        );
 
         if (this.#currentPlayingId !== id) {
           return;

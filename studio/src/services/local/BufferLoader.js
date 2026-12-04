@@ -2,6 +2,7 @@
 
 import { getUuid } from '../workspace';
 import * as LocalMedia from './LocalMedia';
+import * as MediaFiles from './MediaFiles';
 import * as WaveformPeaks from './WaveformPeaks';
 import {
   audioBufferToWavBlob,
@@ -17,16 +18,28 @@ import {
  * @implements {AudioLoader}
  */
 export default class BufferLoader {
-  /** @param {string} idTrack */
+  /**
+   * A whole audio at the project's rate: its conformed copy read as it is (ADR 016), or, for an
+   * audio not moved to its files yet, its blob decoded as before
+   * @param {string} idTrack
+   */
   async loadFromCache(idTrack) {
     const workspaceUuid = getUuid();
     const record = await LocalMedia.audioRecord(workspaceUuid, idTrack);
 
-    if (!record?.blob) {
-      return null;
+    if (record?.media) {
+      const { channels, frames, rate } = record.media;
+      const planes = await MediaFiles.readConformed(workspaceUuid, idTrack, channels);
+      const buffer = new AudioBuffer({
+        length: frames,
+        numberOfChannels: channels,
+        sampleRate: rate
+      });
+      planes.forEach((plane, channel) => buffer.copyToChannel(plane, channel));
+      return buffer;
     }
 
-    return blobToAudioBuffer(record.blob);
+    return record?.blob ? blobToAudioBuffer(record.blob) : null;
   }
 
   /**

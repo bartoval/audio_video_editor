@@ -127,13 +127,13 @@ async function engineRun(engine, { onProgress, signal }) {
  */
 export async function separateAudio(item, { engine = 'browser', onProgress, signal } = {}) {
   const uuid = getUuid();
-  const record = await LocalMedia.audioRecord(uuid, item.id);
-  if (!record?.blob) throw new Error(LABEL.AUDIO_MISSING);
+  const audio = await LocalMedia.audioFile(uuid, item.id);
+  if (!audio) throw new Error(LABEL.AUDIO_MISSING);
 
   const run = await engineRun(engine, { onProgress, signal });
   signal?.throwIfAborted();
 
-  const { channels, sampleRate } = await decodeAtOwnRate(record.blob);
+  const { channels, sampleRate } = await decodeAtOwnRate(audio);
   const name = item.name || 'audio';
   // The previous separation's files: the library has its own copies by now
   await clearTempFiles();
@@ -150,12 +150,14 @@ export async function separateAudio(item, { engine = 'browser', onProgress, sign
     for (const [index, file] of files.entries()) {
       const wav = await file.finish();
       const label = LABEL.STEM_NAMES[STEMS[index]];
-      // Marked as a stem: the library offers no separation of a stem
+      // Marked as a stem: the library offers no separation of a stem. Made here, it is kept
+      // conformed only, at the project's rate (ADR 016)
       await LocalMedia.importAudio(
         new File([wav], `${name} – ${label}.wav`, { type: 'audio/wav' }),
         uuid,
         undefined,
-        { stem: STEMS[index], stemOf: item.id }
+        { stem: STEMS[index], stemOf: item.id },
+        { keepOriginal: false }
       );
     }
     imported = true;

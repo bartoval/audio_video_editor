@@ -4,14 +4,13 @@
  * WaveformPeaks - stores the min/max peaks of each audio file (original or derived),
  * so waveforms are drawn without decoding the file again.
  *
- * Peaks are derived data: when missing they are rebuilt from the audio, either from a
- * buffer that is already decoded (saveFromBuffer) or by decoding the file once (ensure).
- * Decoding for peaks runs one file at a time to bound memory.
+ * Peaks are made by the import, in its pass over the audio (ADR 016). When missing they are
+ * rebuilt without decoding: from a buffer already in memory (saveFromBuffer) or from the
+ * conformed copy (ensure), one file at a time to bound memory.
  */
 
 import IndexedDB, { STORES } from './IndexedDB';
-import { computePeaksFromBuffer } from '../../lib/audio/peaks';
-import { decode } from '../../lib/audio/engine';
+import { computePeaks, computePeaksFromBuffer } from '../../lib/audio/peaks';
 
 /** @typedef {import('../../lib/audio/peaks').Peaks} Peaks */
 
@@ -23,8 +22,8 @@ const memory = new Map();
 /** @type {Map<string, Promise<Peaks | null>>} */
 const inFlight = new Map();
 
-/** @type {Promise<unknown>} serializes decoding */
-let decodeQueue = Promise.resolve();
+/** @type {Promise<unknown>} one conformed copy read at a time */
+let readQueue = Promise.resolve();
 
 const keyFor = (uuid, id) => `${uuid}:${id}`;
 const db = () => IndexedDB.getInstance();
@@ -141,13 +140,22 @@ export function saveFromBuffer(uuid, id, audioBuffer) {
 }
 
 /**
- * Peaks of a file, decoding it once when they are missing.
+ * Store the peaks the import made
  * @param {string} uuid
  * @param {string} id
- * @param {() => Blob | null | undefined | Promise<Blob | null | undefined>} getBlob
+ * @param {Peaks} peaks
+ */
+export const save = (uuid, id, peaks) => persist(uuid, id, peaks);
+
+/**
+ * Peaks of a file, read from its conformed copy once when they are missing; none for an audio
+ * not moved to it yet
+ * @param {string} uuid
+ * @param {string} id
+ * @param {() => Promise<{ sampleRate: number, channels: Float32Array[] } | null>} readAudio
  * @returns {Promise<Peaks | null>}
  */
-export function ensure(uuid, id, getBlob) {
+export function ensure(uuid, id, readAudio) {
   const key = keyFor(uuid, id);
   const running = inFlight.get(key);
 
@@ -162,18 +170,19 @@ export function ensure(uuid, id, getBlob) {
       return stored;
     }
 
-    const decoded = decodeQueue.then(async () => {
-      const blob = await getBlob();
+    const read = readQueue.then(async () => {
+      const audio = await readAudio();
 
-      if (!blob) {
+      if (!audio) {
         return null;
       }
 
-      return persist(uuid, id, await computePeaksFromBuffer(await decode(blob)));
+      const { channels, sampleRate } = audio;
+      return persist(uuid, id, computePeaks(channels, channels[0].length, sampleRate));
     });
-    decodeQueue = decoded.catch(() => {});
+    readQueue = read.catch(() => {});
 
-    return decoded;
+    return read;
   })().finally(() => inFlight.delete(key));
 
   inFlight.set(key, job);
@@ -196,5 +205,5 @@ export async function remove(uuid, id) {
 export function clearMemory() {
   memory.clear();
   inFlight.clear();
-  decodeQueue = Promise.resolve();
+  readQueue = Promise.resolve();
 }

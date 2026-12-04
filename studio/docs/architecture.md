@@ -9,7 +9,8 @@ Where state lives and how the parts talk. Why: [adr/](adr/).
 | `src/project/` | the project: rows, clips, markers, bpm, video facts | commands (`project.execute`, `project.transaction`), undoable |
 | `store/uiStore` | session: active tool, snap, SuperZoom, toasts | store actions |
 | `lib/MasterClock` | time, playing, length; `playbackStore` mirrors it and owns the loop | `PlaybackController` |
-| IndexedDB (`services/local/`) | saved projects, audio, renders, peaks, thumbnails | Save (`api.backup`); the video file's `videoInfo` on import and delete |
+| IndexedDB (`services/local/`) | saved projects, audio records, renders, peaks, thumbnails, the video file | Save (`api.backup`); the video file's `videoInfo` on import and delete |
+| OPFS (`services/local/MediaFiles.js`) | each audio's original and conformed copy (float32, 48 kHz), ADR 016 | The import (`conform.worker.js`), files first and the record last |
 
 ## Flow
 

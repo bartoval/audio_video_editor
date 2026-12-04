@@ -21,14 +21,15 @@ export default defineConfig({
           browser: 'chromium',
           provider: playwright({ launchOptions: executablePath ? { executablePath } : {} })
         },
-        // The module's goldens must be the same bytes in Firefox; what it decodes for the import
-        // (ADR 016)
+        // The module's goldens must be the same bytes in Firefox; what it decodes for the import,
+        // and the import itself (ADR 016)
         {
           browser: 'firefox',
           provider: playwright(),
           include: [
             'tests/integration/ModuleGoldens.integration.test.js',
-            'tests/integration/ImportDecode.integration.test.js'
+            'tests/integration/ImportDecode.integration.test.js',
+            'tests/integration/MediaImport.integration.test.js'
           ]
         }
       ]
