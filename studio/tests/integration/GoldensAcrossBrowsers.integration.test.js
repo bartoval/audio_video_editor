@@ -60,10 +60,13 @@ describe.runIf(import.meta.env.VITE_GOLDENS_ACROSS)('goldens across browsers', (
         }
 
         const reference = fromBase64(await commands.readFile(path));
-        let largest = 0;
+        // The largest difference, and where: a start, an edge or all along tell different causes
+        let largest = { difference: 0, seconds: 0 };
         channels.forEach((data, channel) => {
           for (let i = 0; i < data.length; i++) {
-            largest = Math.max(largest, Math.abs(data[i] - reference[channel * data.length + i]));
+            const difference = Math.abs(data[i] - reference[channel * data.length + i]);
+            if (difference > largest.difference)
+              largest = { difference, seconds: (i / data.length) * 2.5 };
           }
         });
         report[`${name}/${id}`] = largest;

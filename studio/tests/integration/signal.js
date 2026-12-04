@@ -1,6 +1,6 @@
 /**
- * Signal measures for the audio tests: a power spectrum (radix-2 FFT, Blackman–Harris window)
- * and the power around a frequency.
+ * Signal measures for the audio tests: a power spectrum (radix-2 FFT, Blackman–Harris window),
+ * the power around a frequency, and the frequency response of an impulse response.
  */
 
 /** In-place complex FFT of a power-of-two length */
@@ -59,13 +59,38 @@ export const powerAround = (power, frequency, sampleRate, width = 6) => {
   const length = (power.length - 1) * 2;
   const center = Math.round((frequency * length) / sampleRate);
   let sum = 0;
-  for (let bin = Math.max(0, center - width); bin <= Math.min(power.length - 1, center + width); bin++) {
+  for (
+    let bin = Math.max(0, center - width);
+    bin <= Math.min(power.length - 1, center + width);
+    bin++
+  ) {
     sum += power[bin];
   }
   return sum;
 };
 
 /** Total power, without DC */
-export const totalPower = power => power.reduce((sum, value, bin) => (bin > 3 ? sum + value : sum), 0);
+export const totalPower = power =>
+  power.reduce((sum, value, bin) => (bin > 3 ? sum + value : sum), 0);
 
 export const db = ratio => 10 * Math.log10(ratio);
+
+/**
+ * The gain of a filter at each frequency, in dB, from its impulse response (no window: the
+ * response has decayed within `length`)
+ * @param {Float32Array} samples
+ * @param {{ start: number, length: number, frequencies: number[], sampleRate: number }} range
+ */
+export function responseDb(samples, { start, length, frequencies, sampleRate }) {
+  const re = Float64Array.from({ length }, (_, i) => samples[start + i] ?? 0);
+  const im = new Float64Array(length);
+  fft(re, im);
+  return frequencies.map(frequency => {
+    // Between two bins: their magnitudes, interpolated
+    const position = (frequency * length) / sampleRate;
+    const bin = Math.floor(position);
+    const magnitude = index => Math.hypot(re[index], im[index]);
+    const value = magnitude(bin) + (magnitude(bin + 1) - magnitude(bin)) * (position - bin);
+    return 20 * Math.log10(value);
+  });
+}
