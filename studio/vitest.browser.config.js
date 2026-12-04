@@ -16,8 +16,18 @@ export default defineConfig({
     browser: {
       enabled: true,
       headless: true,
-      provider: playwright({ launchOptions: executablePath ? { executablePath } : {} }),
-      instances: [{ browser: 'chromium' }]
+      instances: [
+        {
+          browser: 'chromium',
+          provider: playwright({ launchOptions: executablePath ? { executablePath } : {} })
+        },
+        // The module's goldens must be the same bytes in Firefox (ADR 016)
+        {
+          browser: 'firefox',
+          provider: playwright(),
+          include: ['tests/integration/ModuleGoldens.integration.test.js']
+        }
+      ]
     },
     include: ['tests/integration/**/*.test.js'],
     setupFiles: ['./tests/integration/setup.js'],

@@ -13,30 +13,10 @@
 import { describe, it, expect } from 'vitest';
 import { mix } from '../../src/project/mix';
 import { createEngine } from '../../src/lib/audio/engine';
-import { FIXTURES, LIBRARY } from './goldenFixtures';
+import { FIXTURES, LIBRARY, digest } from './goldenFixtures';
 
 /** The export's engine, reading the fixtures' library: nothing stored, nothing rendered */
 const engine = createEngine({ loader: { loadFromCache: async id => LIBRARY[id] ?? null } });
-
-/** What the snapshot keeps of a mix */
-const digest = async mix => {
-  const channels = Array.from({ length: mix.numberOfChannels }, (_, index) =>
-    mix.getChannelData(index)
-  );
-  const samples = new Float32Array(mix.length * channels.length);
-  channels.forEach((data, index) => samples.set(data, index * mix.length));
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', samples));
-  const peak = samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
-  const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
-
-  return {
-    sha256: Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join(''),
-    length: mix.length,
-    channels: mix.numberOfChannels,
-    peak: Number(peak.toFixed(6)),
-    rms: Number(rms.toFixed(6))
-  };
-};
 
 /** The export's render of a project, 2.5 s long */
 const render = project => engine.renderOffline(mix(project), { end: 2.5 });

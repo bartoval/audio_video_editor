@@ -100,9 +100,10 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('studio/package-lock.json') }}
 
-      - name: Install Chromium
+      # Firefox checks that the mixer module's goldens are the same bytes there (ADR 016)
+      - name: Install Chromium and Firefox
         working-directory: studio
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium firefox
 
       - name: Run integration tests
         working-directory: studio

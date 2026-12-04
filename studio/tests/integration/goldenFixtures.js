@@ -1,6 +1,7 @@
 /**
- * The golden renders' fixtures (ADR 015, section 5): a library made in the test and projects
- * that use it. Shared by the goldens and their check in other browsers.
+ * The golden renders' fixtures (ADR 015, section 5): a library made in the test, projects that
+ * use it and what a snapshot keeps of a render. Shared by both engines' goldens and their check
+ * in other browsers.
  */
 import { createClip } from '../../src/project';
 import { createEq } from '../../src/project/eq';
@@ -41,6 +42,26 @@ export const LIBRARY = {
   'clicks.wav': makeAudio(2, 2, (channel, index) =>
     index % (RATE / 4) === 0 ? (channel ? -0.9 : 0.9) : 0
   )
+};
+
+/** What the snapshot keeps of a mix */
+export const digest = async mix => {
+  const channels = Array.from({ length: mix.numberOfChannels }, (_, index) =>
+    mix.getChannelData(index)
+  );
+  const samples = new Float32Array(mix.length * channels.length);
+  channels.forEach((data, index) => samples.set(data, index * mix.length));
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', samples));
+  const peak = samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+  const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+
+  return {
+    sha256: Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join(''),
+    length: mix.length,
+    channels: mix.numberOfChannels,
+    peak: Number(peak.toFixed(6)),
+    rms: Number(rms.toFixed(6))
+  };
 };
 
 const project = clips => ({
