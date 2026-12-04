@@ -35,6 +35,16 @@ import { RINGS_HEAD, RING_HEADER } from './module.js';
  * @property {number} count - frames
  */
 
+/**
+ * How the reader reads files, from what this browser has: read-only sync access handles that
+ * several can hold on one file, else getFile() and a slice read with FileReaderSync, which do
+ * not wait for the page's thread; a slice's arrayBuffer() only last (in Firefox it waits for it)
+ * @param {{ sharedHandles: boolean, fileReaderSync: boolean }} has
+ * @returns {'sync' | 'reader' | 'slice'}
+ */
+export const readMethod = ({ sharedHandles, fileReaderSync }) =>
+  sharedHandles ? 'sync' : fileReaderSync ? 'reader' : 'slice';
+
 /** How many rings the pool has */
 export const ringCount = (/** @type {WebAssembly.Memory} */ memory, /** @type {number} */ rings) =>
   Atomics.load(new Int32Array(memory.buffer, rings, 3), 0);

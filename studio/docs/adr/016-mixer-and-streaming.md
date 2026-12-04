@@ -79,7 +79,7 @@ Busy: share of the block's 2.67 ms, mean of 60 s. Every realtime run (headless a
 - **The pool** starts at 32 rings and grows by 16 or more when `status` says voices wanted one: in place when the memory has room, else the mixer is rebuilt with more while stopped. Until then those voices are silent, and fade in.
 - **The reader** is a worker. It takes one read per ring at a time, the rings with the least ahead first.
   - It wakes at once on a request (the mixer notifies a word the reader waits on with `Atomics.waitAsync`) and every 10 ms, to refill the sliding rings.
-  - It reads without an exclusive lock, by the way measured fastest that does not wait for the page: read-only sync access handles in Chromium; `getFile()` and a slice read with `FileReaderSync` in Firefox, whose `slice().arrayBuffer()` is served only when the page's thread is free (0 of 30 requests while the page was busy). `slice().arrayBuffer()` is the fallback.
+  - It reads without an exclusive lock, by the way measured fastest that does not wait for the page: read-only sync access handles in Chromium; `getFile()` and a slice read with `FileReaderSync` in Firefox, whose `slice().arrayBuffer()` is served only when the page's thread is free (0 of 30 requests while the page was busy). Elsewhere the same order: sync access handles where two read-only ones open on one file, else `FileReaderSync`, and `slice().arrayBuffer()` only last.
   - A new request has its first frames in about 1 ms (median 0.6 to 1.0 ms, worst 1.7 ms, the page idle or busy).
 - **Parameters**, measured with a hook that stalls the reader (`docs/bench/audio-engine.md`):
 

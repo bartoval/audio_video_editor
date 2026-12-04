@@ -17,7 +17,7 @@
  * { type: 'forget', index }; and, for tests, { type: 'stall', ms }: nothing is read for that long.
  * To the page: { type: 'failed', index, message } when a source cannot be read.
  */
-import { createRingFiller, wakeView } from './rings.js';
+import { createRingFiller, readMethod, wakeView } from './rings.js';
 
 /**
  * @typedef {{ onmessage: ((event: MessageEvent) => void) | null,
@@ -171,9 +171,9 @@ async function loop(mine) {
 scope.onmessage = async ({ data }) => {
   if (data.type === 'start') {
     const mine = ++run;
-    if (data.method) method = data.method;
-    else if (await sharedHandles()) method = 'sync';
-    else method = SyncReader ? 'reader' : 'slice';
+    method =
+      data.method ??
+      readMethod({ sharedHandles: await sharedHandles(), fileReaderSync: Boolean(SyncReader) });
     if (mine !== run) return;
     filler = createRingFiller(data.memory, data.rings, {
       lowWater: data.lowWater,
