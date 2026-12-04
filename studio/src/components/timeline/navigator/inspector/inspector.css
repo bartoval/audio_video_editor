@@ -22,9 +22,9 @@
   opacity: 0;
   visibility: hidden;
   transition:
-    opacity 0.2s ease,
-    visibility 0.2s ease,
-    transform 0.2s ease;
+    opacity var(--motion-base) var(--ease-enter),
+    visibility var(--motion-base) var(--ease-enter),
+    transform var(--motion-base) var(--ease-enter);
   transform: translateY(10px);
 }
 
@@ -87,7 +87,7 @@
   color: var(--text-subtle);
   cursor: pointer;
   font-size: var(--font-size-3);
-  transition: background-color 0.15s ease;
+  transition: background-color var(--motion-fast) var(--ease-enter);
 }
 
 .inspector-close:hover {

@@ -102,8 +102,8 @@
   will-change: transform;
   contain: layout style;
   transition:
-    opacity 0.15s ease,
-    transform 0.15s ease;
+    opacity var(--motion-fast) var(--ease-enter),
+    transform var(--motion-fast) var(--ease-enter);
 }
 
 /* ============================================================================
@@ -126,8 +126,8 @@
   border-radius: var(--radius-2);
   box-shadow: none;
   transition:
-    border-color 0.2s ease,
-    box-shadow 0.2s ease;
+    border-color var(--motion-base) var(--ease-enter),
+    box-shadow var(--motion-base) var(--ease-enter);
 }
 
 .track-content:hover:not(.is-selected) {
@@ -166,7 +166,7 @@ body.tool-delete .track-content:hover {
 
 .zone-content .controller {
   position: absolute;
-  transition: opacity 0.25s ease-out;
+  transition: opacity var(--motion-base) var(--ease-enter);
 }
 
 .zone-content .hook-move {
@@ -184,9 +184,9 @@ body.tool-delete .track-content:hover {
   height: 22px;
   cursor: ew-resize;
   transition:
-    background-color 0.15s ease,
-    opacity 0.15s ease,
-    transform 0.15s ease;
+    background-color var(--motion-fast) var(--ease-enter),
+    opacity var(--motion-fast) var(--ease-enter),
+    transform var(--motion-fast) var(--ease-enter);
   box-shadow: none;
   background-image: none;
 }
@@ -245,7 +245,7 @@ body.tool-delete .track-content:hover {
   cursor: ew-resize;
   z-index: 30;
   opacity: 0.85;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--motion-fast) var(--ease-enter);
 }
 
 .track-content:not(.is-selected) .fade-handle {
@@ -330,7 +330,7 @@ body.tool-delete .track-content:hover {
   border-radius: var(--radius-2);
   box-shadow: var(--elevation-3);
   pointer-events: none;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--motion-fast) var(--ease-enter);
   max-width: 340px;
   z-index: 1000;
 }
@@ -380,7 +380,7 @@ body.tool-delete .track-content:hover {
   right: 0;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--motion-fast) var(--ease-enter);
   z-index: 100;
 }
 
@@ -422,7 +422,7 @@ body.tool-delete .track-content:hover {
 
 .stretch-info-overlay.visible {
   display: block;
-  animation: stretchInfoFadeIn 0.15s ease-out;
+  animation: stretchInfoFadeIn var(--motion-fast) var(--ease-enter);
 }
 
 @keyframes stretchInfoFadeIn {
@@ -482,12 +482,12 @@ body.tool-delete .track-content:hover {
 .stretch-info-overlay .stretch-progress-fill {
   height: 100%;
   background: var(--accent-default);
-  transition: width 0.1s ease;
+  transition: width var(--motion-fast) var(--ease-enter);
 }
 
 .zone-content .hide-animated {
   opacity: 0;
-  transition: opacity 0.25s ease-in;
+  transition: opacity var(--motion-base) var(--ease-exit);
 }
 
 /* Track Label - absolute positioning, updated via JS */
@@ -558,7 +558,7 @@ body.tool-delete .track-content:hover {
 
   position: absolute;
   top: 0;
-  transition: opacity 0.2s ease;
+  transition: opacity var(--motion-base) var(--ease-enter);
 }
 
 /* A clip's waveform being prepared: the skeleton of ui/waveform, outlined */

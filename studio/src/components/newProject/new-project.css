@@ -1,7 +1,7 @@
-/* New project: a name and two kinds to choose from. The dialog rises in, the kinds follow it
-   one after the other; the kind under the pointer lifts, the chosen one glows. */
+/* New project: a name and the kinds to choose from. The dialog rises in with its kinds; the
+   kind under the pointer lifts, the chosen one glows. */
 .new-project-dialog[open] {
-  animation: new-project-in 0.36s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+  animation: new-project-in var(--motion-slow) var(--ease-enter) both;
 }
 
 @keyframes new-project-in {
@@ -49,12 +49,11 @@
   border-radius: var(--radius-4);
   cursor: pointer;
   transition:
-    transform 0.2s ease,
-    border-color 0.2s ease,
-    background-color 0.2s ease,
-    box-shadow 0.2s ease;
-  animation: project-kind-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
-  animation-delay: calc(140ms + var(--index, 0) * 90ms);
+    transform var(--motion-base) var(--ease-enter),
+    border-color var(--motion-base) var(--ease-enter),
+    background-color var(--motion-base) var(--ease-enter),
+    box-shadow var(--motion-base) var(--ease-enter);
+  animation: project-kind-in var(--motion-slow) var(--ease-enter) both;
 }
 
 @keyframes project-kind-in {
@@ -96,8 +95,8 @@
   border-radius: var(--radius-full);
   box-shadow: var(--kind-icon-shadow);
   transition:
-    transform 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.4),
-    color 0.2s ease;
+    transform var(--motion-slow) var(--ease-enter),
+    color var(--motion-base) var(--ease-enter);
 }
 
 .project-kind:hover .project-kind__icon {

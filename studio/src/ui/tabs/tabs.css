@@ -24,8 +24,8 @@
 /* Animate moves only: the first placement is not a move */
 .tabs--ready .tabs__indicator {
   transition:
-    transform 0.22s cubic-bezier(0.3, 0.7, 0.4, 1),
-    width 0.22s cubic-bezier(0.3, 0.7, 0.4, 1);
+    transform var(--motion-base) var(--ease-enter),
+    width var(--motion-base) var(--ease-enter);
 }
 
 .tabs__tab {
@@ -45,8 +45,8 @@
   font-weight: 500;
   cursor: pointer;
   transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
+    background-color var(--motion-fast) var(--ease-enter),
+    color var(--motion-fast) var(--ease-enter);
 }
 
 /* Hover: a soft fill, unlike the raised indicator of the selected tab */

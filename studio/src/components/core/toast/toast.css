@@ -25,8 +25,8 @@
   transform: translateY(8px) scale(0.98);
   pointer-events: none;
   transition:
-    opacity 0.18s ease,
-    transform 0.18s ease;
+    opacity var(--motion-fast) var(--ease-enter),
+    transform var(--motion-fast) var(--ease-enter);
 }
 
 .app-toast.is-visible {
@@ -86,6 +86,6 @@
 @media (prefers-reduced-motion: reduce) {
   .app-toast {
     transform: none;
-    transition: opacity 0.18s ease;
+    transition: opacity var(--motion-fast) var(--ease-enter);
   }
 }

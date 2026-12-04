@@ -12,8 +12,8 @@
   border: 1px solid transparent;
   border-radius: var(--radius-full);
   transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
+    border-color var(--motion-fast) var(--ease-enter),
+    box-shadow var(--motion-fast) var(--ease-enter);
 }
 
 .input,

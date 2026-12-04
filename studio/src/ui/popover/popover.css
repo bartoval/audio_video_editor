@@ -7,7 +7,7 @@
 }
 
 .popover:popover-open {
-  animation: popover-in 0.12s ease;
+  animation: popover-in var(--motion-fast) var(--ease-enter);
 }
 
 @keyframes popover-in {

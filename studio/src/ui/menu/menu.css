@@ -23,8 +23,8 @@
   text-align: left;
   cursor: pointer;
   transition:
-    background-color 0.1s ease,
-    color 0.1s ease;
+    background-color var(--motion-fast) var(--ease-enter),
+    color var(--motion-fast) var(--ease-enter);
 }
 
 .menu__item:hover:not(:disabled),

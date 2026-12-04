@@ -24,7 +24,7 @@
 .progress::-webkit-progress-value {
   background: var(--progress-color);
   border-radius: inherit;
-  transition: width 0.2s ease;
+  transition: width var(--motion-base) var(--ease-enter);
 }
 
 .progress::-moz-progress-bar {
