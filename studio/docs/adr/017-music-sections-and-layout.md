@@ -66,6 +66,13 @@ The rest of this ADR describes Production. Recording and MIDI come later, also i
 - **Separating stems** shows its progress on the clip while work goes on. The stems land aligned with the original, one row and one bus each; the original stays, muted, on the row above as the reference (Solo compares it with the stems' mix). Advanced adds a **Residual** stem: the original minus the sum of the stems, so nothing the separation missed is lost.
 - **Sends** come from a clip or a bus: **+ Send** in the Inspector's Output picks a return bus, or **New return** (Reverb, Delay) creates the return bus, its effect and a send at −12 dB in one step. The send level is in the Inspector and, in Advanced, in the strip; pre or post fader is Advanced. Return buses sit before Master in the Mixer.
 
+### 3b. Automation
+
+- A clip's lane opens under the clip and moves with it (the rows below move down, on request only); a bus has no row, so its lanes sit in a fixed area at the bottom of the timeline, on the same time scale. One lane per object at a time; its header picks the parameter.
+- A lane is opened from the **automate** mark next to a value in the Inspector (Advanced), or appears with its points after an edit in a range (ADR 016).
+- Click adds a point; dragging moves it (time and value, snapped to the grid, Shift for fine); a rectangle selects points; Delete removes them. Each drag is one command on release, one undo step, not through Apply: `clip.setAutomation` and `bus.setAutomation { id, param, points }`.
+- Writing automation by moving a control while playing comes later.
+
 ### 4. Montage: transitions and loudness
 
 - The drawer holds **Transitions** (for each pair of songs that touch: cut, crossfade with length and curve, or gap) and **Loudness per song** (integrated, against a target).

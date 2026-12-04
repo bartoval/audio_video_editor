@@ -17,7 +17,7 @@ What a user does end to end in a Production project, and whether the design cove
 | | X2 | EQ and dynamics on a clip | ✔ | |
 | | X3 | Fix one moment | ✔ | |
 | | X4 | A shared reverb (send and return) | ✔ | |
-| | X5 | Automation | ◐ | drawing and editing points |
+| | X5 | Automation | ✔ | |
 | Mastering | MA1 | The Master chain (EQ, compressor, limiter) | ✖ | |
 | | MA2 | Compare with a reference | ◐ | loading the reference behind Ref |
 | | MA3 | Level the songs | ✔ | |
