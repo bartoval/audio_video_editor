@@ -6,7 +6,7 @@
  * layout mirrors dsp/src/abi.h; ABI_VERSION must equal the module's.
  */
 
-export const ABI_VERSION = 3;
+export const ABI_VERSION = 4;
 export const BLOCK = 128;
 
 export const RECORD = Object.freeze({
@@ -360,17 +360,18 @@ export const sourceRecord = (slot, address, channels, frames, ready) =>
 
 /**
  * A voice's audio read through rings from a source (a file the reader knows by this index);
- * null: it has none yet
+ * null: it has none yet, or, `missing`, none will come (a play does not wait for it)
  * @param {number} slot
  * @param {number | null} source
+ * @param {boolean} [missing]
  */
-export const ringSourceRecord = (slot, source) =>
+export const ringSourceRecord = (slot, source, missing = false) =>
   record(RECORD.VOICE_SOURCE, slot, [
     0,
     0,
     0,
     source === null ? 0 : source + 1,
-    0,
+    source === null && missing ? 1 : 0,
     source === null ? 0 : 1
   ]);
 

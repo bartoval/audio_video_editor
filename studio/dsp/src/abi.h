@@ -7,7 +7,7 @@
 
 namespace mixer {
 
-constexpr int32_t ABI_VERSION = 3;
+constexpr int32_t ABI_VERSION = 4;
 
 constexpr int BLOCK = 128;
 constexpr int MAX_VOICES = 1024;
@@ -34,7 +34,8 @@ enum RecordType : uint32_t {
                       // v2: kept behind the playhead in a sliding ring
   VOICE_SOURCE = 10,  // v0: address (a source in memory), v1: its channels (1 to 8), v2: its frames,
                       // v3: source index + 1 when it is read through rings (0: in memory),
-                      // v5: 1 when its audio is there
+                      // v4: 1 when its audio will not come (missing, unreadable): a play does
+                      // not wait for it, v5: 1 when its audio is there
   VOICE_PLACE = 11,   // v0: timeline start s, v1: first frame in its audio, v2: frames it plays,
                       // v3: duration s (its fades), v4: 1 muted, v5: its place in the sum (clip-id rank)
   VOICE_MIX = 12,     // v0: gain, v1: pan

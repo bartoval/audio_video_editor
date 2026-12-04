@@ -6,6 +6,7 @@
  * - A reader stalled for 200 ms is absorbed; stalled for 3 s it starves the mixer, which fades
  *   out and back in: no step steeper than the signal's own slope (as C3 measures clicks). Which
  *   stalls in between are absorbed says what the low-water mark buys.
+ * - A clip whose audio is not on this device does not hold a play.
  * - How long a new request takes to be served by each way of reading (read-only sync access
  *   handles, getFile and a slice read with FileReaderSync, or its arrayBuffer), with the page
  *   idle and busy: the reader's choice must not wait for the page. Numbers in
@@ -222,6 +223,36 @@ describe(`rings, in ${browser}`, () => {
     expect(starved['1000 ms']).toBe(0);
     expect(starved['2500 ms']).toBeGreaterThan(0);
     measures['starved frames by stall'] = starved;
+  });
+
+  it('starts at once when a clip has no audio on this device', { timeout: 30000 }, async () => {
+    const engine = createEngine({ loader, mixer: true });
+    const fixture = project({ audioId: 'sine.wav', start: 0, source: { start: 0, end: 30 } });
+    fixture.clips.gone = createClip({
+      id: 'gone',
+      rowId: 'r',
+      audioId: 'not-here.wav',
+      start: 0,
+      source: { start: 0, end: 30 }
+    });
+    engine.setMix(mix(fixture));
+    await ready(engine);
+    await new Promise(resolve => {
+      const check = status => status.clips.gone?.state === 'error' && resolve();
+      engine.status.subscribe(check);
+      check(engine.status.get());
+    });
+
+    // The first play also starts the mixer and its reader (about 1 s in Firefox): not timed
+    for (let play = 0; play < 4; play++) {
+      const asked = performance.now();
+      engine.play(play * 5);
+      while (engine.heardTime() === null) await wait(5);
+      // Not the 2 s a play gives audio that may still come (headless Firefox varies, up to 0.6 s)
+      if (play > 0) expect(performance.now() - asked).toBeLessThan(1000);
+      engine.pause(0);
+      await wait(100);
+    }
   });
 
   it('serves a new request within a few milliseconds', { timeout: 60000 }, async () => {

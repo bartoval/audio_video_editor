@@ -782,6 +782,8 @@ export class MixerEngine {
     const { id } = voice;
     if (this.#voices.get(id) !== voice) return;
     console.warn('[audio] Could not load a clip:', error);
+    // Nothing will come: a play starts without waiting for it
+    this.#send([ringSourceRecord(voice.slot, null, true)]);
     this.#setClip(id, {
       state: 'error',
       version: this.#status.clips[id]?.version ?? 0,
@@ -939,9 +941,11 @@ export class MixerEngine {
     );
     await this.#starting;
     this.#placeAll();
-    this.#voices.forEach(
-      voice => voice.file && this.#send([ringSourceRecord(voice.slot, voice.file.index)])
-    );
+    this.#voices.forEach(voice => {
+      if (voice.file) this.#send([ringSourceRecord(voice.slot, voice.file.index)]);
+      else if (this.#status.clips[voice.id]?.state === 'error')
+        this.#send([ringSourceRecord(voice.slot, null, true)]);
+    });
     if (!this.#playing)
       this.#send([
         record(RECORD.PAUSE, -1, [], toFrames(this.#position, audioContext().sampleRate))

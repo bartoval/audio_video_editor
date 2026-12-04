@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { AUDITION, BLOCK, TRANSPORT } from '../../src/lib/audio/mixer/module.js';
+import { AUDITION, BLOCK, TRANSPORT, ringSourceRecord } from '../../src/lib/audio/mixer/module.js';
 import { createRig } from './rig.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -77,6 +77,23 @@ describe('rings', () => {
     expect(left.at(-1)).toBe(0.5);
     expect(largestStep([0, ...left])).toBeLessThan(FADE_STEP(0.5));
     expect(blocks.at(-1).status.underruns).toBeGreaterThan(0);
+  });
+
+  it('waits for a voice whose audio is loading, not for one whose audio will not come', () => {
+    const rig = createRig(bytes);
+    const source = rig.addSource(2, 40000, level(0.5));
+    rig.voice(0, { source, start: 0, length: 40000 });
+    rig.voice(1, { source: null, start: 0, length: 40000 });
+    rig.play(0, 10 * BLOCK);
+    const waiting = rig.run(4);
+    expect(waiting.blocks.every(({ status }) => status.transport === TRANSPORT.WAITING)).toBe(true);
+
+    // Its audio is missing: the play starts at once, without it, and the other voice is heard
+    rig.send([ringSourceRecord(1, null, true)]);
+    const { blocks, left } = rig.run(4);
+    expect(blocks[0].status).toMatchObject({ transport: TRANSPORT.PLAYING, silenced: 0 });
+    expect(left.at(-1)).toBe(0.5);
+    expect(blocks.at(-1).status.underruns).toBe(0);
   });
 
   // A source of 8 channels has rings of a quarter of the frames (2048 here): narrower than this

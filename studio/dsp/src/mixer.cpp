@@ -32,6 +32,7 @@ struct Ramp {
 
 struct Voice {
   bool used, ready, muted, silenced;
+  bool missing;  // no audio, and none will come: a play does not wait for it
   uint32_t order;
   const float *data;       // a source in memory
   int32_t channels;
@@ -909,7 +910,7 @@ bool needed_at(const Voice &voice, int64_t from) {
 
 // The voice's audio for a play from `from` is there: in memory, or primed in its ring
 bool there(const Voice &voice, int64_t from) {
-  if (!voice.ready) return false;
+  if (!voice.ready) return voice.missing;
   if (!voice.source_ref) return true;
   Piece need[2];
   Place place = place_of(voice);
@@ -1017,6 +1018,7 @@ void apply_voice(Voice &voice, const Record &record, bool is_audition) {
                                                  : static_cast<int32_t>(v[1]));
       voice.frames = static_cast<int64_t>(v[2]);
       voice.ready = ready;
+      voice.missing = !ready && v[4] != 0;
       // Audio arriving during a play fades in where the play is
       ramp_to(voice.presence, ready && !voice.muted ? 1 : 0,
               sounding(voice, is_audition) ? declick_frames : 0);
