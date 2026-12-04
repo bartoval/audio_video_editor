@@ -52,7 +52,9 @@ test('the build plays a clip through the mixer', async ({ page }) => {
     const connect = AudioNode.prototype.connect;
     AudioNode.prototype.connect = function (target, ...rest) {
       const result = connect.call(this, target, ...rest);
-      if (target instanceof AudioDestinationNode && this !== window.__analyser) {
+      // The speakers only: an offline render's nodes cannot reach a live context's analyser
+      const live = target instanceof AudioDestinationNode && target.context instanceof AudioContext;
+      if (live && this !== window.__analyser) {
         window.__analyser ??= target.context.createAnalyser();
         connect.call(this, window.__analyser);
       }
