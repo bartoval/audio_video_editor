@@ -122,7 +122,7 @@ EXPORT(fx_render) uintptr_t fx_render(double from, double seconds) {
   for (int s = 0; s < SOURCES; s++) sources[s] = make_source(s, s == 5 ? 1 : 2, lengths[s]);
 
   // The plan: one group, as a whole plan is loaded
-  Record *plan = static_cast<Record *>(take(sizeof(Record) * (2 + COUNT * 9)));
+  Record *plan = static_cast<Record *>(take(sizeof(Record) * (3 + COUNT * 9)));
   int n = 0;
   plan[n++] = make(mixer::EDGE, -1, 0.004);
   for (int c = 0; c < COUNT; c++) {
@@ -150,6 +150,8 @@ EXPORT(fx_render) uintptr_t fx_render(double from, double seconds) {
       }
     }
   }
+  // A voice tapped (one with an EQ), so its meter runs too
+  plan[n++] = make(mixer::TAP, 3);
   plan[n++] = Record{mixer::PLAY, -1, frames_of(from), {0, 0, 0, 0, 0, 0}};
   mixer::apply(plan, static_cast<uint32_t>(n));
 

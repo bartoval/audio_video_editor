@@ -1,22 +1,32 @@
-// The fixture rendered by a native build (with ASan and UBSan): its raw output, to compare with
-// the WASM module's byte for byte (dsp/tests/mixer.test.js). Usage: native-fixture from0.raw inside.raw
+// The fixture rendered by a native build (with ASan and UBSan): its raw output and then its
+// meters' readings (<file>.meters), to compare with the WASM module's byte for byte
+// (dsp/tests/mixer.test.js). Usage: native-fixture from0.raw inside.raw
 #include <stdint.h>
 #include <stdio.h>
+
+#include "../../src/abi.h"
 
 extern "C" {
 uintptr_t fx_render(double from, double seconds);
 uint32_t fx_frames();
 void fx_release();
+uintptr_t mx_meters();
+}
+
+static int save(const char *path, const void *data, size_t bytes) {
+  FILE *file = fopen(path, "wb");
+  if (!file) return 1;
+  size_t written = fwrite(data, 1, bytes, file);
+  fclose(file);
+  return written == bytes ? 0 : 1;
 }
 
 static int write(const char *path, double from, double seconds) {
-  const float *data = reinterpret_cast<const float *>(fx_render(from, seconds));
-  uint32_t frames = fx_frames();
-  FILE *file = fopen(path, "wb");
-  if (!file) return 1;
-  size_t written = fwrite(data, sizeof(float), static_cast<size_t>(frames) * 2, file);
-  fclose(file);
-  return written == static_cast<size_t>(frames) * 2 ? 0 : 1;
+  const void *data = reinterpret_cast<const void *>(fx_render(from, seconds));
+  char meters[4096];
+  snprintf(meters, sizeof meters, "%s.meters", path);
+  return save(path, data, static_cast<size_t>(fx_frames()) * 2 * sizeof(float)) |
+         save(meters, reinterpret_cast<const void *>(mx_meters()), sizeof(mixer::Meters));
 }
 
 int main(int argc, char **argv) {

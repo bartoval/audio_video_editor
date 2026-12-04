@@ -33,7 +33,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.join(here, 'build');
 const wasm = path.join(here, '..', 'src', 'lib', 'audio', 'mixer', 'mixer.wasm');
 const resamplerWasm = path.join(here, '..', 'src', 'lib', 'audio', 'resampler', 'resampler.wasm');
-const sources = ['mixer.cpp', 'exports.cpp', 'fixture.cpp'].map(name =>
+const sources = ['mixer.cpp', 'loudness.cpp', 'exports.cpp', 'fixture.cpp'].map(name =>
   path.join(here, 'src', name)
 );
 

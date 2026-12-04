@@ -6,7 +6,7 @@
  * layout mirrors dsp/src/abi.h; ABI_VERSION must equal the module's.
  */
 
-export const ABI_VERSION = 4;
+export const ABI_VERSION = 5;
 export const BLOCK = 128;
 
 export const RECORD = Object.freeze({
@@ -29,8 +29,13 @@ export const RECORD = Object.freeze({
   PAUSE: 21,
   AUDITION_PLAY: 22,
   AUDITION_STOP: 23,
-  LOOP: 24
+  LOOP: 24,
+  METER: 25
 });
+
+/** The loudness meters (abi.h, Meters): the master's, then the tapped voice's */
+export const METER = Object.freeze({ MASTER: 0, VOICE: 1, BOTH: -1 });
+const METER_READING_BYTES = 88;
 
 export const TRANSPORT = Object.freeze({ STOPPED: 0, WAITING: 1, PLAYING: 2, STOPPING: 3 });
 export const AUDITION = Object.freeze({ IDLE: 0, AUDITIONING: 1, ENDED: 2, PRIMING: 3 });
@@ -59,7 +64,21 @@ const BAND_TYPES = { highpass: 0, lowshelf: 1, peaking: 2, notch: 3, highshelf: 
 
 /**
  * @typedef {{ type: number, index?: number, frame?: number, v?: number[] }} MixerRecord
- * @typedef {{ queue: number, status: number, taps: number, rings: number, heap: number }} MixerLayout
+ * @typedef {{ queue: number, status: number, taps: number, rings: number, meters: number, heap: number }} MixerLayout
+ *
+ * A loudness meter's readings as the module publishes them (abi.h, MeterReading): energies (mean
+ * squares of the K-weighted channels; 0: nothing measured) and linear peaks
+ * @typedef {Object} MeterReading
+ * @property {number} frames - measured since it last started
+ * @property {number} momentary
+ * @property {number} shortTerm
+ * @property {number} integrated
+ * @property {number} momentaryMax
+ * @property {number} shortTermMax
+ * @property {number} rangeLow - the loudness range's 10th percentile of short-term loudness
+ * @property {number} rangeHigh - its 95th
+ * @property {number} truePeak
+ * @property {number} samplePeak
  */
 
 /** The mixer was built for another ABI than this JavaScript: a stale cached file */
@@ -96,6 +115,7 @@ export function createInstance(bytes, memory) {
     status: exports.mx_status() >>> 0,
     taps: exports.mx_taps() >>> 0,
     rings: exports.mx_rings() >>> 0,
+    meters: exports.mx_meters() >>> 0,
     heap: exports.mx_heap_base() >>> 0
   };
 
@@ -409,6 +429,34 @@ export const paramsRecord = ({ priming, horizon, margin }) =>
   record(RECORD.PARAMS, -1, [priming, horizon, margin]);
 
 /**
+ * A meter's readings at `at` (abi.h, MeterReading)
+ * @param {WebAssembly.Memory} memory
+ * @param {number} at
+ * @returns {MeterReading}
+ */
+function readMeter(memory, at) {
+  for (;;) {
+    const sequence = Atomics.load(new Int32Array(memory.buffer, at, 1), 0);
+    const values = new Float64Array(memory.buffer, at + 16, 9);
+    const reading = {
+      frames: Number(new BigInt64Array(memory.buffer, at + 8, 1)[0]),
+      momentary: values[0],
+      shortTerm: values[1],
+      integrated: values[2],
+      momentaryMax: values[3],
+      shortTermMax: values[4],
+      rangeLow: values[5],
+      rangeHigh: values[6],
+      truePeak: values[7],
+      samplePeak: values[8]
+    };
+    if (!(sequence & 1) && Atomics.load(new Int32Array(memory.buffer, at, 1), 0) === sequence) {
+      return reading;
+    }
+  }
+}
+
+/**
  * The main thread's side of a mixer running elsewhere (the audio thread): it sends groups through
  * the queue and reads the status and the taps
  */
@@ -495,6 +543,18 @@ export class MixerLink {
       };
       if (!(sequence & 1) && Atomics.load(values, 0) === sequence) return snapshot;
     }
+  }
+
+  /**
+   * The loudness meters' readings, each read whole (between two equal, even readings of its
+   * sequence)
+   * @returns {{ master: MeterReading, voice: MeterReading }}
+   */
+  meters() {
+    return {
+      master: readMeter(this.#memory, this.#layout.meters),
+      voice: readMeter(this.#memory, this.#layout.meters + METER_READING_BYTES)
+    };
   }
 
   /** The tapped voice's last `frames` frames after its EQ, mixed to mono (oldest first) */

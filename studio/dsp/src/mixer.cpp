@@ -1,6 +1,7 @@
 #include "mixer.h"
 
 #include "dmath.h"
+#include "loudness.h"
 
 namespace mixer {
 namespace {
@@ -140,6 +141,10 @@ Queue command_queue;
 Status published;
 Taps tap_rings;
 Rings shared_rings;
+// Loudness (ADR 024): the master's, always; the tapped voice's, from its frames after its EQ
+Meter master_meter, voice_meter;
+Meters published_meters;
+v2d tapped_block[BLOCK];
 
 v2d input[BLOCK], previous[BLOCK];
 double timeline_l[BLOCK], timeline_r[BLOCK], master_l[BLOCK], master_r[BLOCK];
@@ -852,6 +857,7 @@ void render_voice(Voice &voice, int64_t rel, int a, int b, bool fades, bool tapp
   }
 
   if (tapped) {
+    for (int i = first; i < b; i++) tapped_block[i] = input[i];
     uint32_t written = tap_rings.voice_written;
     for (int i = first; i < b; i++, written++) {
       uint32_t slot = (written & (VOICE_TAP_FRAMES - 1)) * 2;
@@ -946,6 +952,9 @@ void try_start() {
     if (voice.silenced) silenced_count++;
   }
   transport = PLAYING;
+  // Loudness since the play's start
+  master_meter.reset();
+  voice_meter.reset();
   position = play_from;
   cursor = play_from;
   declick_left = play_from > 0 ? declick_frames : 0;
@@ -971,6 +980,7 @@ void try_audition() {
     return;
   }
   audition_state = AUDITIONING;
+  voice_meter.reset();
 }
 
 // --- Records ---
@@ -1209,8 +1219,13 @@ void apply_record(const Record &record) {
       if (index == tap_voice) tap_voice = -1;
       break;
     case TAP:
+      if (index != tap_voice) voice_meter.reset();
       tap_voice = index;
       __atomic_store_n(&tap_rings.voice, index, __ATOMIC_RELEASE);
+      break;
+    case METER:
+      if (index != 1) master_meter.reset();
+      if (index != 0) voice_meter.reset();
       break;
     case PLAY: {
       int64_t wait = static_cast<int64_t>(record.v[0]);
@@ -1472,6 +1487,11 @@ double fade_gain(int32_t curve, double t) {
 
 void init(double sample_rate) {
   rate = sample_rate;
+  init_loudness();
+  master_meter.reset();
+  voice_meter.reset();
+  published_meters = Meters{};
+  for (v2d &frame : tapped_block) frame = splat(0);
   ramp_frames = static_cast<int32_t>(to_frames(0.005));
   xfade_frames = static_cast<int32_t>(to_frames(0.010));
   declick_frames = static_cast<int32_t>(to_frames(0.004));
@@ -1596,6 +1616,17 @@ const float *process(int64_t context_frame) {
   }
   __atomic_store_n(&tap_rings.master_written, written + BLOCK, __ATOMIC_SEQ_CST);
 
+  // Loudness of what plays, and of the tapped voice
+  v2d heard_block[BLOCK];
+  for (int i = 0; i < BLOCK; i++) heard_block[i] = v2d{output[i], output[BLOCK + i]};
+  master_meter.add(heard_block);
+  master_meter.publish(published_meters.master);
+  if (tap_voice >= 0) {
+    voice_meter.add(tapped_block);
+    voice_meter.publish(published_meters.voice);
+  }
+  for (int i = 0; i < BLOCK; i++) tapped_block[i] = splat(0);
+
   // The status, odd while it is written
   int32_t heard = 0;
   for (int i = 0; i < sorted_count; i++)
@@ -1623,5 +1654,6 @@ Queue *queue() { return &command_queue; }
 Status *status() { return &published; }
 Taps *taps() { return &tap_rings; }
 Rings *rings() { return &shared_rings; }
+Meters *meters() { return &published_meters; }
 
 }  // namespace mixer

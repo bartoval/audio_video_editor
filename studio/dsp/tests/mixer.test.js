@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
+  MixerLink,
   OfflineMixer,
   RECORD,
   copySource,
@@ -416,6 +417,10 @@ describe('determinism', () => {
     // A copy out of the shared memory: hashing reads a plain buffer
     return Uint8Array.from(new Uint8Array(fixtures.memory.buffer, pointer, frames * 8));
   };
+  // The meters' readings after the last render, as bytes and as values
+  const meterBytes = () =>
+    Uint8Array.from(new Uint8Array(fixtures.memory.buffer, fixtures.layout.meters, 2 * 88));
+  const meters = () => new MixerLink(fixtures.memory, fixtures.layout).meters();
   const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
   it('renders the fixture to the same bytes every time, and writes their hash', () => {
@@ -437,10 +442,12 @@ describe('determinism', () => {
       execFileSync(path.join(build, 'native-fixture'), files, { stdio: 'inherit' });
       const pairs = [
         [fixture(0, 8), readFileSync(files[0])],
-        [fixture(1.5, 4), readFileSync(files[1])]
+        [meterBytes(), readFileSync(`${files[0]}.meters`)],
+        [fixture(1.5, 4), readFileSync(files[1])],
+        [meterBytes(), readFileSync(`${files[1]}.meters`)]
       ];
 
-      for (const [wasm, native] of pairs) {
+      for (const [wasm, native] of pairs.filter((_, i) => i % 2 === 0)) {
         const a = new Float32Array(wasm.buffer, wasm.byteOffset, wasm.length / 4);
         const b = new Float32Array(native.buffer, native.byteOffset, native.length / 4);
         let differing = 0;
@@ -452,6 +459,23 @@ describe('determinism', () => {
         console.log(`native vs WASM: ${differing} of ${a.length} samples differ, max ${max}`);
         expect(hash(wasm)).toBe(hash(native));
       }
+      for (const [wasm, native] of pairs.filter((_, i) => i % 2 === 1)) {
+        expect(hash(wasm)).toBe(hash(native));
+      }
     }
   );
+
+  // The browsers read the same file (tests/integration/ModuleGoldens): one set of readings for
+  // Node, Chromium and Firefox. Record again only after a change to the meters: `-u`
+  it('meters the fixture to the readings every runtime gives', async () => {
+    fixture(0, 8);
+    const { master, voice } = meters();
+
+    expect(master.frames).toBe(8 * RATE);
+    expect(voice.frames).toBe(8 * RATE);
+    expect(master.integrated).toBeGreaterThan(voice.integrated);
+    await expect(JSON.stringify({ master, voice }, null, 2) + '\n').toMatchFileSnapshot(
+      './__snapshots__/fixture-meters.json'
+    );
+  });
 });
