@@ -145,6 +145,8 @@ export const LABEL = {
   CONFIRM: 'Confirm',
   VIDEO_MISSING: 'The video file is no longer on this device. Import it again.',
   PROJECT_MISSING: 'This project is not on this device.',
+  NOT_ISOLATED:
+    'Audio cannot play: this page is not cross-origin isolated. Serve it with the COOP and COEP headers.',
   PROJECT_OPEN_FAILED: 'This project could not be opened.',
   AUDIO_MISSING: 'This audio file is no longer on this device.',
   AIFF_UNSUPPORTED: (/** @type {string} */ encoding) =>

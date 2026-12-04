@@ -1,7 +1,8 @@
 /**
- * The built app plays through the WASM mixer (ADR 016): with the developer switch on, the engine
- * starts the mixer's worklet and a clip is heard. In development the worklet's imports resolve
- * whatever the bundling; only the build shows a worklet that cannot load.
+ * The built app plays and exports through the WASM mixer (ADR 016): the engine starts the
+ * mixer's worklet and a clip is heard; the export, the module in a worker, writes a WAV. In
+ * development the worklet's and the workers' imports resolve whatever the bundling; only the
+ * build shows one that cannot load.
  */
 import { expect, test } from '@playwright/test';
 
@@ -31,16 +32,15 @@ function toneWav() {
   return wav;
 }
 
-test('the build plays a clip through the mixer', async ({ page }) => {
+test('the build plays a clip through the mixer, and exports it', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
     if (message.text().includes('mixer')) errors.push(message.text());
   });
 
-  // Before the app's code: the switch, the worklets made, and what reaches the speakers
+  // Before the app's code: the worklets made, and what reaches the speakers
   await page.addInitScript(() => {
-    localStorage.setItem('studio.engine', 'mixer');
     window.__worklets = [];
     const Worklet = window.AudioWorkletNode;
     window.AudioWorkletNode = class extends Worklet {
@@ -88,5 +88,15 @@ test('the build plays a clip through the mixer', async ({ page }) => {
     .toBeGreaterThan(0.1);
 
   expect(await page.evaluate(() => window.__worklets)).toContain('studio-mixer');
+
+  // The export: the timeline's length as a 16-bit stereo WAV, played in the preview
+  await page.keyboard.press('Space');
+  await page.click('[data-action="preview"]');
+  const audio = page.locator('.preview-audio');
+  await expect(audio).toBeVisible({ timeout: 30_000 });
+  const bytes = await audio.evaluate(async element =>
+    (await fetch(element.src)).blob().then(b => b.size)
+  );
+  expect(bytes).toBeGreaterThanOrEqual(44 + 2 * RATE * 4);
   expect(errors).toEqual([]);
 });

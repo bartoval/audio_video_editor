@@ -45,8 +45,8 @@ const LIBRARY = {
  */
 const loader = new BufferLoader();
 const ENGINES = {
-  native: createEngine({ loader }),
-  mixer: createEngine({ loader, mixer: true })
+  native: createEngine({ loader, native: true }),
+  mixer: createEngine({ loader })
 };
 
 const project = clips => ({

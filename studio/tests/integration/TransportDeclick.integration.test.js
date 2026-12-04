@@ -10,6 +10,8 @@ import { createClip } from '../../src/project';
 import { PROJECT_VERSION } from '../../src/project/model';
 import { mix } from '../../src/project/mix';
 import { createEngine, PROJECT_RATE } from '../../src/lib/audio/engine';
+import BufferLoader from '../../src/services/local/BufferLoader';
+import { storeLibrary } from './conformedLibrary';
 
 const RATE = PROJECT_RATE;
 const HZ = 440;
@@ -20,7 +22,9 @@ const sine = new AudioBuffer({ length: 4 * RATE, numberOfChannels: 1, sampleRate
 sine.getChannelData(0).forEach((_, index, data) => {
   data[index] = LEVEL * Math.sin((2 * Math.PI * HZ * index) / RATE);
 });
-const engine = createEngine({ loader: { loadFromCache: async () => sine } });
+const engine = createEngine({ loader: new BufferLoader() });
+/** The sine as a library audio of this device: the mixer reads it from its conformed file */
+const stored = storeLibrary('transport-declick', { 'sine.wav': sine });
 
 /** Steps steeper than the sine's own slope in a recording, with their timeline time */
 const stepsIn = recording => {
@@ -46,6 +50,7 @@ const stepsIn = recording => {
 describe('transport declick', () => {
   it('fades in a start inside a clip and fades out a pause: no step at either', async () => {
     await userEvent.click(document.body);
+    await stored;
     engine.setMix(
       mix({
         version: PROJECT_VERSION,

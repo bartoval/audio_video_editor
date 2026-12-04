@@ -73,7 +73,7 @@ window.openBench = async ({ ids, seconds, mixer = false }) => {
       })
     ])
   );
-  const engine = createEngine({ loader: new BufferLoader(), mixer });
+  const engine = createEngine({ loader: new BufferLoader(), native: !mixer });
   const start = performance.now();
   engine.setMix(mix({ ...createProject(), rows, clips }));
   const failed = await new Promise(resolve => {

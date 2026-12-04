@@ -16,7 +16,10 @@ import { createEngine } from '../../src/lib/audio/engine';
 import { FIXTURES, LIBRARY, digest } from './goldenFixtures';
 
 /** The export's engine, reading the fixtures' library: nothing stored, nothing rendered */
-const engine = createEngine({ loader: { loadFromCache: async id => LIBRARY[id] ?? null } });
+const engine = createEngine({
+  loader: { loadFromCache: async id => LIBRARY[id] ?? null },
+  native: true
+});
 
 /** The export's render of a project, 2.5 s long */
 const render = project => engine.renderOffline(mix(project), { end: 2.5 });

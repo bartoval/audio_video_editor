@@ -13,7 +13,10 @@ import { mix } from '../../src/project/mix';
 import { createEngine } from '../../src/lib/audio/engine';
 import { FIXTURES, LIBRARY } from './goldenFixtures';
 
-const engine = createEngine({ loader: { loadFromCache: async id => LIBRARY[id] ?? null } });
+const engine = createEngine({
+  loader: { loadFromCache: async id => LIBRARY[id] ?? null },
+  native: true
+});
 
 const browser = /Firefox/.test(navigator.userAgent)
   ? 'firefox'

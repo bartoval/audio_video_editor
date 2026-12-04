@@ -25,7 +25,10 @@ const makeAudio = channels => {
 };
 
 const LIBRARY = { 'mono.wav': makeAudio(1), 'stereo.wav': makeAudio(2) };
-const engine = createEngine({ loader: { loadFromCache: async id => LIBRARY[id] ?? null } });
+const engine = createEngine({
+  loader: { loadFromCache: async id => LIBRARY[id] ?? null },
+  native: true
+});
 
 /** How the app played a pan before version 3 */
 const renderWithPanner = async (audio, pan) => {

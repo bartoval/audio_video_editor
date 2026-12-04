@@ -8,15 +8,15 @@ import { AudioEngine } from './Engine';
 import { MixerEngine } from '../mixer/MixerEngine';
 
 /**
- * The engine: native Web Audio nodes (ADR 015), or the WASM mixer behind the same interface
- * (ADR 016: a developer switch until it becomes the default)
- * @param {{ loader: import('../nodes/Buffer').AudioLoader, mixer?: boolean,
+ * The engine: the WASM mixer (ADR 016), or the native Web Audio nodes of ADR 015 behind the same
+ * interface, until they are removed (stage 4b)
+ * @param {{ loader: import('../nodes/Buffer').AudioLoader, native?: boolean,
  *   rings?: import('../mixer/MixerEngine').RingOptions }} options - rings: the mixer's ring
  *   parameters, for tests and measures
  * @returns {AudioEngine | MixerEngine}
  */
-export const createEngine = ({ loader, mixer = false, rings }) =>
-  mixer ? new MixerEngine({ loader, rings }) : new AudioEngine({ loader });
+export const createEngine = ({ loader, native = false, rings }) =>
+  native ? new AudioEngine({ loader }) : new MixerEngine({ loader, rings });
 
 export { AudioEngine };
 export { renderOffline } from './renderOffline';

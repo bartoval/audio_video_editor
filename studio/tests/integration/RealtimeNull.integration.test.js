@@ -64,8 +64,8 @@ const loader = {
 };
 /** The native engine (ADR 015) and the WASM mixer (ADR 016), each against its own render */
 const ENGINES = {
-  native: createEngine({ loader }),
-  mixer: createEngine({ loader, mixer: true })
+  native: createEngine({ loader, native: true }),
+  mixer: createEngine({ loader })
 };
 /** The engine under test */
 let engine = ENGINES.native;

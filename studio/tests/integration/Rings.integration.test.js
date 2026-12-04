@@ -111,7 +111,7 @@ describe(`rings, in ${browser}`, () => {
     ['a short loop, from a window filled once', 2400, 8],
     ['a loop longer than a ring, on a fresh ring each wrap', 12000, 30]
   ])('wraps %s on the sample, 100 times', { timeout: 60000 }, async (_, length, seconds) => {
-    const engine = createEngine({ loader, mixer: true, rings: small });
+    const engine = createEngine({ loader, rings: small });
     engine.setMix(mix(project({ audioId: 'clicks.wav', start: 0, source: { start: 0, end: 12 } })));
     await ready(engine);
     const start = 4800;
@@ -163,7 +163,7 @@ describe(`rings, in ${browser}`, () => {
     'absorbs a reader stalled for 200 ms, and survives one stalled for 3 s without a click',
     { timeout: 60000 },
     async () => {
-      const engine = createEngine({ loader, mixer: true });
+      const engine = createEngine({ loader });
       const fixture = project({ audioId: 'sine.wav', start: 0, source: { start: 0, end: 30 } });
       engine.setMix(mix(fixture));
       await ready(engine);
@@ -207,7 +207,7 @@ describe(`rings, in ${browser}`, () => {
   );
 
   it('absorbs every stall shorter than what its rings keep ahead', { timeout: 60000 }, async () => {
-    const engine = createEngine({ loader, mixer: true });
+    const engine = createEngine({ loader });
     const fixture = project({ audioId: 'sine.wav', start: 0, source: { start: 0, end: 30 } });
     engine.setMix(mix(fixture));
     await ready(engine);
@@ -233,7 +233,7 @@ describe(`rings, in ${browser}`, () => {
   });
 
   it('starts at once when a clip has no audio on this device', { timeout: 30000 }, async () => {
-    const engine = createEngine({ loader, mixer: true });
+    const engine = createEngine({ loader });
     const fixture = project({ audioId: 'sine.wav', start: 0, source: { start: 0, end: 30 } });
     fixture.clips.gone = createClip({
       id: 'gone',
@@ -282,7 +282,7 @@ describe(`rings, in ${browser}`, () => {
     'grows its pool while it plays, ahead of the clips that need it',
     { timeout: 30000 },
     async () => {
-      const engine = createEngine({ loader, mixer: true });
+      const engine = createEngine({ loader });
       const fixture = project({ audioId: 'sine.wav', start: 0, source: { start: 0, end: 30 } });
       // 40 more clips from 2 s on: with the first, more than the pool's 32 rings
       for (let index = 0; index < 40; index++) {
@@ -411,7 +411,7 @@ describe(`rings, in ${browser}`, () => {
     });
     const fixture = project({ audioId: 'sine.wav', start: 0, source: { start: 0, end: 30 } });
 
-    const engine = createEngine({ loader, mixer: true });
+    const engine = createEngine({ loader });
     engine.setMix(mix(fixture));
     await ready(engine);
     await wait(300);
@@ -422,7 +422,7 @@ describe(`rings, in ${browser}`, () => {
 
     // The other ways to read
     for (const method of ['reader', 'slice'].filter(name => name !== chosen)) {
-      const other = createEngine({ loader, mixer: true, rings: { method } });
+      const other = createEngine({ loader, rings: { method } });
       other.setMix(mix(fixture));
       await ready(other);
       await wait(300);

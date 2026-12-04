@@ -11,6 +11,8 @@ import { createClip } from '../../src/project';
 import { PROJECT_VERSION } from '../../src/project/model';
 import { mix } from '../../src/project/mix';
 import { createEngine, PROJECT_RATE } from '../../src/lib/audio/engine';
+import BufferLoader from '../../src/services/local/BufferLoader';
+import { storeLibrary } from './conformedLibrary';
 
 const RATE = PROJECT_RATE;
 const HZ = 440;
@@ -21,7 +23,9 @@ const sine = new AudioBuffer({ length: 3 * RATE, numberOfChannels: 1, sampleRate
 sine.getChannelData(0).forEach((_, index, data) => {
   data[index] = LEVEL * Math.sin((2 * Math.PI * HZ * index) / RATE);
 });
-const engine = createEngine({ loader: { loadFromCache: async () => sine } });
+const engine = createEngine({ loader: new BufferLoader() });
+/** The sine as a library audio of this device: the mixer reads it from its conformed file */
+const stored = storeLibrary('edge-clicks', { 'sine.wav': sine });
 
 /** A quarter of a cycle in: the sine's peak */
 const PEAK = 1 / (4 * HZ);
@@ -47,6 +51,7 @@ const project = edgeFades => ({
 
 /** Every step between two samples steeper than the sine's own slope, in what the master plays */
 const clicksOf = async edgeFades => {
+  await stored;
   engine.setMix(mix(project(edgeFades)));
   await wait(200);
 
