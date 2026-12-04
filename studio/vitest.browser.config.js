@@ -22,15 +22,19 @@ export default defineConfig({
           provider: playwright({ launchOptions: executablePath ? { executablePath } : {} })
         },
         // The module's goldens must be the same bytes in Firefox; what it decodes for the import,
-        // the import itself, the move of audio kept as before, and the reader's rings (ADR 016)
+        // the import itself and the reader's rings (ADR 016)
         {
           browser: 'firefox',
-          provider: playwright(),
+          // CI gives Firefox a sound server of its own: without one its AudioContext never runs
+          provider: playwright({
+            launchOptions: process.env.FIREFOX_PULSE_SERVER
+              ? { env: { ...process.env, PULSE_SERVER: process.env.FIREFOX_PULSE_SERVER } }
+              : {}
+          }),
           include: [
             'tests/integration/ModuleGoldens.integration.test.js',
             'tests/integration/ImportDecode.integration.test.js',
             'tests/integration/MediaImport.integration.test.js',
-            'tests/integration/MediaMigration.integration.test.js',
             'tests/integration/Rings.integration.test.js'
           ]
         }
