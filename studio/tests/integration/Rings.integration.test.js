@@ -7,6 +7,8 @@
  *   out and back in: no step steeper than the signal's own slope (as C3 measures clicks). Which
  *   stalls in between are absorbed says what the low-water mark buys.
  * - A clip whose audio is not on this device does not hold a play.
+ * - The pool grows while it plays, before the clips that need it start: their frames are the
+ *   offline render's, bit for bit.
  * - How long a new request takes to be served by each way of reading (read-only sync access
  *   handles, getFile and a slice read with FileReaderSync, or its arrayBuffer), with the page
  *   idle and busy: the reader's choice must not wait for the page. Numbers in
@@ -254,6 +256,73 @@ describe(`rings, in ${browser}`, () => {
       await wait(100);
     }
   });
+
+  it(
+    'grows its pool while it plays, ahead of the clips that need it',
+    { timeout: 30000 },
+    async () => {
+      const engine = createEngine({ loader, mixer: true });
+      const fixture = project({ audioId: 'sine.wav', start: 0, source: { start: 0, end: 30 } });
+      // 40 more clips from 2 s on: with the first, more than the pool's 32 rings
+      for (let index = 0; index < 40; index++) {
+        const id = `more-${String(index).padStart(2, '0')}`;
+        fixture.rows.push({ id });
+        fixture.clips[id] = createClip({
+          id,
+          rowId: id,
+          audioId: 'clicks.wav',
+          start: 2,
+          source: { start: index * 0.01, end: 12 },
+          gain: 0.02
+        });
+      }
+      const mixed = mix(fixture);
+      engine.setMix(mixed);
+      await new Promise(resolve => {
+        const check = status =>
+          Object.keys(fixture.clips).every(id => status.clips[id]?.state === 'ready') && resolve();
+        engine.status.subscribe(check);
+        check(engine.status.get());
+      });
+      await wait(300);
+      const before = engine.ringStatus().rings;
+
+      const { blocks } = await record(engine, async () => {
+        engine.play(0);
+        await wait(4000);
+      });
+      engine.pause(0);
+      const after = engine.ringStatus();
+
+      // Every frame played is the offline render's, bit for bit: no frame starved, no step
+      const rendered = await engine.renderOffline(mixed, { end: 4.5 });
+      const expected = [0, 1].map(channel => rendered.getChannelData(channel));
+      let compared = 0;
+      let different = 0;
+      for (const block of blocks) {
+        if (block.timeline === null || block.split !== 128 || block.timeline + 128 > 4.5 * RATE)
+          continue;
+        for (let channel = 0; channel < 2; channel++) {
+          for (let n = 0; n < 128; n++) {
+            if (block.channels[channel][n] !== expected[channel][block.timeline + n]) different++;
+          }
+        }
+        compared++;
+      }
+
+      expect(before).toBe(32);
+      expect(after.rings).toBeGreaterThan(32);
+      expect(after.starvedFrames).toBe(0);
+      expect(compared).toBeGreaterThan(1000);
+      expect(different).toBe(0);
+      measures['pool grown while playing'] = {
+        before,
+        after: after.rings,
+        starvedFrames: after.starvedFrames,
+        comparedBlocks: compared
+      };
+    }
+  );
 
   it('serves a new request within a few milliseconds', { timeout: 60000 }, async () => {
     /** A turn of the event loop, without a timer's delay */
