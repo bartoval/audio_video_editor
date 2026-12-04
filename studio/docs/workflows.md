@@ -7,7 +7,7 @@ What a user does end to end in a Production project, and whether the design cove
 | Phase | # | Workflow | | Missing |
 |---|---|---|---|---|
 | Editing | E1 | Put songs together and order them | ✔ | |
-| | E2 | Shorten a song (radio edit) | ◐ | where it happens, ripple, the join |
+| | E2 | Shorten a song (radio edit) | ✔ | |
 | | E3 | Edit several clips at once | ✖ | multiple selection in the Inspector |
 | Restoration | R1 | Noise (AI, as takes) | ✔ | |
 | | R2 | Sibilance (de-esser) | ✔ | |

@@ -31,7 +31,8 @@ The rest of this ADR describes Production. Recording and MIDI come later, also i
 - **Song**: one song, its parts and stems, the Mixer.
 - **Montage**: several songs as clips, the transitions between them, their loudness.
 - Opening a song clip (double click, or **Open song** in the Inspector) enters its Song section; the breadcrumb `Project / Montage › Song` goes back. A song can also be opened alone, without a montage, and used in one later.
-- How a montage clip holds a song (a clip whose audio is a song) is a project-model change with its own ADR. Open there: whether two clips of the same song share it or copy it.
+- **Song is how it sounds, Montage is when and how long.** Stems, effects and repairs are edited in Song; order, cuts, length and transitions in Montage.
+- How a montage clip holds a song (a clip whose audio is a song) is a project-model change with its own ADR. Clips of the same song share it: pieces cut from one song, or the song placed twice, all play its Song section, and an edit there changes them all. An independent copy is **Duplicate as new version**.
 
 ### 2. The shell
 
@@ -61,6 +62,7 @@ The rest of this ADR describes Production. Recording and MIDI come later, also i
 - The drawer holds **Transitions** (for each pair of songs that touch: cut, crossfade with length and curve, or gap) and **Loudness per song** (integrated, against a target).
 - **Match all to −14** sets each song clip's volume, in one transaction: visible in its Inspector, undone in one step. No hidden correction.
 - A song clip's Inspector shows tempo and key, volume and fades, effects (ADR 016) and its loudness.
+- **Shortening a song** (a radio edit): the song clip shows its parts as markers (Intro, Verse 1, Chorus 1…), set by hand first and detected later; clicking one selects it on the bar grid; Delete removes it and ripples everything after it, on every row, to the left; the join gets a short crossfade on the downbeat and appears in Transitions like any other. Needs the song's beat grid (its tempo and first downbeat).
 
 ### 5. Meters
 
