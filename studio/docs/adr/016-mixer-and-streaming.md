@@ -44,7 +44,11 @@ Busy: share of the block's 2.67 ms, mean of 60 s. Every realtime run (headless a
   - Its license suits AGPL-3.0, checked: MIT, plus the notice of Takuya Ooura's FFT (`fft4g`, its default FFT), which allows any use without fee. Both notices are kept.
   - It is adopted only if it passes C4 at −120 dB (THD+N and images, up to 20 kHz, with the `Resampling` test). Otherwise we write our own polyphase windowed sinc.
   - That module is built with wasi-libc, not freestanding (r8brain needs the C++ library and libm). WASM's arithmetic is the same in every browser, so its output is the same bytes everywhere; it is not necessarily equal to a native build, whose libm differs.
-- **Later:** a WAV already at the project rate is read in place, without a copy; a selectable project rate.
+- **Later options.** Not now: streaming comes first, with raw float32; then disk use is measured.
+  - A WAV already at the project rate read in place, without a copy; a selectable project rate.
+  - The conformed copy as a cache that can be evicted where the original exists, and made again from it when needed.
+  - FLAC 24-bit for the conformed copy: 47–64% smaller than float32 on WAV sources; an MP3 at 320 kbps still takes 5 to 6 times its own size (float32: 9.6 times). Integer decoding gives the same bytes in every browser, and FLAC's seek table lets the reader start at any frame; the decoder's cost is measured with the benchmark.
+  - Stems written at 48 kHz directly, so they have no second copy: already decided above (stems are written conformed).
 
 ### 3. Rings
 
