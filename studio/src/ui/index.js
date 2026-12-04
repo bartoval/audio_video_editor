@@ -4,6 +4,7 @@ export { clipHue } from './surface/clipHue';
 export { startDrag } from './drag/startDrag';
 export { createTabs } from './tabs/Tabs';
 export { createFader } from './slider/Fader';
+export { createMeter } from './meter/Meter';
 export { createDialog } from './dialog/Dialog';
 export { createWaveform } from './waveform/Waveform';
 export { createSpectrumBars } from './spectrum/SpectrumBars';

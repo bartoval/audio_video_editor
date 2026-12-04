@@ -21,7 +21,8 @@ Studio looked like most dark web apps: grey raised pills, an accent gradient on 
 | **Playhead** | A lit knob on a line of light; the player's bar leaves a trail up to its knob | `--accent-neon-knob`, `-line`, `-trail` |
 | **Buttons** | Glass by default; the primary is a neon tube, unlit while disabled, so the action is seen before it can be used. A toggle that is on is a lit tube too. Every play is the same `--play`: it squashes when pressed, springs back with a ring of light, and burns brighter while playing | `ui/button` |
 | **Faders** | A glass bar filled from the neutral value, with a lit edge; no cap. The whole bar is the handle and a drag is relative (it never jumps); Shift is fine, a double-click returns to the neutral value, the shown value can be typed | `ui/slider` (`createFader`) |
-| **Lamps and LEDs** | An effect's on/off is a key with a lamp in the effect's hue; a choice of what you hear (Before/After) is keys with LEDs | `.switch--lamp`, `.tabs--keys`, `--fn-eq` |
+| **Lamps and LEDs** | An effect's on/off is a key with a lamp in the effect's hue; a choice of what you hear (Before/After) is keys with LEDs | `.switch--lamp`, `.tabs--keys`, `--fn-eq`, `--fn-dynamics` |
+| **Meters** | A level fills a well from the left in `--fn-volume`; what an effect takes away fills from the right in the effect's hue, so the two never read alike | `ui/meter` (`createMeter`) |
 | **Accent** | Only selection, focus, drag and the primary action. The agent's proposals (ADR 023), when built, are the one exception: an iris rim, so they are recognised at once | |
 
 Rejected along the way: macOS window dots, iOS switches and capsule tabs; fader caps of any shape; glass windows over flat insides.

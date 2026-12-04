@@ -166,6 +166,16 @@ describe('TrackPresenter', () => {
     expect(audioEngine.tap).toHaveBeenCalledWith(CLIP.id, 'spectrum');
   });
 
+  it('keeps one reduction tap, so each read follows the one before', () => {
+    clip.reduction();
+    clip.reduction();
+
+    const reductionTaps = audioEngine.tap.mock.calls.filter(([, kind]) => kind === 'reduction');
+    expect(reductionTaps).toEqual([[CLIP.id, 'reduction']]);
+    clip.loudness();
+    expect(audioEngine.tap).toHaveBeenCalledWith(CLIP.id, 'loudness');
+  });
+
   it('shows a skeleton while new audio is rendered, then draws it and tells the Inspector', () => {
     audioEngine.report(CLIP.id, { state: 'loading', version: 0 });
     audioEngine.report(CLIP.id, { state: 'ready', version: 1 });

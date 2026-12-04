@@ -353,3 +353,15 @@
       'clip effects output';
   }
 }
+
+/* The level now: the clip above, the master below */
+.inspector-level {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.inspector-unit {
+  color: var(--text-faint);
+  font-size: var(--font-size-1);
+}

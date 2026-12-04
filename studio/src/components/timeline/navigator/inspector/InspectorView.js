@@ -1,6 +1,16 @@
 import { View } from '../../../../lib';
-import { createFader, createTabs, createWaveform, icon, setIcon, startDrag } from '../../../../ui';
+import {
+  createFader,
+  createMeter,
+  createTabs,
+  createWaveform,
+  icon,
+  setIcon,
+  startDrag
+} from '../../../../ui';
 import { LABEL } from '../../../../config/constants';
+import { VOLUME_FLOOR, VOLUME_STEP, formatVolume } from './volume';
+import { levelShare } from '../dynamics/dynamicsRows';
 
 /** Seconds as the fade fields show them */
 const formatSeconds = seconds => String(Math.round(seconds * 100) / 100);
@@ -49,12 +59,12 @@ const changedDot = field =>
  * A setting with a slider: its name, the slider, the value
  * @param {string} ref
  * @param {string} label
- * @param {{ min: number, max: number, value: number, shown: string }} range
+ * @param {{ min: number, max: number, step?: number, value: number, shown: string }} range
  */
-const sliderRow = (ref, label, { min, max, value, shown }) => `
+const sliderRow = (ref, label, { min, max, step = 1, value, shown }) => `
   <div class="inspector-field">
     <label class="inspector-field__label" for="inspector-${ref}">${label}${changedDot(ref)}</label>
-    <input id="inspector-${ref}" data-ref="${ref}" type="range" class="slider" min="${min}" max="${max}" value="${value}" disabled>
+    <input id="inspector-${ref}" data-ref="${ref}" type="range" class="slider" min="${min}" max="${max}" step="${step}" value="${value}" disabled>
     <span data-ref="${ref}Value" class="inspector-value">${shown}</span>
   </div>
 `;
@@ -85,6 +95,13 @@ const fadeRow = (side, label) => {
   `;
 };
 
+/**
+ * A loudness as shown, its unit in the row's name: "−14.2"; a dash while nothing is measured
+ * @param {number | null} lufs
+ */
+const formatLufs = lufs =>
+  lufs === null || !Number.isFinite(lufs) ? '–' : lufs.toFixed(1).replace('-', '−');
+
 /** Pure view for Inspector - handles DOM rendering and user interactions */
 export default class InspectorView extends View {
   #$parent = null;
@@ -109,6 +126,12 @@ export default class InspectorView extends View {
   #$clipName = null;
   #$clipSource = null;
   #$eq = null;
+  /** @type {Record<'gate' | 'compressor' | 'deesser', HTMLElement> | null} */
+  #$dynamics = null;
+  #$levelValue = null;
+  /** The level now: the clip's, then the master's */
+  /** @type {ReturnType<typeof createMeter>[]} */
+  #meters = [];
   #$playBtn = null;
   #$applyBtn = null;
   #$cancelBtn = null;
@@ -199,7 +222,7 @@ export default class InspectorView extends View {
             <h2 class="inspector-heading" id="inspector-clip-heading">${LABEL.INSPECTOR_CLIP}</h2>
             ${sliderRow('pitch', LABEL.PITCH, { min: -12, max: 12, value: 0, shown: formatPitch(0) })}
             ${sliderRow('speed', LABEL.SPEED, { min: 50, max: 200, value: 100, shown: '100%' })}
-            ${sliderRow('gain', LABEL.VOLUME, { min: 0, max: 100, value: 100, shown: '100%' })}
+            ${sliderRow('gain', LABEL.VOLUME, { min: VOLUME_FLOOR, max: 0, step: VOLUME_STEP, value: 0, shown: formatVolume(0) })}
             <!-- Closed, the fades read as one line; open, each has its length and curve -->
             <button type="button" class="inspector-field inspector-fades-toggle" data-ref="fadesToggle" aria-expanded="false" aria-controls="inspector-fades" disabled>
               <span class="inspector-field__label">${LABEL.FADES}${changedDot('fades')}</span>
@@ -216,11 +239,22 @@ export default class InspectorView extends View {
               <h2 class="inspector-heading" id="inspector-effects-heading">${LABEL.INSPECTOR_EFFECTS}</h2>
               <span class="inspector-note">${LABEL.INSPECTOR_SIGNAL_ORDER}</span>
             </div>
-            <div data-ref="eq"></div>
+            <!-- Gate, EQ, compressor (or compressor, EQ), de-esser -->
+            <div class="inspector-effects">
+              <div data-ref="gate"></div>
+              <div data-ref="eq"></div>
+              <div data-ref="compressor"></div>
+              <div data-ref="deesser"></div>
+            </div>
           </section>
           <section class="inspector-section inspector-section--output surface surface--card" aria-labelledby="inspector-output-heading">
             <h2 class="inspector-heading" id="inspector-output-heading">${LABEL.INSPECTOR_OUTPUT}</h2>
             ${sliderRow('pan', LABEL.PAN, { min: -100, max: 100, value: 0, shown: LABEL.PAN_CENTER })}
+            <div class="inspector-field">
+              <span class="inspector-field__label" data-tooltip="${LABEL.LEVEL_HINT}">${LABEL.LEVEL}<span class="inspector-unit">${LABEL.LEVEL_UNIT}</span></span>
+              <div class="inspector-level" data-ref="level"></div>
+              <span data-ref="levelValue" class="inspector-value">${formatLufs(null)}</span>
+            </div>
           </section>
         </div>
         <!-- Every change of the clip, the EQ's too, is kept or dropped here -->
@@ -236,6 +270,11 @@ export default class InspectorView extends View {
   /** Where the selected clip's EQ goes (EqPresenter) */
   getEqContainer() {
     return this.#$eq;
+  }
+
+  /** Where the selected clip's gate, compressor and de-esser go (DynamicsPresenter) */
+  getDynamicsContainers() {
+    return this.#$dynamics;
   }
 
   render() {
@@ -266,6 +305,17 @@ export default class InspectorView extends View {
     this.#$clipName = this.#$panel.querySelector('[data-ref="clipName"]');
     this.#$clipSource = this.#$panel.querySelector('[data-ref="clipSource"]');
     this.#$eq = this.#$panel.querySelector('[data-ref="eq"]');
+    this.#$dynamics = {
+      gate: this.#$panel.querySelector('[data-ref="gate"]'),
+      compressor: this.#$panel.querySelector('[data-ref="compressor"]'),
+      deesser: this.#$panel.querySelector('[data-ref="deesser"]')
+    };
+    this.#$levelValue = this.#$panel.querySelector('[data-ref="levelValue"]');
+    this.#meters = [
+      createMeter({ label: LABEL.LEVEL_CLIP }),
+      createMeter({ label: LABEL.LEVEL_MASTER })
+    ];
+    this.#$panel.querySelector('[data-ref="level"]').append(...this.#meters.map(({ el }) => el));
     this.#$playBtn = this.#$panel.querySelector('[data-ref="playBtn"]');
     this.#$applyBtn = this.#$panel.querySelector('[data-ref="applyBtn"]');
     this.#$cancelBtn = this.#$panel.querySelector('[data-ref="cancelBtn"]');
@@ -376,6 +426,32 @@ export default class InspectorView extends View {
     this.#waveform?.refresh();
   }
 
+  /**
+   * The compressor's place in the chain: after the EQ, or before it
+   * @param {'afterEq' | 'beforeEq'} place
+   */
+  setCompressorPlace(place) {
+    const { compressor } = this.#$dynamics;
+    if (place === 'beforeEq' && compressor.nextElementSibling !== this.#$eq) {
+      this.#$eq.before(compressor);
+    } else if (place !== 'beforeEq' && this.#$eq.nextElementSibling !== compressor) {
+      this.#$eq.after(compressor);
+    }
+  }
+
+  /**
+   * The loudness now, momentary: the clip's and the master's; null while nothing plays
+   * @param {{ clip: number | null, master: number | null } | null} level - LUFS
+   */
+  setLevel(level) {
+    const [clip, master] = this.#meters;
+    const spoken = (/** @type {number | null} */ lufs) =>
+      lufs === null ? '' : `${formatLufs(lufs)} ${LABEL.LEVEL_UNIT}`;
+    clip.set(levelShare(level?.clip ?? null), spoken(level?.clip ?? null));
+    master.set(levelShare(level?.master ?? null), spoken(level?.master ?? null));
+    this.#$levelValue.textContent = formatLufs(level?.clip ?? null);
+  }
+
   /** The clip's audio changed: draw it again */
   refreshWaveform() {
     this.#waveform?.refresh();
@@ -441,7 +517,7 @@ export default class InspectorView extends View {
     this.#$speedValue.textContent = `${speed}%`;
 
     this.#$gainInput.value = gain;
-    this.#$gainValue.textContent = `${gain}%`;
+    this.#$gainValue.textContent = formatVolume(gain);
 
     this.#$panInput.value = pan;
     this.#$panValue.textContent = this.#formatPan(pan / 100);
@@ -509,7 +585,7 @@ export default class InspectorView extends View {
   // While dragging the clip plays the new volume (a preview); the project takes it on release
   #handleGainInput = event => {
     const { value } = event.target;
-    this.#$gainValue.textContent = `${value}%`;
+    this.#$gainValue.textContent = formatVolume(Number(value));
     this.#onGainPreview(value);
   };
 

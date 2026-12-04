@@ -21,6 +21,7 @@
 @import '../ui/dialog/dialog.css' layer(ui);
 @import '../ui/layout/layout.css' layer(ui);
 @import '../ui/progress/progress.css' layer(ui);
+@import '../ui/meter/meter.css' layer(ui);
 @import '../ui/tabs/tabs.css' layer(ui);
 @import '../ui/waveform/waveform.css' layer(ui);
 @import '../ui/spectrum/spectrum.css' layer(ui);
@@ -43,6 +44,7 @@
 @import '../components/header/preview-modal.css' layer(components);
 @import '../components/timeline/navigator/inspector/inspector.css' layer(components);
 @import '../components/timeline/navigator/eq/eq.css' layer(components);
+@import '../components/timeline/navigator/dynamics/dynamics.css' layer(components);
 @import '../components/footer/status-bar.css' layer(components);
 @import '../components/storage/storage.css' layer(components);
 @import '../components/newProject/new-project.css' layer(components);

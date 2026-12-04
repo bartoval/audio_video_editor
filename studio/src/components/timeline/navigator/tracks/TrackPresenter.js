@@ -43,6 +43,8 @@ export default class TrackPresenter extends ZonePresenter {
   #shown;
   /** Whether the engine hears the clip as shown, not as the project has it */
   #heard = false;
+  /** @type {{ read: () => { gate: number, compressor: number, deesser: number } | null } | null} */
+  #reductionTap = null;
   /** The clip's audio in the engine: what it plays, for drawing */
   #audio;
   /** @type {import('../../../../lib/audio/engine/types').ClipStatus | null} */
@@ -149,6 +151,20 @@ export default class TrackPresenter extends ZonePresenter {
    */
   spectrum(frequencies) {
     return audioEngine.tap(this.#clip.id, 'spectrum').read(frequencies);
+  }
+
+  /**
+   * What the clip's gate, compressor and de-esser take away now, dB; null until it is tapped.
+   * One tap is kept: each read says what changed since the one before.
+   */
+  reduction() {
+    this.#reductionTap ??= audioEngine.tap(this.#clip.id, 'reduction');
+    return this.#reductionTap.read();
+  }
+
+  /** The clip's loudness now (ADR 024); null until it is tapped */
+  loudness() {
+    return audioEngine.tap(this.#clip.id, 'loudness').read();
   }
 
   /** The clip's audio, for the Inspector: its waveform and its state */

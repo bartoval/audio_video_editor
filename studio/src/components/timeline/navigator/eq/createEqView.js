@@ -15,10 +15,13 @@ import { createEqBandFields } from './createEqBandFields';
  *   & {
  *     edited: import('../../../../lib/signal').ReadonlySignal<boolean>,
  *     changed: import('../../../../lib/signal').ReadonlySignal<boolean>,
+ *     open: import('../../../../lib/signal').ReadonlySignal<boolean>,
+ *     onToggle: () => void,
  *     onBypass: () => void,
  *     onReset: () => void
  *   }} EqViewOptions - `edited`: the clip has an EQ of its own, Reset can take it away;
- *   `changed`: the EQ is not the project's, a change not applied yet
+ *   `changed`: the EQ is not the project's, a change not applied yet; `open`: its body shows
+ *   (one slot open at a time, ADR 017)
  */
 
 /**
@@ -46,7 +49,7 @@ export const summarizeEq = ({ on, bands }) => {
  * @param {EqViewOptions} options
  */
 export function createEqView($parent, options) {
-  const { eq, edited, changed, enabled } = options;
+  const { eq, edited, changed, enabled, open } = options;
   const el = document.createElement('section');
   el.className = 'eq';
   el.setAttribute('aria-label', LABEL.EQ_TITLE);
@@ -77,18 +80,16 @@ export function createEqView($parent, options) {
   const graph = createEqGraph($body, options);
   const fields = createEqBandFields($body, options);
 
-  // Opening and closing is the view's own: it changes nothing of the clip
-  const handleToggle = () => {
-    const open = $toggle.getAttribute('aria-expanded') !== 'true';
-    $toggle.setAttribute('aria-expanded', String(open));
-    el.classList.toggle('is-open', open);
-    $body.hidden = !open;
-  };
-
-  $toggle.addEventListener('click', handleToggle);
+  $toggle.addEventListener('click', options.onToggle);
   $on.addEventListener('change', options.onBypass);
   $reset.addEventListener('click', options.onReset);
 
+  const disposeOpen = effect(() => {
+    const opened = open.get();
+    $toggle.setAttribute('aria-expanded', String(opened));
+    el.classList.toggle('is-open', opened);
+    $body.hidden = !opened;
+  });
   const dispose = effect(() => {
     const on = enabled.get();
     const current = eq.get();
@@ -104,7 +105,8 @@ export function createEqView($parent, options) {
     el,
     destroy() {
       dispose();
-      $toggle.removeEventListener('click', handleToggle);
+      disposeOpen();
+      $toggle.removeEventListener('click', options.onToggle);
       $on.removeEventListener('change', options.onBypass);
       $reset.removeEventListener('click', options.onReset);
       graph.destroy();

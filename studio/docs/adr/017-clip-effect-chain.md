@@ -4,7 +4,7 @@
 
 Proposed (2026-12-04). Extends ADR 014 (clip EQ) and ADR 015 (mix, previews, automation); runs in ADR 016's mixer. Prototype: the "Inspector" artboard of the design canvas (private to the owner): https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU
 
-Built so far: the sections in signal order, the EQ as the one slot (summary, dot, switch, opens and closes), the change dots and the footer count, and Before/After without Match loudness. Before takes the draft's preview off the clip and After puts it back: volume, pan, fades and EQ switch at once while the clip plays; pitch and speed render the audio again, so the preview starts over. Still to build: the other slots, Match loudness, Range, the level meter and the bus.
+Built so far: the sections in signal order; the four slots (gate, EQ, compressor, de-esser), one open at a time, each with its summary, dot and switch; the compressor's Place, which moves its slot before or after the EQ; the change dots and the footer count; Before/After without Match loudness; Volume in dB (the project's gain, 0 to 1, so at most 0 dB); the level meter (the clip's and the master's momentary loudness). A dynamics slot's rows are built from its table in `project/dynamics.js` (makeup in sight, the knee and the gate's times under Advanced); its reduction meter fills from the right in `--fn-dynamics`, so it never reads as the level. Before takes the draft's preview off the clip and After puts it back: volume, pan, fades and every slot switch at once while the clip plays (the engine glides through them); pitch and speed render the audio again, so the preview starts over. Still to build: Match loudness, Range and the bus.
 
 ## Context
 

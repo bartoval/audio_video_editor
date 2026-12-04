@@ -120,6 +120,8 @@
   --fn-volume: var(--blue-400);
   /* An effect's own hue: its lamp, inside its module only */
   --fn-eq: var(--teal-300);
+  /* The dynamics (gate, compressor, de-esser): their lamps and the gain they take away */
+  --fn-dynamics: var(--coral-400);
   --danger-default: var(--red-400);
   --danger-hover: color-mix(in srgb, var(--danger-default) 85%, white);
   --danger-rgb-value: 255, 99, 99;
