@@ -1,23 +1,72 @@
-/* The clip's EQ in the Inspector (ADR 014) */
+/* The clip's EQ in the Inspector (ADR 014), as an effect slot (ADR 017): a head that opens
+ * and closes it, with its summary and on switch */
+.eq {
+  border-top: 1px solid var(--border-subtle);
+}
+
 .eq__header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-2);
-  margin-bottom: var(--space-2);
 }
 
-.eq__header .button {
-  gap: var(--space-1);
+.eq__toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2) 0;
+  background: transparent;
+  border: 0;
+  color: var(--text-default);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.eq__chevron {
+  display: inline-flex;
+  color: var(--text-faint);
+  font-size: var(--font-size-1);
+  transition: transform var(--motion-fast) var(--ease-enter);
+}
+
+.eq.is-open .eq__chevron {
+  transform: rotate(90deg);
 }
 
 .eq__title {
-  font-weight: 600;
+  font-weight: 500;
+}
+
+/* A change not applied yet */
+.eq__changed {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--text-subtle);
+}
+
+.eq__summary {
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-1);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.eq__body {
+  padding-bottom: var(--space-2);
 }
 
 .eq__actions {
   display: flex;
-  gap: var(--space-1);
+  justify-content: flex-end;
+  margin-bottom: var(--space-1);
 }
 
 .eq__hint {

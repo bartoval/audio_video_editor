@@ -40,6 +40,7 @@ describe('EqPresenter', () => {
     presenter = new EqPresenter(document.createElement('div'), {
       clipId,
       eq: clipEq,
+      changed: signal(true),
       playing: signal(false),
       ...callbacks
     });
@@ -57,6 +58,10 @@ describe('EqPresenter', () => {
     expect(view.eq.get()).toEqual(createEq());
     expect(view.edited.get()).toBe(false);
     expect(callbacks.onHear).not.toHaveBeenCalled();
+  });
+
+  it("passes on whether the EQ is the draft's, not the project's: its slot shows a dot", () => {
+    expect(view.changed.get()).toBe(true);
   });
 
   it('gives the clip an EQ when a point is first moved, and Reset takes it away', () => {

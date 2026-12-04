@@ -15,6 +15,8 @@ import { createEqView } from './createEqView';
  *   selected clip, null for none
  * @property {import('../../../../lib/signal').ReadonlySignal<Eq | null>} eq - its EQ with the
  *   Inspector's draft over it; null: it has none
+ * @property {import('../../../../lib/signal').ReadonlySignal<boolean>} changed - the EQ is not
+ *   the project's: a change in the draft
  * @property {import('../../../../lib/signal').ReadonlySignal<boolean>} playing - something of
  *   the clip plays: the spectrum is drawn
  * @property {(eq: Eq) => void} onHear - a band being dragged, heard at once
@@ -104,6 +106,7 @@ export default class EqPresenter {
     this.#view = createEqView($parent, {
       eq: this.#shown,
       edited: computed(() => eq.get() !== null),
+      changed: inputs.changed,
       enabled: computed(() => clipId.get() !== null),
       playing: inputs.playing,
       selected: this.#selected,

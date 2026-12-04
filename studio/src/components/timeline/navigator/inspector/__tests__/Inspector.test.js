@@ -356,13 +356,74 @@ describe('Inspector', () => {
     it("keeps the clip's EQ in the draft, until Apply changes", () => {
       // A clip without an EQ shows a flat one: bypassing it gives the clip one
       const bypassed = { ...createEq(), on: false };
-      document.querySelector('.eq [data-ref="bypass"]').click();
+      document.querySelector('.eq [data-ref="on"]').click();
 
       expect(mockZone.preview).toHaveBeenLastCalledWith({ eq: bypassed });
       expect(project.execute).not.toHaveBeenCalled();
+      // Its slot says it changed, and the footer counts it
+      expect(document.querySelector('.eq [data-ref="changed"]').hidden).toBe(false);
+      expect(document.querySelector('[data-ref="changes"]').textContent).toBe(
+        LABEL.INSPECTOR_CHANGES(1)
+      );
 
       apply();
       expect(sent()).toEqual([{ type: 'clip.setEq', clipId: 'clip-1', eq: bypassed }]);
+    });
+
+    it('marks each changed setting and counts the changes; one brought back is none', () => {
+      const dot = field => document.querySelector(`[data-changed="${field}"]`);
+      const $changes = document.querySelector('[data-ref="changes"]');
+      expect($changes.textContent).toBe(LABEL.INSPECTOR_CHANGES(0));
+      expect(dot('pitch').hidden).toBe(true);
+
+      fireEvent.change(document.querySelector('[data-ref="pitch"]'), { target: { value: '5' } });
+      fireEvent.change(document.querySelector('[data-ref="pan"]'), { target: { value: '20' } });
+      fireEvent.change(document.querySelector('[data-ref="fadeIn"]'), { target: { value: '1' } });
+
+      expect(dot('pitch').hidden).toBe(false);
+      expect(dot('pan').hidden).toBe(false);
+      expect(dot('fadeIn').hidden).toBe(false);
+      expect(dot('gain').hidden).toBe(true);
+      expect($changes.textContent).toBe(LABEL.INSPECTOR_CHANGES(3));
+
+      // Back where the project has them: nothing to apply
+      fireEvent.change(document.querySelector('[data-ref="pitch"]'), { target: { value: '0' } });
+      fireEvent.change(document.querySelector('[data-ref="pan"]'), { target: { value: '0' } });
+      fireEvent.change(document.querySelector('[data-ref="fadeIn"]'), { target: { value: '0' } });
+
+      expect(dot('pitch').hidden).toBe(true);
+      expect($changes.textContent).toBe(LABEL.INSPECTOR_CHANGES(0));
+      expect(canApply()).toBe(false);
+    });
+
+    it('compares Before and After: the clip as applied, then with the changes', () => {
+      const tab = id => document.querySelector(`.inspector-hear [data-tab="${id}"]`);
+      const $hearing = () => document.querySelector('[data-ref="hearing"]').textContent;
+      // Nothing changed: the two sound the same
+      expect(tab('before').disabled).toBe(true);
+      expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_CLIP);
+
+      fireEvent.input(document.querySelector('[data-ref="gain"]'), { target: { value: '80' } });
+      expect(tab('before').disabled).toBe(false);
+      expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_AFTER);
+
+      tab('before').click();
+      expect(mockZone.revert).toHaveBeenCalledTimes(1);
+      expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_BEFORE);
+      // The draft stays, to hear again or apply
+      expect(document.querySelector('[data-ref="gainValue"]').textContent).toBe('80%');
+      expect(canApply()).toBe(true);
+
+      tab('after').click();
+      expect(mockZone.preview).toHaveBeenLastCalledWith({ gain: 0.8 });
+      expect(tab('after').getAttribute('aria-selected')).toBe('true');
+
+      // A change while hearing Before: back to After, with the whole draft
+      tab('before').click();
+      fireEvent.change(document.querySelector('[data-ref="pan"]'), { target: { value: '-50' } });
+      expect(mockZone.preview).toHaveBeenLastCalledWith({ gain: 0.8, pan: -0.5 });
+      expect(tab('after').getAttribute('aria-selected')).toBe('true');
+      expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_AFTER);
     });
 
     it('drops the draft on Cancel, and when another clip is chosen', () => {

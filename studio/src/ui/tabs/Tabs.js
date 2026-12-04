@@ -167,10 +167,24 @@ export function createTabs({ tabs, active = tabs[0]?.id, label = '', className =
     $ring.innerHTML = `<span class="visually-hidden">${percent}%</span>`;
   };
 
+  /**
+   * Let a tab be picked or not, e.g. nothing to show in it yet
+   * @param {string} id
+   * @param {boolean} disabled
+   */
+  const setDisabled = (id, disabled) => {
+    const $tab = $tabs.find($item => $item.dataset.tab === id);
+
+    if ($tab) {
+      $tab.disabled = disabled;
+    }
+  };
+
   return {
     el: $el,
     select,
     setProgress,
+    setDisabled,
     getActive: () => current,
     destroy() {
       observer?.disconnect();

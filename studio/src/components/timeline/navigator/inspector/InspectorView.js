@@ -1,9 +1,30 @@
 import { View, formatDuration } from '../../../../lib';
-import { createWaveform, icon, setIcon, startDrag } from '../../../../ui';
+import { createTabs, createWaveform, icon, setIcon, startDrag } from '../../../../ui';
 import { LABEL } from '../../../../config/constants';
 
 /** Seconds as the fade fields show them */
 const formatSeconds = seconds => String(Math.round(seconds * 100) / 100);
+
+/**
+ * A dot after a field's name while its value is not the project's: a change not applied yet
+ * @param {string} field
+ */
+const changedDot = field =>
+  `<span class="inspector-changed" data-changed="${field}" role="img" aria-label="${LABEL.CHANGED}" hidden></span>`;
+
+/**
+ * A setting with a slider: its name, the slider, the value
+ * @param {string} ref
+ * @param {string} label
+ * @param {{ min: number, max: number, value: number, shown: string }} range
+ */
+const sliderRow = (ref, label, { min, max, value, shown }) => `
+  <div class="inspector-field">
+    <label class="inspector-field__label" for="inspector-${ref}">${label}${changedDot(ref)}</label>
+    <input id="inspector-${ref}" data-ref="${ref}" type="range" class="slider" min="${min}" max="${max}" value="${value}" disabled>
+    <span data-ref="${ref}Value" class="inspector-value">${shown}</span>
+  </div>
+`;
 
 /**
  * A fade's length (seconds) and curve
@@ -14,17 +35,19 @@ const fadeRow = (side, label) => {
   const ref = side === 'in' ? 'fadeIn' : 'fadeOut';
 
   return `
-    <div class="inspector-row-inline">
-      <label class="inspector-label-inline" for="inspector-${ref}">${label}</label>
-      <div class="field field--sm inspector-seconds">
-        <input id="inspector-${ref}" data-ref="${ref}" type="number" class="input" min="0" step="0.1" value="0" disabled>
-        <span class="field__unit">s</span>
+    <div class="inspector-field">
+      <label class="inspector-field__label" for="inspector-${ref}">${label}${changedDot(ref)}</label>
+      <div class="inspector-fade">
+        <div class="field field--sm inspector-seconds">
+          <input id="inspector-${ref}" data-ref="${ref}" type="number" class="input" min="0" step="0.1" value="0" disabled>
+          <span class="field__unit">s</span>
+        </div>
+        <select data-ref="${ref}Curve" class="select select--sm inspector-curve" aria-label="${LABEL.FADE_CURVE(label)}" disabled>
+          <option value="log">${LABEL.FADE_CURVES.log}</option>
+          <option value="linear">${LABEL.FADE_CURVES.linear}</option>
+          <option value="s">${LABEL.FADE_CURVES.s}</option>
+        </select>
       </div>
-      <select data-ref="${ref}Curve" class="select select--sm inspector-curve" aria-label="${LABEL.FADE_CURVE(label)}" disabled>
-        <option value="log">${LABEL.FADE_CURVES.log}</option>
-        <option value="linear">${LABEL.FADE_CURVES.linear}</option>
-        <option value="s">${LABEL.FADE_CURVES.s}</option>
-      </select>
     </div>
   `;
 };
@@ -54,8 +77,15 @@ export default class InspectorView extends View {
   #$playBtn = null;
   #$applyBtn = null;
   #$cancelBtn = null;
+  #$changes = null;
+  #$hearing = null;
+  /** @type {HTMLElement[]} */
+  #$changedDots = [];
   #$waveformContainer = null;
   #waveform = null;
+  /** Before | After: the clip as applied, or with the changes */
+  /** @type {ReturnType<typeof createTabs> | null} */
+  #hear = null;
 
   #isDragging = false;
   /** Docked inside the side panel: no drag, no floating position, no close button */
@@ -78,6 +108,7 @@ export default class InspectorView extends View {
   #onApply = null;
   #onCancel = null;
   #onSeek = null;
+  #onHear = null;
 
   constructor($parent, callbacks = {}) {
     super($parent);
@@ -96,6 +127,7 @@ export default class InspectorView extends View {
     this.#onApply = callbacks.onApply || (() => {});
     this.#onCancel = callbacks.onCancel || (() => {});
     this.#onSeek = callbacks.onSeek || (() => {});
+    this.#onHear = callbacks.onHear || (() => {});
 
     this.mount();
   }
@@ -110,47 +142,45 @@ export default class InspectorView extends View {
           </button>
         </div>
         <div class="inspector-clip">
-          <span class="inspector-clip__name" data-ref="clipName">${LABEL.INSPECTOR_NO_CLIP}</span>
-          <small class="inspector-clip__source" data-ref="clipSource">&nbsp;</small>
-        </div>
-        <div class="inspector-body">
-          <div class="inspector-section">
-            <div class="inspector-player">
-              <button data-ref="playBtn" class="button button--primary button--icon button--lg inspector-play-btn" disabled aria-label="${LABEL.PLAY_PREVIEW}">
-                ${icon('play-fill')}
-              </button>
-              <div data-ref="waveformContainer" class="inspector-waveform-container"></div>
-            </div>
+          <div class="inspector-clip__text">
+            <span class="inspector-clip__name" data-ref="clipName">${LABEL.INSPECTOR_NO_CLIP}</span>
+            <small class="inspector-clip__source" data-ref="clipSource">&nbsp;</small>
           </div>
-          <div class="inspector-section">
-            <div class="inspector-row-inline">
-              <label class="inspector-label-inline">${LABEL.PITCH}</label>
-              <input data-ref="pitch" type="range" class="slider inspector-range" min="-12" max="12" value="0" disabled>
-              <span data-ref="pitchValue" class="inspector-value">0</span>
-            </div>
-            <div class="inspector-row-inline">
-              <label class="inspector-label-inline">${LABEL.SPEED}</label>
-              <input data-ref="speed" type="range" class="slider inspector-range" min="50" max="200" value="100" disabled>
-              <span data-ref="speedValue" class="inspector-value">100%</span>
-            </div>
-            <div class="inspector-row-inline">
-              <label class="inspector-label-inline">${LABEL.VOLUME}</label>
-              <input data-ref="gain" type="range" class="slider inspector-range" min="0" max="100" value="100" disabled>
-              <span data-ref="gainValue" class="inspector-value">100%</span>
-            </div>
-            <div class="inspector-row-inline">
-              <label class="inspector-label-inline">${LABEL.PAN}</label>
-              <input data-ref="pan" type="range" class="slider inspector-range" min="-100" max="100" value="0" disabled>
-              <span data-ref="panValue" class="inspector-value">${LABEL.PAN_CENTER}</span>
-            </div>
+          <div data-ref="hear"></div>
+        </div>
+        <p class="inspector-hearing" data-ref="hearing">${LABEL.INSPECTOR_HEARING_CLIP}</p>
+        <div class="inspector-body">
+          <div class="inspector-strip">
+            <button data-ref="playBtn" class="button button--primary button--icon inspector-play-btn" disabled aria-label="${LABEL.PLAY_PREVIEW}">
+              ${icon('play-fill')}
+            </button>
+            <div data-ref="waveformContainer" class="inspector-waveform-container"></div>
+          </div>
+          <!-- In the order the sound goes through: the clip, its effects, where it goes -->
+          <section class="inspector-section" aria-labelledby="inspector-clip-heading">
+            <h2 class="inspector-heading" id="inspector-clip-heading">${LABEL.INSPECTOR_CLIP}</h2>
+            ${sliderRow('pitch', LABEL.PITCH, { min: -12, max: 12, value: 0, shown: '0' })}
+            ${sliderRow('speed', LABEL.SPEED, { min: 50, max: 200, value: 100, shown: '100%' })}
+            ${sliderRow('gain', LABEL.VOLUME, { min: 0, max: 100, value: 100, shown: '100%' })}
             ${fadeRow('in', LABEL.FADE_IN)}
             ${fadeRow('out', LABEL.FADE_OUT)}
-          </div>
-          <div data-ref="eq"></div>
-          <div data-ref="trackInfo"></div>
+          </section>
+          <section class="inspector-section" aria-labelledby="inspector-effects-heading">
+            <div class="inspector-heading-row">
+              <h2 class="inspector-heading" id="inspector-effects-heading">${LABEL.INSPECTOR_EFFECTS}</h2>
+              <span class="inspector-note">${LABEL.INSPECTOR_SIGNAL_ORDER}</span>
+            </div>
+            <div data-ref="eq"></div>
+          </section>
+          <section class="inspector-section" aria-labelledby="inspector-output-heading">
+            <h2 class="inspector-heading" id="inspector-output-heading">${LABEL.INSPECTOR_OUTPUT}</h2>
+            ${sliderRow('pan', LABEL.PAN, { min: -100, max: 100, value: 0, shown: LABEL.PAN_CENTER })}
+          </section>
+          <div class="inspector-section" data-ref="trackInfo"></div>
         </div>
         <!-- Every change of the clip, the EQ's too, is kept or dropped here -->
         <div class="inspector-actions" data-ref="actions">
+          <span class="inspector-actions__changes" data-ref="changes" aria-live="polite">${LABEL.INSPECTOR_CHANGES(0)}</span>
           <button type="button" data-ref="cancelBtn" class="button button--sm" disabled>${LABEL.CANCEL}</button>
           <button type="button" data-ref="applyBtn" class="button button--primary button--sm" disabled>${LABEL.APPLY_CHANGES}</button>
         </div>
@@ -193,6 +223,20 @@ export default class InspectorView extends View {
     this.#$playBtn = this.#$panel.querySelector('[data-ref="playBtn"]');
     this.#$applyBtn = this.#$panel.querySelector('[data-ref="applyBtn"]');
     this.#$cancelBtn = this.#$panel.querySelector('[data-ref="cancelBtn"]');
+    this.#$changes = this.#$panel.querySelector('[data-ref="changes"]');
+    this.#$hearing = this.#$panel.querySelector('[data-ref="hearing"]');
+    this.#$changedDots = Array.from(this.#$panel.querySelectorAll('[data-changed]'));
+    this.#hear = createTabs({
+      tabs: [
+        { id: 'before', label: LABEL.INSPECTOR_BEFORE, disabled: true },
+        { id: 'after', label: LABEL.INSPECTOR_AFTER, disabled: true }
+      ],
+      active: 'after',
+      label: LABEL.INSPECTOR_HEAR,
+      className: 'inspector-hear',
+      onSelect: id => this.#onHear(id)
+    });
+    this.#$panel.querySelector('[data-ref="hear"]').replaceWith(this.#hear.el);
     this.#$waveformContainer = this.#$panel.querySelector('[data-ref="waveformContainer"]');
 
     this.#waveform = createWaveform({
@@ -241,6 +285,8 @@ export default class InspectorView extends View {
 
     this.#waveform?.destroy();
     this.#waveform = null;
+    this.#hear?.destroy();
+    this.#hear = null;
     this.#$panel?.remove();
     super.onDestroy();
   }
@@ -277,7 +323,9 @@ export default class InspectorView extends View {
   setState(state) {
     const {
       hasSelection,
-      hasDraft = false,
+      changed = {},
+      changes = 0,
+      hearing = 'after',
       pitch,
       speed,
       gain,
@@ -301,8 +349,22 @@ export default class InspectorView extends View {
     this.#$fadeOutCurve.disabled = !hasSelection;
     this.#$playBtn.disabled = !hasSelection;
     // Changes not kept yet: keep them, or drop them. Always in place, so nothing moves
-    this.#$applyBtn.disabled = !hasDraft;
-    this.#$cancelBtn.disabled = !hasDraft;
+    this.#$applyBtn.disabled = changes === 0;
+    this.#$cancelBtn.disabled = changes === 0;
+    this.#$changes.textContent = LABEL.INSPECTOR_CHANGES(changes);
+    this.#$changedDots.forEach($dot => ($dot.hidden = !changed[$dot.dataset.changed]));
+    // Before and After sound the same until something changes
+    this.#hear.setDisabled('before', changes === 0);
+    this.#hear.setDisabled('after', changes === 0);
+    if (this.#hear.getActive() !== hearing) {
+      this.#hear.select(hearing);
+    }
+    this.#$hearing.textContent =
+      changes === 0
+        ? LABEL.INSPECTOR_HEARING_CLIP
+        : hearing === 'before'
+          ? LABEL.INSPECTOR_HEARING_BEFORE
+          : LABEL.INSPECTOR_HEARING_AFTER;
 
     this.#$pitchInput.value = pitch;
     this.#$pitchValue.textContent = pitch;
