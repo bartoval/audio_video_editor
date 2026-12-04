@@ -108,10 +108,38 @@ jobs:
         working-directory: studio
         run: npm run test:integration
 
+  # The mixer's .wasm is committed (ADR 016): built again here, it must be the same bytes
+  mixer-module:
+    name: Mixer Module (WASM)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      # The pinned wasi-sdk the build script downloads and checks
+      - name: Cache wasi-sdk
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/wasi-sdk
+          key: wasi-sdk-${{ runner.os }}-${{ hashFiles('studio/dsp/build.mjs') }}
+
+      - name: Build the mixer module
+        working-directory: studio
+        run: npm run build:dsp
+
+      - name: Compare with the committed module
+        run: git diff --exit-code --stat -- studio/src/lib/audio/mixer/mixer.wasm
+
   build:
     name: Build
     runs-on: ubuntu-latest
-    needs: [test-server, test-studio, test-studio-browser]
+    needs: [test-server, test-studio, test-studio-browser, mixer-module]
 
     steps:
       - name: Checkout repository
