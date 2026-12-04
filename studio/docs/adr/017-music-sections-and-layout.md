@@ -58,6 +58,11 @@ The rest of this ADR describes Production. Recording and MIDI come later, also i
 - **Effects:** only their switches (mixed when on for some) and **Copy effects from** one clip to all; a detailed edit (EQ bands) is one clip at a time.
 - **Apply** sends one transaction of each clip's commands: one undo step.
 
+### 2c. History and mix snapshots
+
+- **History:** a popover from the header lists the committed steps, each marked as the user's, the agent's or the AI's (icon and word, not colour alone); clicking a step undoes back to it. Undo and redo keep their shortcuts.
+- **Snapshots** (Advanced, in the Mixer's header): a named copy of a song's settings (clip effects, buses, sends, automation, Master), not its audio or cuts. **Compare** plays two snapshots loudness-matched at the same position; **Recall** applies one as one command, one undo step.
+
 ### 3. Song: the Mixer
 
 - A drawer under the timeline, closed by default, opened from the transport. One strip per bus, then Master.

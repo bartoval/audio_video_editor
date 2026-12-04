@@ -27,6 +27,6 @@ What a user does end to end in a Production project, and whether the design cove
 | | C3 | Specs (format, dither, target, markers) | ✔ | |
 | Across | T1 | Ask the agent, review its proposal, accept it | ✔ | |
 | | T2 | Find a command (⌘K) | ✔ | |
-| | T3 | Undo history, mix snapshots | ◐ | |
+| | T3 | Undo history, mix snapshots | ✔ | |
 
 Later, not designed yet: recording and MIDI (a bus with a source, ADR 017), then Video editing.
