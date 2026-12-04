@@ -1,6 +1,6 @@
 # Workflows
 
-What a user does end to end in a Production project, and whether the design covers it (ADR 016–020; prototypes: https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU, private to the owner). Ordered by the phases of audio post-production.
+What a user does end to end in a Production project, and whether the design covers it (ADR 016–021; prototypes: https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU, private to the owner). Ordered by the phases of audio post-production.
 
 ✔ covered · ◐ the place exists, the how is missing · ✖ missing
 
@@ -22,9 +22,9 @@ What a user does end to end in a Production project, and whether the design cove
 | | MA2 | Compare with a reference | ✔ | |
 | | MA3 | Level the songs | ✔ | |
 | | MA4 | Transitions between songs | ✔ | |
-| Delivery | C1 | Export the song or the programme | ✖ | the export dialog |
-| | C2 | Export stems | ✖ | |
-| | C3 | Specs (format, dither, target, markers) | ✖ | |
+| Delivery | C1 | Export the song or the programme | ✔ | |
+| | C2 | Export stems | ✔ | |
+| | C3 | Specs (format, dither, target, markers) | ✔ | |
 | Across | T1 | Ask the agent, review its proposal, accept it | ✖ | the Assistant tab |
 | | T2 | Find a command (⌘K) | ✔ | |
 | | T3 | Undo history, mix snapshots | ◐ | |
