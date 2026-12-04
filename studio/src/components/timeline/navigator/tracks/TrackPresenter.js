@@ -43,6 +43,8 @@ export default class TrackPresenter extends ZonePresenter {
   #shown;
   /** Whether the engine hears the clip as shown, not as the project has it */
   #heard = false;
+  /** @type {{ read: () => { gate: number, compressor: number, deesser: number } | null } | null} */
+  #reductionTap = null;
   /** The clip's audio in the engine: what it plays, for drawing */
   #audio;
   /** @type {import('../../../../lib/audio/engine/types').ClipStatus | null} */
@@ -151,6 +153,20 @@ export default class TrackPresenter extends ZonePresenter {
     return audioEngine.tap(this.#clip.id, 'spectrum').read(frequencies);
   }
 
+  /**
+   * What the clip's gate, compressor and de-esser take away now, dB; null until it is tapped.
+   * One tap is kept: each read says what changed since the one before.
+   */
+  reduction() {
+    this.#reductionTap ??= audioEngine.tap(this.#clip.id, 'reduction');
+    return this.#reductionTap.read();
+  }
+
+  /** The clip's loudness now (ADR 024); null until it is tapped */
+  loudness() {
+    return audioEngine.tap(this.#clip.id, 'loudness').read();
+  }
+
   /** The clip's audio, for the Inspector: its waveform and its state */
   getAudio() {
     return this.#audio;
@@ -228,14 +244,13 @@ export default class TrackPresenter extends ZonePresenter {
     // The first audio is drawn as it loads; a new one (stretch, pitch) shows a skeleton
     if (status.state === 'loading' && status.version > 0) {
       this.setWaveformLoading(true);
-    } else if (
-      status.state === 'ready' &&
-      before &&
-      before.version > 0 &&
-      status.version !== before.version
-    ) {
+    } else if (status.state === 'ready' && status.version !== before?.version) {
+      // Drawn again even the first time: a read before the file was found got silence
       this.refreshWaveform();
-      EventService.emitLocal(EVENT.CLIP_AUDIO_CHANGED, { clip: this });
+
+      if (before && before.version > 0) {
+        EventService.emitLocal(EVENT.CLIP_AUDIO_CHANGED, { clip: this });
+      }
     } else if (status.state !== 'loading') {
       this.setWaveformLoading(false);
     }

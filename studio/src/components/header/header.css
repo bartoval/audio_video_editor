@@ -8,26 +8,6 @@
   padding: 6px var(--space-3);
 }
 
-.studio-header .button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: var(--radius-full);
-  font-size: var(--font-size-3);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-/* Undo and redo: square, icon only */
-.studio-header .button--icon {
-  --button-size: 34px;
-
-  padding: 0;
-  justify-content: center;
-}
-
 /* Advanced: a switch with its name, quiet like the status bar's */
 .header-toggle {
   display: flex;
@@ -44,10 +24,6 @@
   width: 1px;
   height: 20px;
   background: var(--border-strong);
-}
-
-.studio-header .button--primary {
-  font-weight: 600;
 }
 
 /* On the header's surface: raised like its buttons */

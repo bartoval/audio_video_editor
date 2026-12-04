@@ -141,9 +141,10 @@ export const hide = (elements, hideClass = 'hide-animated') => {
   return true;
 };
 
-/** An icon-only button; `tooltip` shows on hover (ui/tooltip) */
+/** An icon-only button; `tooltip` shows on hover (ui/tooltip), `iconSize` is a ui/icon size */
 export const createIconButton = ({
   icon,
+  iconSize = undefined,
   tooltip,
   attrs = {},
   onClick,
@@ -153,21 +154,11 @@ export const createIconButton = ({
 }) => {
   return createElement('button', {
     className: buttonClass({ variant, size, iconOnly: true }),
-    html: iconMarkup(icon),
+    html: iconMarkup(icon, iconSize ? { size: iconSize } : {}),
     attributes: { ...(tooltip ? { 'data-tooltip': tooltip } : {}), ...attrs },
     listeners: onClick ? { click: onClick } : {},
     parent
   });
-};
-
-export const togglePair = ($show, $hide, hideClass = 'hide') => {
-  if ($show) {
-    $show.classList.remove(hideClass);
-  }
-
-  if ($hide) {
-    $hide.classList.add(hideClass);
-  }
 };
 
 export const createVisibilityMixin = ($el, hideClass = 'hide') => ({

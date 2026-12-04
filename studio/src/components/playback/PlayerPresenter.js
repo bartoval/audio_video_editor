@@ -94,7 +94,8 @@ export default class PlayerPresenter {
    */
   #initView($parent, bar) {
     this.#$container = createElement('div', {
-      className: bar ? 'player-panel player-panel--bar' : 'player-panel',
+      // Over a timeline the bar is a window of its own; under a video it is part of the preview's
+      className: bar ? 'player-panel player-panel--bar surface surface--window' : 'player-panel',
       parent: $parent
     });
 

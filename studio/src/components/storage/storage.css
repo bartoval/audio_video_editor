@@ -121,11 +121,6 @@
   border-top: 1px solid var(--border-subtle);
 }
 
-/* Icon and label: a flex button drops the space between them */
-.storage-project__actions .button {
-  gap: var(--space-2);
-}
-
 .storage-project__hint {
   color: var(--text-faint);
   font-size: var(--font-size-2);

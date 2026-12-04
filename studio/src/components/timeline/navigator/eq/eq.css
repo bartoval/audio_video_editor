@@ -30,7 +30,7 @@
   display: inline-flex;
   color: var(--text-faint);
   font-size: var(--font-size-1);
-  transition: transform var(--motion-fast) var(--ease-enter);
+  transition: transform var(--motion-elastic) var(--ease-spring);
 }
 
 .eq.is-open .eq__chevron {
@@ -58,6 +58,10 @@
   font-size: var(--font-size-1);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.eq__on {
+  --lamp-color: var(--fn-eq);
 }
 
 .eq__body {

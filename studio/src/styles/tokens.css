@@ -20,18 +20,22 @@
   --gray-200: #b0b6bf;
   --gray-300: #8f96a0;
   --gray-400: #727b87;
+  --gray-500: #3c4047;
+  --gray-550: #33363d;
   --gray-600: #2d3037;
-  --gray-650: #2c2f35;
   --gray-700: #2a2d33;
-  --gray-750: #222429;
-  --gray-800: #1c1e22;
-  --gray-850: #1a1b1f;
+  --gray-750: #202227;
+  --gray-900: #15161a;
+  --gray-950: #0e0f12;
 
   /* Iris (accent) */
+  --iris-100: #f1efff;
+  --iris-200: #c4bdff;
   --iris-300: #b3abff;
   --iris-400: #a29aff;
   --iris-500: #8b80ff;
   --iris-500-rgb: 139, 128, 255;
+  --iris-950: #14122a;
 
   /* Functional hues */
   --blue-400: #5cc2ff;
@@ -39,6 +43,8 @@
   --red-400: #ff6363;
   --green-400: #5bd99a;
   --amber-400: #fbbf24;
+  --coral-400: #ff8f6b;
+  --rose-400: #f472b6;
 
   /* Scales */
   --space-1: 4px;
@@ -67,16 +73,21 @@
    * ========================================================================== */
 
   /* Surfaces: app background < panel < raised; inset sits inside a panel */
-  --surface-app: var(--gray-850);
+  --surface-app: var(--gray-950);
+  /* Faint light behind the windows, so their glass has something to show */
+  --surface-app-backdrop:
+    radial-gradient(80% 60% at 70% 0%, rgba(var(--iris-500-rgb), 0.08), transparent 60%),
+    radial-gradient(60% 50% at 0% 100%, rgba(94, 234, 212, 0.05), transparent 60%),
+    var(--surface-app);
   --surface-panel: var(--gray-750);
-  --surface-inset: var(--gray-800);
-  --surface-raised: var(--gray-650);
+  --surface-inset: var(--gray-900);
+  --surface-raised: var(--gray-550);
   --surface-menu: var(--gray-700);
   --surface-hover: rgba(128, 134, 148, 0.16);
   --surface-clip: var(--gray-600);
   /* Hovered surfaces: the surface lightened */
   --surface-clip-hover: color-mix(in srgb, var(--surface-clip) 88%, white);
-  --surface-raised-hover: color-mix(in srgb, var(--surface-raised) 85%, white);
+  --surface-raised-hover: var(--gray-500);
   /* The knob of a switch */
   --surface-knob: var(--gray-0);
   --surface-viewer: #0f1013;
@@ -107,6 +118,10 @@
 
   --playhead: var(--accent-default);
   --fn-volume: var(--blue-400);
+  /* An effect's own hue: its lamp, inside its module only */
+  --fn-eq: var(--teal-300);
+  /* The dynamics (gate, compressor, de-esser): their lamps and the gain they take away */
+  --fn-dynamics: var(--coral-400);
   --danger-default: var(--red-400);
   --danger-hover: color-mix(in srgb, var(--danger-default) 85%, white);
   --danger-rgb-value: 255, 99, 99;
@@ -115,15 +130,12 @@
 
   --waveform: var(--gray-400);
   --waveform-strong: #a3abb6;
-  --waveform-selected: #d0d5dc;
 
   --elevation-1: 0 1px 2px rgba(0, 0, 0, 0.25);
   --elevation-2: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 10px 30px rgba(0, 0, 0, 0.22);
   --elevation-3: 0 18px 44px rgba(0, 0, 0, 0.45);
   --shadow-glow: 0 6px 18px var(--accent-glow-value);
-  /* Floating boxes (tooltips, popovers): a neutral raised surface, lit from above */
-  --surface-floating-top: color-mix(in srgb, var(--surface-raised) 88%, white);
-  --surface-floating: linear-gradient(180deg, var(--surface-floating-top), var(--surface-raised));
+  /* Floating boxes (tooltips, popovers, menus): glass (--glass-window) lifted off the page */
   --elevation-floating: inset 0 1px 0 rgba(255, 255, 255, 0.08), var(--elevation-3);
   /* Draggable handles (slider thumbs, scrubbers), lifted further on hover */
   --shadow-handle: 0 2px 8px rgba(0, 0, 0, 0.4);
@@ -137,12 +149,6 @@
     var(--accent-default) 55%,
     color-mix(in srgb, var(--accent-default) 78%, black) 100%
   );
-  --accent-raised-hover: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--accent-hover) 65%, white) 0%,
-    var(--accent-hover) 55%,
-    color-mix(in srgb, var(--accent-hover) 78%, black) 100%
-  );
   /* Round knobs: the light falls on the upper left */
   --accent-raised-round: radial-gradient(
     circle at 35% 30%,
@@ -151,20 +157,211 @@
     color-mix(in srgb, var(--accent-default) 70%, black) 100%
   );
   --accent-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -2px 3px rgba(0, 0, 0, 0.3);
-  /* The edge under a raised button; pressed, it sinks and the shadow goes inside */
-  --accent-ledge: 0 3px 0 color-mix(in srgb, var(--accent-default) 45%, black);
-  --shadow-pressed: inset 0 2px 5px rgba(0, 0, 0, 0.4);
+  /* Neon: the primary action is a lit tube, dark until there is something to do */
+  --accent-neon-edge: var(--iris-200);
+  --accent-neon-text: var(--iris-100);
+  --accent-neon-on-edge: var(--iris-950);
+  --accent-neon-fill: rgba(var(--iris-500-rgb), 0.14);
+  --accent-neon-fill-hover: rgba(var(--iris-500-rgb), 0.2);
+  --accent-neon-fill-off: rgba(var(--iris-500-rgb), 0.05);
+  --accent-neon-edge-off: rgba(196, 189, 255, 0.3);
+  --accent-neon-text-glow: 0 0 8px rgba(var(--iris-500-rgb), 0.8);
+  --accent-neon-glow:
+    0 0 0 1px rgba(var(--iris-500-rgb), 0.35), 0 0 14px rgba(var(--iris-500-rgb), 0.55),
+    0 0 32px rgba(var(--iris-500-rgb), 0.2), inset 0 0 12px rgba(var(--iris-500-rgb), 0.35);
+  --accent-neon-glow-hover:
+    0 0 0 1px rgba(var(--iris-500-rgb), 0.45), 0 0 18px rgba(var(--iris-500-rgb), 0.7),
+    0 0 44px rgba(var(--iris-500-rgb), 0.3), inset 0 0 14px rgba(var(--iris-500-rgb), 0.45);
+  --accent-neon-glow-pressed:
+    0 0 0 1px rgba(var(--iris-500-rgb), 0.45), 0 0 8px rgba(var(--iris-500-rgb), 0.5),
+    inset 0 0 18px rgba(var(--iris-500-rgb), 0.6);
+  /* The playhead and what plays: a lit knob on a line of light, its trail fading behind it */
+  --accent-neon-knob: radial-gradient(
+    circle at 35% 30%,
+    var(--iris-100),
+    var(--accent-default) 60%
+  );
+  --accent-neon-knob-glow: 0 0 12px rgba(var(--iris-500-rgb), 0.8);
+  --accent-neon-line: linear-gradient(180deg, var(--iris-200), var(--accent-default));
+  --accent-neon-line-glow:
+    0 0 8px rgba(var(--iris-500-rgb), 0.9), 0 0 20px rgba(var(--iris-500-rgb), 0.4);
+  --accent-neon-trail: linear-gradient(
+    90deg,
+    rgba(var(--iris-500-rgb), 0.3),
+    rgba(var(--iris-500-rgb), 0.8)
+  );
+  --accent-neon-trail-glow: 0 0 10px rgba(var(--iris-500-rgb), 0.6);
+
+  /* Glass controls: a light veil with a thin edge, the same material as the windows */
+  --glass-control: linear-gradient(rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.025));
+  --glass-control-hover: linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.05));
+  --glass-control-edge: rgba(255, 255, 255, 0.1);
+  --glass-control-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
   --font-sans:
     'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
-  /* Motion (ADR 020): longer only when something travels farther; nothing moves past 300ms */
+  /* Type roles: one per job; components set font from these, not from raw sizes */
+  --type-title: 600 15px/20px var(--font-sans);
+  --type-heading: 600 12px/16px var(--font-sans);
+  --type-label: 500 13px/18px var(--font-sans);
+  --type-value: 500 13px/18px var(--font-mono);
+  --type-body: 400 13px/20px var(--font-sans);
+
+  /* Control heights: compact (inside dense rows), default, prominent (a panel's main action) */
+  --control-sm: 24px;
+  --control-md: 32px;
+  --control-lg: 36px;
+
+  /* Glass, for windows that float over the timeline. One material: the window is tinted
+     panel glass; what is raised inside it is a lighter veil, what is sunk a darker one.
+     Rims are drawn as a separate 1px ring so their gradient never tints the glass. */
+  --glass-window: linear-gradient(180deg, rgba(32, 34, 39, 0.74), rgba(32, 34, 39, 0.86));
+  --glass-blur: blur(22px) saturate(1.6);
+  /* The arrow of a floating box: the glass as it reads over the page, without the blur */
+  --glass-arrow: rgba(32, 34, 39, 0.9);
+  --glass-rim: linear-gradient(
+    150deg,
+    rgba(255, 255, 255, 0.8),
+    rgba(255, 255, 255, 0.26) 18%,
+    rgba(255, 255, 255, 0.16) 50%,
+    rgba(255, 255, 255, 0.26) 82%,
+    rgba(255, 255, 255, 0.6)
+  );
+  --glass-raised: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.015));
+  --glass-raised-rim: linear-gradient(
+    170deg,
+    rgba(255, 255, 255, 0.22),
+    rgba(255, 255, 255, 0.04) 50%,
+    rgba(255, 255, 255, 0.08)
+  );
+  /* Under a clip's tint: the glass a clip is made of */
+  --glass-clip-base: rgba(20, 22, 26, 0.6);
+  /* Each row of the timeline has a hue: its clips are glass of that colour, waveform included */
+  --track-hue-1: var(--teal-300);
+  --track-hue-2: var(--coral-400);
+  --track-hue-3: var(--amber-400);
+  --track-hue-4: var(--blue-400);
+  --track-hue-5: var(--green-400);
+  --track-hue-6: var(--rose-400);
+  --clip-selected-glow:
+    0 0 0 1.5px var(--accent-neon-edge), 0 0 16px rgba(var(--iris-500-rgb), 0.45),
+    0 8px 18px rgba(0, 0, 0, 0.35);
+  --glass-well: linear-gradient(180deg, rgba(0, 0, 0, 0.24), rgba(0, 0, 0, 0.12));
+  --glass-well-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  /* The light along the top of a glass body */
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 55%);
+  --glass-sheen-strong: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.28),
+    rgba(255, 255, 255, 0) 55%
+  );
+  /* An LED that is off: dark, but there */
+  --led-off: var(--gray-500);
+  /* A fader's neutral point: a notch, lit while the value rests on it */
+  --fader-notch: rgba(255, 255, 255, 0.3);
+  --fader-notch-lit: rgba(255, 255, 255, 0.7);
+  --elevation-window: 0 2px 4px rgba(0, 0, 0, 0.3), 0 30px 60px rgba(0, 0, 0, 0.55);
+
+  /* Motion (ADR 020): what opens or answers a press springs; what closes is quick */
   --motion-fast: 120ms;
   --motion-base: 200ms;
   --motion-slow: 280ms;
+  --motion-elastic: 380ms;
   --ease-enter: cubic-bezier(0.3, 0.7, 0.4, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  /* A damped spring (damping 0.5): overshoots 16% and settles */
+  --ease-spring: linear(
+    0,
+    0.027,
+    0.097,
+    0.198,
+    0.319,
+    0.449,
+    0.579,
+    0.703,
+    0.815,
+    0.913,
+    0.994,
+    1.059,
+    1.106,
+    1.139,
+    1.157,
+    1.163,
+    1.16,
+    1.149,
+    1.133,
+    1.113,
+    1.092,
+    1.071,
+    1.051,
+    1.032,
+    1.016,
+    1.002,
+    0.991,
+    0.983,
+    0.978,
+    0.975,
+    0.973,
+    0.974,
+    0.975,
+    0.978,
+    0.981,
+    0.985,
+    0.988,
+    0.991,
+    0.994,
+    0.997,
+    1
+  );
+  /* The same spring, damping 0.68: 6% overshoot, for heights and large surfaces */
+  --ease-spring-soft: linear(
+    0,
+    0.014,
+    0.053,
+    0.109,
+    0.178,
+    0.255,
+    0.336,
+    0.419,
+    0.499,
+    0.576,
+    0.649,
+    0.716,
+    0.776,
+    0.83,
+    0.877,
+    0.917,
+    0.951,
+    0.979,
+    1.002,
+    1.019,
+    1.033,
+    1.043,
+    1.049,
+    1.053,
+    1.054,
+    1.054,
+    1.052,
+    1.049,
+    1.046,
+    1.042,
+    1.037,
+    1.033,
+    1.028,
+    1.024,
+    1.02,
+    1.016,
+    1.013,
+    1.01,
+    1.007,
+    1.005,
+    1
+  );
+  /* Closing: draws in a little, then folds */
+  --ease-gather: cubic-bezier(0.55, -0.35, 0.75, 0.2);
 
   /* Icon sizes (ui/icon: .icon--sm .. --4xl) */
   --icon-size-sm: 14px;
@@ -189,5 +386,9 @@
   :root {
     --motion-base: var(--motion-fast);
     --motion-slow: var(--motion-fast);
+    --motion-elastic: var(--motion-fast);
+    --ease-spring: var(--ease-enter);
+    --ease-spring-soft: var(--ease-enter);
+    --ease-gather: var(--ease-exit);
   }
 }

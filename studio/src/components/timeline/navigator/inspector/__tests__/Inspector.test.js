@@ -5,24 +5,28 @@ import * as EventService from '../../../../../services/EventService';
 import { EVENT, LABEL } from '../../../../../config/constants';
 import { project } from '../../../../../project';
 import { createEq } from '../../../../../project/eq';
+import { COMPRESSOR_FIELDS, createCompressor, createGate } from '../../../../../project/dynamics';
+import { POSITIONS, fieldRow } from '../../dynamics/dynamicsRows';
 
 // Edits are commands to the project store: the tests read what was sent
 vi.mock('../../../../../services/local/LocalMedia', () => ({
   audioRecord: vi.fn(async () => ({ metadata: { name: 'take 3', filename: 'take 3.wav' } }))
 }));
-vi.mock('../../../../../project', () => ({
+vi.mock('../../../../../project', async () => ({
   project: {
     execute: vi.fn(() => ({ ok: true })),
     transaction: vi.fn((_label, change) => {
       change();
       return { ok: true };
-    })
-  }
+    }),
+    getProject: vi.fn(() => ({ rows: [{ id: 'row-a' }, { id: 'row-b' }], clips: {} }))
+  },
+  selectors: await vi.importActual('../../../../../project/selectors')
 }));
 const sent = () => project.execute.mock.calls.map(([command]) => command);
 
 // The engine's audition: each one records where it started, and its clock is moved by the test
-const engine = vi.hoisted(() => ({ auditions: [], gate: null }));
+const engine = vi.hoisted(() => ({ auditions: [], gate: null, master: null }));
 vi.mock('../../../../../services/audioEngine', () => ({
   default: {
     audition: vi.fn(async (clipId, { from = 0, onEnded } = {}) => {
@@ -31,7 +35,8 @@ vi.mock('../../../../../services/audioEngine', () => ({
       audition.currentTime = () => audition.time;
       engine.auditions.push(audition);
       return audition;
-    })
+    }),
+    tap: vi.fn(() => ({ read: () => engine.master }))
   }
 }));
 
@@ -87,6 +92,27 @@ describe('Inspector', () => {
     vi.restoreAllMocks();
     project.execute.mockClear();
     project.transaction.mockClear();
+  });
+
+  describe('clip hue', () => {
+    it("shows the clip's waveform in the hue of its row", () => {
+      inspector = new Inspector($container);
+      inspector.open();
+      inspector.set({
+        getSelected: () =>
+          createMockZone({
+            getClip: () => ({ rowId: 'row-b', audioId: 'take-3', source: { start: 0, end: 20 } })
+          })
+      });
+
+      const $panel = /** @type {HTMLElement} */ (document.querySelector('.inspector-panel'));
+      expect($panel.style.getPropertyValue('--clip-hue')).toBe('var(--track-hue-2)');
+      expect(
+        document
+          .querySelector('.inspector-waveform-container')
+          .classList.contains('surface--tinted')
+      ).toBe(true);
+    });
   });
 
   describe('initialization', () => {
@@ -270,8 +296,9 @@ describe('Inspector', () => {
       expect($pitchValue.textContent).toBe('+3 st');
       expect($speed.value).toBe('125'); // 1/0.8 * 100 = 125
       expect($speedValue.textContent).toBe('125%');
-      expect($gain.value).toBe('80');
-      expect($gainValue.textContent).toBe('80%');
+      // The project's 0.8 in half decibels
+      expect($gain.value).toBe('-2');
+      expect($gainValue.textContent).toBe('−2.0 dB');
     });
 
     it('says which clip it edits, and the part of which library file it plays', async () => {
@@ -350,7 +377,7 @@ describe('Inspector', () => {
 
     it('keeps every change of the draft in one undo step', () => {
       fireEvent.change(document.querySelector('[data-ref="speed"]'), { target: { value: '120' } });
-      fireEvent.input(document.querySelector('[data-ref="gain"]'), { target: { value: '80' } });
+      fireEvent.input(document.querySelector('[data-ref="gain"]'), { target: { value: '-6' } });
       fireEvent.change(document.querySelector('[data-ref="pan"]'), { target: { value: '-50' } });
       apply();
 
@@ -358,7 +385,7 @@ describe('Inspector', () => {
       // Slider value 120 = 120% playback speed: stretch factor 1/1.2
       expect(sent()).toEqual([
         { type: 'clip.setStretch', clipId: 'clip-1', stretch: 1 / 1.2 },
-        { type: 'clip.setGain', clipId: 'clip-1', gain: 0.8 },
+        { type: 'clip.setGain', clipId: 'clip-1', gain: 0.5012 },
         { type: 'clip.setPan', clipId: 'clip-1', pan: -0.5 }
       ]);
     });
@@ -414,7 +441,7 @@ describe('Inspector', () => {
       expect(tab('before').disabled).toBe(true);
       expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_CLIP);
 
-      fireEvent.input(document.querySelector('[data-ref="gain"]'), { target: { value: '80' } });
+      fireEvent.input(document.querySelector('[data-ref="gain"]'), { target: { value: '-6' } });
       expect(tab('before').disabled).toBe(false);
       expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_AFTER);
 
@@ -422,30 +449,30 @@ describe('Inspector', () => {
       expect(mockZone.revert).toHaveBeenCalledTimes(1);
       expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_BEFORE);
       // The draft stays, to hear again or apply
-      expect(document.querySelector('[data-ref="gainValue"]').textContent).toBe('80%');
+      expect(document.querySelector('[data-ref="gainValue"]').textContent).toBe('−6.0 dB');
       expect(canApply()).toBe(true);
 
       tab('after').click();
-      expect(mockZone.preview).toHaveBeenLastCalledWith({ gain: 0.8 });
+      expect(mockZone.preview).toHaveBeenLastCalledWith({ gain: 0.5012 });
       expect(tab('after').getAttribute('aria-selected')).toBe('true');
 
       // A change while hearing Before: back to After, with the whole draft
       tab('before').click();
       fireEvent.change(document.querySelector('[data-ref="pan"]'), { target: { value: '-50' } });
-      expect(mockZone.preview).toHaveBeenLastCalledWith({ gain: 0.8, pan: -0.5 });
+      expect(mockZone.preview).toHaveBeenLastCalledWith({ gain: 0.5012, pan: -0.5 });
       expect(tab('after').getAttribute('aria-selected')).toBe('true');
       expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_AFTER);
     });
 
     it('drops the draft on Cancel, and when another clip is chosen', () => {
-      fireEvent.input(document.querySelector('[data-ref="gain"]'), { target: { value: '80' } });
+      fireEvent.input(document.querySelector('[data-ref="gain"]'), { target: { value: '-6' } });
       document.querySelector('[data-ref="cancelBtn"]').click();
 
       expect(mockZone.revert).toHaveBeenCalledTimes(1);
       expect(canApply()).toBe(false);
-      expect(document.querySelector('[data-ref="gainValue"]').textContent).toBe('100%');
+      expect(document.querySelector('[data-ref="gainValue"]').textContent).toBe('0.0 dB');
 
-      fireEvent.input(document.querySelector('[data-ref="gain"]'), { target: { value: '60' } });
+      fireEvent.input(document.querySelector('[data-ref="gain"]'), { target: { value: '-12' } });
       inspector.set({ getSelected: () => createMockZone() });
 
       expect(mockZone.revert).toHaveBeenCalledTimes(2);
@@ -461,6 +488,17 @@ describe('Inspector', () => {
       apply();
 
       expect(mockZone.revert).not.toHaveBeenCalled();
+      expect(canApply()).toBe(true);
+    });
+
+    it('takes a typed value, the pan as it is shown', () => {
+      fireEvent.click(document.querySelector('[data-ref="panValue"]'));
+      const $entry = document.querySelector('.fader__entry');
+      $entry.value = 'L20';
+      fireEvent.keyDown($entry, { key: 'Enter' });
+
+      expect(mockZone.preview).toHaveBeenLastCalledWith({ pan: -0.2 });
+      expect(document.querySelector('[data-ref="panValue"]').textContent).toBe('L20');
       expect(canApply()).toBe(true);
     });
 
@@ -482,14 +520,158 @@ describe('Inspector', () => {
       expect($speedValue.textContent).toBe('75%');
     });
 
-    it('displays gain as percentage', () => {
+    it('shows the volume in decibels, silence at the bottom', () => {
       const $gain = document.querySelector('[data-ref="gain"]');
       const $gainValue = document.querySelector('[data-ref="gainValue"]');
 
-      // Gain slider range is 0-100
-      fireEvent.input($gain, { target: { value: '75' } });
+      fireEvent.input($gain, { target: { value: '-6.5' } });
+      expect($gainValue.textContent).toBe('−6.5 dB');
 
-      expect($gainValue.textContent).toBe('75%');
+      fireEvent.input($gain, { target: { value: '-60' } });
+      expect($gainValue.textContent).toBe('−∞ dB');
+      expect(mockZone.preview).toHaveBeenLastCalledWith({ gain: 0 });
+    });
+  });
+
+  describe('dynamics', () => {
+    let zone;
+    const slot = type => document.querySelector(`.dynamics-slot--${type}`);
+    const field = (type, name) => slot(type).querySelector(`[data-field="${name}"]`);
+    const apply = () => document.querySelector('[data-ref="applyBtn"]').click();
+    const DEESSER = { on: true, frequency: 6500, amount: 6 };
+
+    beforeEach(() => {
+      inspector = new Inspector($container);
+      zone = createMockZone({
+        getClip: () => ({
+          audioId: 'take-3',
+          source: { start: 0, end: 20 },
+          gate: null,
+          compressor: { ...createCompressor(), ratio: 4 },
+          deesser: DEESSER
+        })
+      });
+      inspector.set({ getSelected: () => zone });
+    });
+
+    it('shows a slot the clip lacks as off; switching it on keeps a new one in the draft', () => {
+      expect(slot('gate').querySelector('[data-ref="on"]').checked).toBe(false);
+      expect(slot('gate').querySelector('[data-ref="summary"]').textContent).toBe('Off');
+
+      slot('gate').querySelector('[data-ref="on"]').click();
+      expect(zone.preview).toHaveBeenLastCalledWith({ gate: createGate() });
+      expect(slot('gate').querySelector('[data-ref="changed"]').hidden).toBe(false);
+      expect(project.execute).not.toHaveBeenCalled();
+
+      apply();
+      expect(project.transaction).toHaveBeenCalledTimes(1);
+      expect(sent()).toEqual([{ type: 'clip.setGate', clipId: 'clip-1', gate: createGate() }]);
+    });
+
+    it('sets a field from its table, heard at once, and marks it changed', () => {
+      const threshold = fieldRow('threshold', COMPRESSOR_FIELDS.threshold);
+      const $threshold = field('compressor', 'threshold');
+      expect($threshold.max).toBe(String(POSITIONS));
+      expect(slot('compressor').querySelector('[data-value="threshold"]').textContent).toBe(
+        '−18 dB'
+      );
+
+      fireEvent.input($threshold, { target: { value: String(threshold.position(-30)) } });
+      expect(zone.preview).toHaveBeenLastCalledWith({
+        compressor: { ...createCompressor(), ratio: 4, threshold: -30 }
+      });
+      expect(slot('compressor').querySelector('[data-changed="threshold"]').hidden).toBe(false);
+      expect(slot('compressor').querySelector('[data-changed="ratio"]').hidden).toBe(true);
+
+      // Makeup is in sight, knee under Advanced
+      expect(field('compressor', 'makeup').closest('details')).toBe(null);
+      expect(field('compressor', 'knee').closest('details')).not.toBe(null);
+      expect(field('gate', 'hold').closest('details')).not.toBe(null);
+    });
+
+    it('moves a field to its next value with each arrow key', () => {
+      const $makeup = field('compressor', 'makeup');
+      fireEvent.keyDown($makeup, { key: 'ArrowRight' });
+      expect(zone.preview).toHaveBeenLastCalledWith({
+        compressor: { ...createCompressor(), ratio: 4, makeup: 0.5 }
+      });
+      fireEvent.keyDown($makeup, { key: 'ArrowRight' });
+      expect(slot('compressor').querySelector('[data-value="makeup"]').textContent).toBe('+1 dB');
+      fireEvent.keyDown($makeup, { key: 'ArrowLeft' });
+      expect(slot('compressor').querySelector('[data-value="makeup"]').textContent).toBe('+0.5 dB');
+    });
+
+    it('moves the compressor before the EQ, in the draft and in signal order', () => {
+      const order = () =>
+        Array.from(document.querySelector('.inspector-effects').children).map(
+          $host => $host.dataset.ref
+        );
+      expect(order()).toEqual(['gate', 'eq', 'compressor', 'deesser']);
+
+      slot('compressor').querySelector('[data-tab="beforeEq"]').click();
+      expect(zone.preview).toHaveBeenLastCalledWith({
+        compressor: { ...createCompressor(), ratio: 4, place: 'beforeEq' }
+      });
+      expect(order()).toEqual(['gate', 'compressor', 'eq', 'deesser']);
+
+      document.querySelector('[data-ref="cancelBtn"]').click();
+      expect(order()).toEqual(['gate', 'eq', 'compressor', 'deesser']);
+    });
+
+    it('takes a slot off the clip with Remove, and Cancel brings it back', () => {
+      slot('deesser').querySelector('[data-ref="remove"]').click();
+      expect(zone.preview).toHaveBeenLastCalledWith({ deesser: null });
+      expect(slot('deesser').querySelector('[data-ref="on"]').checked).toBe(false);
+
+      document.querySelector('[data-ref="cancelBtn"]').click();
+      expect(zone.revert).toHaveBeenCalled();
+      expect(slot('deesser').querySelector('[data-ref="on"]').checked).toBe(true);
+      expect(slot('deesser').querySelector('[data-ref="summary"]').textContent).toBe('6.5 kHz');
+    });
+
+    it('opens and closes each effect on its own', () => {
+      const isOpen = $slot =>
+        $slot.querySelector('[data-ref="toggle"]').getAttribute('aria-expanded') === 'true';
+      const $eq = document.querySelector('.eq');
+
+      $eq.querySelector('[data-ref="toggle"]').click();
+      expect(isOpen($eq)).toBe(true);
+
+      slot('compressor').querySelector('[data-ref="toggle"]').click();
+      expect(isOpen(slot('compressor'))).toBe(true);
+      expect(isOpen($eq)).toBe(true);
+      expect(slot('compressor').querySelector('[data-ref="body"]').hidden).toBe(false);
+
+      slot('compressor').querySelector('[data-ref="toggle"]').click();
+      expect(isOpen(slot('compressor'))).toBe(false);
+    });
+
+    it('turns a slot off without losing its settings', () => {
+      slot('deesser').querySelector('[data-ref="on"]').click();
+      apply();
+      expect(sent()).toEqual([
+        { type: 'clip.setDeesser', clipId: 'clip-1', deesser: { ...DEESSER, on: false } }
+      ]);
+    });
+
+    it('reads what the dynamics take away and the level while the clip plays', async () => {
+      zone.reduction = vi.fn(() => ({ gate: 0, compressor: -3.62, deesser: -1 }));
+      zone.loudness = vi.fn(() => ({ momentary: -14.24 }));
+      engine.master = { momentary: -12 };
+      const $summary = slot('compressor').querySelector('[data-ref="summary"]');
+      expect($summary.textContent).toBe('4:1');
+
+      fireEvent.click(document.querySelector('[data-ref="playBtn"]'));
+      await vi.waitFor(() => expect($summary.textContent).toBe('4:1 · −3.6 dB'));
+      expect(document.querySelector('[data-ref="levelValue"]').textContent).toBe('−14.2');
+      const reduction = slot('compressor').querySelector('.meter');
+      expect(reduction.classList.contains('meter--from-end')).toBe(true);
+      expect(Number(reduction.style.getPropertyValue('--meter-value'))).toBeGreaterThan(0);
+
+      fireEvent.click(document.querySelector('[data-ref="playBtn"]'));
+      await vi.waitFor(() => expect($summary.textContent).toBe('4:1'));
+      expect(document.querySelector('[data-ref="levelValue"]').textContent).toBe('–');
+      engine.master = null;
     });
   });
 
@@ -511,6 +693,16 @@ describe('Inspector', () => {
       inspector.open();
       zone = createMockZone();
       inspector.set({ getSelected: () => zone });
+    });
+
+    it('is the design system play, lit while the preview plays', async () => {
+      expect($playBtn().classList.contains('button--play')).toBe(true);
+
+      await play();
+      expect($playBtn().classList.contains('is-active')).toBe(true);
+
+      fireEvent.click($playBtn());
+      expect($playBtn().classList.contains('is-active')).toBe(false);
     });
 
     it('plays the selected clip alone, from its start', async () => {

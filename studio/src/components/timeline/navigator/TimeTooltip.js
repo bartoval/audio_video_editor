@@ -21,7 +21,7 @@ export default class TimeTooltip {
 
   #create() {
     this.#$tooltip = document.createElement('div');
-    this.#$tooltip.className = 'time-tooltip';
+    this.#$tooltip.className = 'time-tooltip surface surface--floating';
     // Compact chip: the time first; on a clip, a second line with its name and range.
     this.#$tooltip.innerHTML = `
       <div class="tooltip-current-row"><span class="tooltip-current"></span></div>

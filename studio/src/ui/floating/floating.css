@@ -1,6 +1,6 @@
-/* Floating box: what tooltips and popovers share. A raised neutral card that its script places
-   beside an element (left, top), with an arrow pointing at that element. The native [popover]
-   is centred in the viewport by default: these rules place it instead. */
+/* Floating box: what tooltips and popovers share, placed by its script beside an element (left,
+   top), with an arrow pointing at that element. Its material is ui/surface (--floating). The
+   native [popover] is centred in the viewport by default: these rules place it instead. */
 .floating {
   position: fixed;
   inset: auto;
@@ -10,10 +10,8 @@
   color: var(--text-default);
   font-size: var(--font-size-3);
   line-height: 1.6;
-  background: var(--surface-floating);
-  border: 1px solid var(--border-strong);
+  border: 0;
   border-radius: var(--radius-3);
-  box-shadow: var(--elevation-floating);
 }
 
 /* The arrow: a square turned 45°, its two outer sides bordered, the inner half over the box's
@@ -25,7 +23,7 @@
   left: var(--arrow-x, 50%);
   width: 10px;
   height: 10px;
-  background: var(--surface-raised);
+  background: var(--glass-arrow);
   border: 1px solid;
   border-color: transparent var(--border-strong) var(--border-strong) transparent;
   transform: translateX(-50%) rotate(45deg);
@@ -34,6 +32,6 @@
 .floating[data-placement='bottom']::after {
   top: -6px;
   bottom: auto;
-  background: var(--surface-floating-top);
+  background: var(--glass-arrow);
   border-color: var(--border-strong) transparent transparent var(--border-strong);
 }

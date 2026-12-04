@@ -51,7 +51,7 @@ describe('PlayerPresenter', () => {
 
     expect(document.querySelector('.player-panel--bar')).not.toBeNull();
     expect(document.querySelector('.transport-scrubber')).toBeNull();
-    expect(document.querySelector('.transport-play')).not.toBeNull();
+    expect(document.querySelector('.button--play')).not.toBeNull();
 
     // Times and lengths still reach the timer, with no progress bar to update
     player.setState({ currentTime: 3, duration: 10 });

@@ -6,6 +6,7 @@
  * ============================================================================ */
 /* A column: the clip on top and the actions at the bottom stay, the rest scrolls between */
 .inspector-panel {
+  container: inspector / inline-size;
   display: flex;
   flex-direction: column;
   position: fixed;
@@ -138,25 +139,20 @@
   font-size: var(--font-size-2);
 }
 
+/* A section is a card (ui/surface): the panel reads as one material */
 .inspector-section {
   margin-bottom: var(--space-3);
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
+  padding: var(--space-3);
 }
 
 .inspector-section:last-child {
   margin-bottom: 0;
-  border-bottom: none;
 }
 
-/* A section's name: small capitals, so the settings read first */
 .inspector-heading {
   margin: 0 0 var(--space-2);
-  color: var(--text-faint);
-  font-size: var(--font-size-1);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  color: var(--text-subtle);
+  font: var(--type-heading);
 }
 
 .inspector-heading-row {
@@ -177,18 +173,6 @@
   align-items: center;
   gap: var(--space-2);
   margin-bottom: var(--space-3);
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-/* ui primary icon button: geometry only */
-.inspector-play-btn {
-  flex-shrink: 0;
-  border: 0;
-}
-
-.inspector-play-btn:disabled {
-  opacity: 0.38;
 }
 
 .inspector-waveform-container {
@@ -196,8 +180,6 @@
   min-width: 0;
   max-width: 100%;
   height: 56px;
-  border-radius: var(--radius-2);
-  background: var(--surface-inset);
   overflow: hidden;
 }
 
@@ -208,9 +190,10 @@
 /* A setting: its name, the control, the value; the columns line up down the panel */
 .inspector-field {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) 72px;
+  /* A little air either side of the fader, so it does not run the whole card */
+  grid-template-columns: 96px minmax(0, 1fr) 80px;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-4);
   min-height: 36px;
 }
 
@@ -220,7 +203,7 @@
   gap: 6px;
   margin: 0;
   color: var(--text-subtle);
-  font-size: var(--font-size-2);
+  font: var(--type-label);
 }
 
 /* A value not applied yet */
@@ -234,8 +217,7 @@
 
 .inspector-value {
   color: var(--text-default);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-2);
+  font: var(--type-value);
   text-align: right;
 }
 
@@ -268,7 +250,7 @@
   justify-self: end;
   color: var(--text-faint);
   font-size: var(--font-size-1);
-  transition: transform var(--motion-fast) var(--ease-enter);
+  transition: transform var(--motion-elastic) var(--ease-spring);
 }
 
 .inspector-fades-toggle[aria-expanded='true'] .inspector-fades-chevron {
@@ -302,12 +284,85 @@
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--border-strong);
-  background: var(--surface-inset);
+  border-top: 1px solid var(--border-subtle);
+  background: transparent;
 }
 
 .inspector-actions__changes {
   flex: 1;
   color: var(--text-subtle);
   font-size: var(--font-size-2);
+}
+
+/* A wide Inspector (the side panel in Video mode) puts the cards side by side, still in signal
+   order, so a value stays near its name and nothing hides below the fold */
+@container inspector (min-width: 720px) {
+  .inspector-clip__text {
+    flex: 0 1 auto;
+  }
+
+  .inspector-body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas:
+      'strip strip'
+      'clip effects'
+      'clip output';
+    gap: var(--space-3);
+    align-content: start;
+  }
+
+  .inspector-strip {
+    grid-area: strip;
+  }
+
+  .inspector-section {
+    margin-bottom: 0;
+  }
+
+  .inspector-section--clip {
+    grid-area: clip;
+  }
+
+  .inspector-section--effects {
+    grid-area: effects;
+  }
+
+  .inspector-section--output {
+    grid-area: output;
+    align-self: start;
+  }
+
+  /* The count beside the buttons it confirms */
+  .inspector-actions {
+    justify-content: flex-end;
+  }
+
+  .inspector-actions__changes {
+    flex: none;
+    margin-right: var(--space-2);
+  }
+}
+
+@container inspector (min-width: 1100px) {
+  .inspector-body {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: auto auto;
+    grid-template-areas:
+      'strip strip strip'
+      'clip effects output';
+  }
+}
+
+/* The level now: the clip above, the master below */
+.inspector-level {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.inspector-unit {
+  color: var(--text-faint);
+  font-size: var(--font-size-1);
 }

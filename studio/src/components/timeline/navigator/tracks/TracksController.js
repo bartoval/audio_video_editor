@@ -8,7 +8,7 @@ import TracksEventHandler from './TracksEventHandler';
 import { CutZoneOverlay } from './views';
 import * as ToolMode from '../../../../services/ToolMode';
 import * as CutService from '../../../../services/CutService';
-import { icon } from '../../../../ui';
+import { clipHue, icon } from '../../../../ui';
 import { project, selectors } from '../../../../project';
 import { newId } from '../../../../project/model';
 import { mix } from '../../../../project/mix';
@@ -89,14 +89,15 @@ export default class TracksController {
       zone.clean();
     }
 
-    // One row element per row, in the project's order
+    // One row element per row, in the project's order; its clips take the row's hue
     const $rows = new Map();
 
-    for (const { id } of current.rows) {
+    current.rows.forEach(({ id }, index) => {
       const $row = controller.getComposite(id) || controller.addComposite(id);
       $row.parentNode?.appendChild($row);
+      $row.style.setProperty('--clip-hue', clipHue(index));
       $rows.set(id, $row);
-    }
+    });
 
     for (const clip of Object.values(current.clips)) {
       const $row = $rows.get(clip.rowId);

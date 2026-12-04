@@ -72,6 +72,10 @@ describe('TracksController', () => {
   let $parent;
   let controller;
   let callbacks;
+  const hueOf = rowId =>
+    $parent
+      .querySelector(`.zones[data-zone-group="${rowId}"]`)
+      .style.getPropertyValue('--clip-hue');
   const rows = () =>
     [...$parent.querySelectorAll('.zones')].map($row => $row.getAttribute('data-zone-group'));
   const rowOf = clipId => drawn.get(clipId).$root.parentNode.getAttribute('data-zone-group');
@@ -131,6 +135,9 @@ describe('TracksController', () => {
 
     project.execute({ type: 'row.move', rowId: 'r2', index: 0 });
     expect(rows()).toEqual(['r2', 'r1']);
+    // The hue goes with the place, not the row: the first row is always the first hue
+    expect(hueOf('r2')).toBe('var(--track-hue-1)');
+    expect(hueOf('r1')).toBe('var(--track-hue-2)');
 
     project.execute({ type: 'clip.remove', clipId: 'a' });
     expect(drawn.has('a')).toBe(false);

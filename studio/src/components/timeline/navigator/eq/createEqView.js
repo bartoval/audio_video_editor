@@ -58,9 +58,9 @@ export function createEqView($parent, options) {
         <span class="eq__changed" data-ref="changed" role="img" aria-label="${LABEL.CHANGED}" hidden></span>
         <span class="eq__summary" data-ref="summary"></span>
       </button>
-      <input type="checkbox" class="switch" data-ref="on" aria-label="${LABEL.EQ_ON}">
+      <input type="checkbox" class="switch switch--lamp eq__on" data-ref="on" aria-label="${LABEL.EQ_ON}">
     </div>
-    <div class="eq__body" id="eq-body" data-ref="body" hidden>
+    <div class="eq__body reveal" id="eq-body" data-ref="body" hidden>
       <div class="eq__actions">
         <button type="button" class="button button--sm button--ghost" data-ref="reset">${LABEL.EQ_RESET}</button>
       </div>

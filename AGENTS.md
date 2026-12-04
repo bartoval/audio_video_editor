@@ -74,9 +74,10 @@ Follow existing patterns in the target area first; below are common defaults. A 
 
 ### CSS
 
-`npm run lint:css` (budget ratchet: `!important`, deep selectors)
+`npm run lint:css` (budget ratchet: `!important`, deep selectors, raw font sizes, ui overrides, hand-made surfaces)
 
 - Each component has its own CSS; colors, spacing and sizes come from tokens (`src/styles/tokens.css`).
+- Materials come from `ui/surface` roles (`surface surface--window`, `--card`, `--well`, `--clip`, `--floating`), not from backgrounds, borders or shadows in the component (ADR 025).
 - Precedence comes from cascade layers (`src/styles/index.css`), not from `!important` or long selectors.
 
 ### UI components

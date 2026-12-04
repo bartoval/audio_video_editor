@@ -1,0 +1,34 @@
+/* Reveal: a part shown and hidden with the hidden attribute (accordions, a module's body).
+   Opening springs out of its toggle; closing gathers and folds, fast. Pure CSS: browsers
+   without @starting-style or discrete display transitions show and hide at once. Where heights
+   can transition to auto, the room it takes grows with it. */
+.reveal {
+  interpolate-size: allow-keywords;
+  transform-origin: 50% 0;
+  transition:
+    opacity var(--motion-base) var(--ease-enter),
+    transform var(--motion-elastic) var(--ease-spring),
+    height var(--motion-elastic) var(--ease-spring-soft),
+    display var(--motion-elastic) allow-discrete;
+}
+
+@starting-style {
+  .reveal {
+    height: 0;
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+}
+
+.reveal[hidden] {
+  display: none;
+  height: 0;
+  overflow: clip;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.97);
+  transition:
+    opacity var(--motion-fast) var(--ease-exit),
+    transform var(--motion-fast) var(--ease-gather),
+    height var(--motion-fast) var(--ease-gather),
+    display var(--motion-fast) allow-discrete;
+}

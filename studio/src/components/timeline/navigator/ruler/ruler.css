@@ -22,18 +22,14 @@
   cursor: grab;
   width: var(--cursor-size);
   height: var(--cursor-size);
-  /* The playhead's color, lit like the other knobs */
-  background: var(--accent-raised-round);
+  background: var(--accent-neon-knob);
   border: none;
   border-radius: 50%;
   z-index: 100;
   position: relative;
   /* Centered on the top edge of the ruler, where the playhead line starts */
   transform: translateY(-50%);
-  box-shadow:
-    var(--accent-bevel),
-    var(--shadow-handle),
-    0 0 12px var(--accent-glow-value);
+  box-shadow: var(--accent-neon-knob-glow);
 }
 
 .scrubber-container .scrubber-button:active {
@@ -60,9 +56,9 @@
   left: 50%;
   transform: translateX(-50%);
   width: 2px;
-  background: var(--playhead);
+  background: var(--accent-neon-line);
   z-index: 99;
-  box-shadow: 0 0 8px var(--accent-glow-value);
+  box-shadow: var(--accent-neon-line-glow);
   /* Drawn over the clips but never in the way: the button above drags the playhead */
   pointer-events: none;
 }

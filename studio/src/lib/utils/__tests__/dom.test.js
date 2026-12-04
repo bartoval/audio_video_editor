@@ -6,7 +6,6 @@ import {
   show,
   hide,
   createIconButton,
-  togglePair,
   createVisibilityMixin
 } from '../dom.js';
 
@@ -294,36 +293,8 @@ describe('DOM utilities', () => {
   });
 
   // ============================================================================
-  // togglePair / createVisibilityMixin
+  // createVisibilityMixin
   // ============================================================================
-
-  describe('togglePair', () => {
-    it('shows first and hides second', () => {
-      const el1 = document.createElement('div');
-      const el2 = document.createElement('div');
-      el1.classList.add('hide');
-
-      togglePair(el1, el2);
-
-      expect(el1.classList.contains('hide')).toBe(false);
-      expect(el2.classList.contains('hide')).toBe(true);
-    });
-
-    it('handles null elements', () => {
-      expect(() => togglePair(null, null)).not.toThrow();
-    });
-
-    it('uses custom hide class', () => {
-      const el1 = document.createElement('div');
-      const el2 = document.createElement('div');
-      el1.classList.add('hidden');
-
-      togglePair(el1, el2, 'hidden');
-
-      expect(el1.classList.contains('hidden')).toBe(false);
-      expect(el2.classList.contains('hidden')).toBe(true);
-    });
-  });
 
   describe('createVisibilityMixin', () => {
     it('creates show/hide methods', () => {

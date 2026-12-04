@@ -52,3 +52,75 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* Lamp: an effect's on/off as a glass key with a lamp in its colour (--lamp-color). It lights
+   with a flash when turned on, and stays dark but visible when off. */
+.switch--lamp {
+  --lamp-color: var(--accent-default);
+
+  display: grid;
+  place-items: center;
+  width: var(--control-sm);
+  height: var(--control-sm);
+  background: var(--glass-control);
+  border-radius: var(--radius-1);
+  box-shadow:
+    var(--glass-control-highlight),
+    0 0 0 1px var(--glass-control-edge);
+  transition:
+    box-shadow var(--motion-base) var(--ease-enter),
+    transform var(--motion-fast) var(--ease-enter);
+}
+
+.switch--lamp::before {
+  position: static;
+  width: 8px;
+  height: 8px;
+  background: color-mix(in srgb, var(--lamp-color) 25%, black);
+  box-shadow: none;
+  transition:
+    background-color var(--motion-base) var(--ease-enter),
+    box-shadow var(--motion-base) var(--ease-enter);
+}
+
+.switch--lamp:hover:not(:checked) {
+  background: var(--glass-control-hover);
+}
+
+.switch--lamp:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.switch--lamp:checked {
+  background: var(--glass-well);
+  box-shadow:
+    var(--glass-well-shadow),
+    0 0 0 1px color-mix(in srgb, var(--lamp-color) 55%, transparent),
+    0 0 10px color-mix(in srgb, var(--lamp-color) 30%, transparent);
+}
+
+.switch--lamp:checked::before {
+  transform: none;
+  background: var(--lamp-color);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--lamp-color) 70%, transparent);
+  animation: lamp-on var(--motion-elastic) var(--ease-spring);
+}
+
+.switch--lamp:focus-visible {
+  box-shadow:
+    var(--glass-well-shadow),
+    0 0 0 2px var(--focus-ring);
+}
+
+@keyframes lamp-on {
+  from {
+    transform: scale(1.8);
+    box-shadow: 0 0 18px var(--lamp-color);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch--lamp:checked::before {
+    animation: none;
+  }
+}

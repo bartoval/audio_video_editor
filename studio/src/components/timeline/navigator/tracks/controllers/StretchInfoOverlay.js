@@ -16,7 +16,7 @@ export default class StretchInfoOverlay extends View {
 
   template() {
     return `
-			<div class="stretch-info-overlay">
+			<div class="stretch-info-overlay surface surface--floating">
 				<div class="stretch-factor"></div>
 				<div class="stretch-duration-comparison">
 					<div class="original-duration"></div>

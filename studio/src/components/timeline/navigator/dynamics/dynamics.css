@@ -1,0 +1,128 @@
+/* The clip's gate, compressor and de-esser in the Inspector (ADR 017), slots like the EQ's: a
+ * head that opens and closes each, with its summary and on switch */
+.dynamics-slot {
+  /* What it takes away: the dynamics' own colour (its meter fills from the right) */
+  --meter-color: var(--fn-dynamics);
+
+  border-top: 1px solid var(--border-subtle);
+}
+
+.dynamics-slot__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.dynamics-slot__toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--text-default);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dynamics-slot__chevron {
+  display: inline-flex;
+  color: var(--text-faint);
+  font-size: var(--font-size-1);
+  transition: transform var(--motion-elastic) var(--ease-spring);
+}
+
+.dynamics-slot.is-open .dynamics-slot__chevron {
+  transform: rotate(90deg);
+}
+
+.dynamics-slot__title {
+  font-weight: 500;
+}
+
+.dynamics-slot.is-off .dynamics-slot__title {
+  color: var(--text-faint);
+}
+
+/* A change not applied yet */
+.dynamics-slot__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--text-subtle);
+}
+
+.dynamics-slot__summary {
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dynamics-slot__on {
+  --lamp-color: var(--fn-dynamics);
+}
+
+.dynamics-slot__body {
+  padding-bottom: var(--space-2);
+  transition: opacity var(--motion-base) var(--ease-enter);
+}
+
+/* Bypassed: still there to set, quieter */
+.dynamics-slot.is-off .dynamics-slot__body {
+  opacity: 0.55;
+}
+
+.dynamics-field {
+  display: grid;
+  /* A little air either side of the fader, so it does not run the whole card */
+  grid-template-columns: 96px minmax(0, 1fr) 80px;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-height: 32px;
+}
+
+.dynamics-field__label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: var(--font-size-2);
+}
+
+.dynamics-field__value {
+  color: var(--text-default);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.dynamics-slot__advanced-toggle {
+  min-height: 32px;
+  padding: var(--space-1) 0;
+  color: var(--text-faint);
+  font-size: var(--font-size-1);
+  cursor: pointer;
+}
+
+.dynamics-slot__actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-1);
+}
+
+/* After EQ | Before EQ: the fader's and the value's columns, so neither label wraps */
+.dynamics-slot__place {
+  grid-column: 2 / -1;
+}

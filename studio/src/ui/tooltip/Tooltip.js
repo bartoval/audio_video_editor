@@ -20,7 +20,7 @@ import { placeBeside } from '../popover/place';
 export function installTooltips({ delay = 400, warmFor = 500 } = {}) {
   const tip = document.createElement('div');
   tip.id = 'tooltip';
-  tip.className = 'tooltip floating';
+  tip.className = 'tooltip floating surface surface--floating';
   tip.setAttribute('popover', 'manual');
   tip.setAttribute('role', 'tooltip');
   document.body.append(tip);

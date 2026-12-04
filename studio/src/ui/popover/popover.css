@@ -7,12 +7,13 @@
 }
 
 .popover:popover-open {
-  animation: popover-in var(--motion-fast) var(--ease-enter);
+  animation: popover-in var(--motion-elastic) var(--ease-spring);
 }
 
+/* It springs out of its button (ADR 020) */
 @keyframes popover-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(6px) scale(0.94);
   }
 }

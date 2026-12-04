@@ -5,9 +5,14 @@
  * Counts, in every stylesheet under src/ except styles/tokens.css:
  *  - hardColors:     color literals (#hex, rgb()/hsl() with numeric arguments)
  *  - important:      `!important`
- *  - backdropFilter: `backdrop-filter` (the old glass effect)
+ *  - backdropFilter: `backdrop-filter`: glass blurs only floating boxes (ui/floating), with --glass-blur
  *  - deepSelectors:  selectors with 4+ classes/attributes/pseudo-classes, or an id
  *  - rawMotion:      times written in transition/animation declarations, not the motion tokens
+ *  - rawFontSizes:   font sizes written in px, rem or em, not the type tokens
+ * and in components only (src/components), where the look comes from ui (ADR 025):
+ *  - uiOverrides:    selectors that restyle a ui component by its classes (.button, .surface...)
+ *  - rawSurfaces:    materials composed by hand (surface, glass or elevation tokens), not a
+ *                    ui/surface role
  *
  * Fails when a count is above css-budget.json. When a count drops, it asks to
  * lower the budget so the gain is locked in. Run: npm run lint:css
@@ -26,10 +31,20 @@ const TOKENS = join(SRC, 'styles', 'tokens.css');
 const HINTS = {
   hardColors: 'use a semantic token from src/styles/tokens.css',
   important: 'put the rule in the right cascade layer (src/styles/index.css) instead',
-  backdropFilter: 'use a solid --surface-* token',
+  backdropFilter:
+    'only floating boxes (ui/floating) are glass; use a --surface-* or --glass-* token',
   deepSelectors: 'layers decide precedence: use a short selector in the right layer',
-  rawMotion: 'use --motion-fast, --motion-base or --motion-slow (ADR 020)'
+  rawMotion: 'use the --motion-* tokens (ADR 020)',
+  rawFontSizes: 'use a --type-* or --font-size-* token',
+  uiOverrides: 'pick a ui variant or size, or set the custom properties the ui component offers',
+  rawSurfaces: 'give the element a ui/surface role (surface--window, --card, --well...)'
 };
+
+const COMPONENTS = join(SRC, 'components');
+
+/** The classes of ui components, whose look belongs to ui */
+const UI_CLASS =
+  /\.(?:button|surface|switch|tabs|fader|slider|popover|dialog|floating|tooltip|menu|field|input|select|progress)(?:--[\w-]+)?(?![\w-])/;
 
 /** Class-level specificity of a selector (ids weigh like ten classes) */
 const specificity = selector => {
@@ -50,6 +65,22 @@ const countDeepSelectors = css =>
 
 const count = pattern => css => (css.match(pattern) || []).length;
 
+/** Only stylesheets of components count */
+const inComponents = measure => (css, file) => (file.startsWith(COMPONENTS) ? measure(css) : 0);
+
+const selectorsOf = css =>
+  [...css.matchAll(/([^{}]+)\{/g)]
+    .map(match => match[1].trim())
+    .filter(prelude => !prelude.startsWith('@') && !/^(from|to|\d)/.test(prelude))
+    .flatMap(prelude => prelude.split(','));
+
+/** Rules that only set custom properties use what the ui component offers: they do not count */
+const countUiOverrides = css =>
+  [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, , body]) => /(?:^|;)\s*(?!--)[\w-]+\s*:/.test(body))
+    .flatMap(([, prelude]) => selectorsOf(`${prelude}{`))
+    .filter(selector => UI_CLASS.test(selector)).length;
+
 /** Times in transition and animation declarations (loops such as spinners keep theirs) */
 const countRawMotion = css =>
   [...css.matchAll(/(?:transition|animation)[\w-]*\s*:([^;{}]*)/g)]
@@ -61,7 +92,12 @@ const METRICS = {
   important: count(/!important/g),
   backdropFilter: count(/backdrop-filter\s*:/g),
   deepSelectors: countDeepSelectors,
-  rawMotion: countRawMotion
+  rawMotion: countRawMotion,
+  rawFontSizes: count(/font(?:-size)?\s*:[^;{}]*?(?<![\w-])\d*\.?\d+(?:px|rem|em)\b/g),
+  uiOverrides: inComponents(countUiOverrides),
+  rawSurfaces: inComponents(
+    count(/var\(--(?:surface-(?:panel|menu|raised|inset|groove)|glass-[\w-]+|elevation-\d)\)/g)
+  )
 };
 
 const listCss = dir =>
@@ -87,7 +123,7 @@ for (const file of listCss(SRC)) {
 
   const css = stripComments(readFileSync(file, 'utf8'));
   const counts = Object.fromEntries(
-    Object.entries(METRICS).map(([key, measure]) => [key, measure(css)])
+    Object.entries(METRICS).map(([key, measure]) => [key, measure(css, file)])
   );
 
   Object.entries(counts).forEach(([key, value]) => (totals[key] += value));
