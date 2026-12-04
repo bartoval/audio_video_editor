@@ -30,6 +30,7 @@ Run every check before calling a change done; CI runs them all.
 `npm run test:integration`
 
 - Needs Playwright's Chromium and Firefox (`npx playwright install chromium firefox`; Firefox runs only the mixer module's goldens). With another Chromium revision installed: `CHROMIUM_PATH=<chrome-headless-shell> npm run test:integration`.
+- `VITE_ENGINE=mixer npm run test:integration`: the tests that use the app's engine (A/V sync, export) run on the WASM mixer.
 
 ### Smoke (built app)
 

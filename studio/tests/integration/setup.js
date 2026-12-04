@@ -6,6 +6,11 @@
 // Add any global setup for integration tests here
 // Unlike unit tests, we have a real DOM environment
 
+// VITE_ENGINE=mixer: the app's engine (services/audioEngine) is the WASM mixer, as with the
+// developer switch (ADR 016); set before any test file loads the services
+if (import.meta.env.VITE_ENGINE === 'mixer') localStorage.setItem('studio.engine', 'mixer');
+else localStorage.removeItem('studio.engine');
+
 // Helper to wait for element
 globalThis.waitForElement = (selector, timeout = 5000) => {
   return new Promise((resolve, reject) => {
