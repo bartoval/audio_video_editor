@@ -2,7 +2,7 @@
  * Import benchmark page (ADR 016), driven by run-import-bench.mjs through the app's own
  * services: `importBench` imports files (one minute each) as the library does; `importSources`
  * imports N copies of a file and keeps them; `openBench` loads a project of a clip of each
- * through an engine, as opening does, until every clip is ready, then plays it until its first
+ * through the engine, as opening does, until every clip is ready, then plays it until its first
  * frame is heard.
  */
 import { createEngine } from '../../src/lib/audio/engine';
@@ -56,10 +56,10 @@ window.importSources = async ({ url, sources }) => {
 };
 
 /**
- * A project of a clip per id, loaded by an engine as opening loads it: ms until all are ready,
+ * A project of a clip per id, loaded by the engine as opening loads it: ms until all are ready,
  * then from play to the first frame heard
  */
-window.openBench = async ({ ids, seconds, mixer = false }) => {
+window.openBench = async ({ ids, seconds }) => {
   await ready();
   const rows = ids.map((_, index) => ({ id: `row-${index}` }));
   const clips = Object.fromEntries(
@@ -73,7 +73,7 @@ window.openBench = async ({ ids, seconds, mixer = false }) => {
       })
     ])
   );
-  const engine = createEngine({ loader: new BufferLoader(), native: !mixer });
+  const engine = createEngine({ loader: new BufferLoader() });
   const start = performance.now();
   engine.setMix(mix({ ...createProject(), rows, clips }));
   const failed = await new Promise(resolve => {

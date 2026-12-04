@@ -58,6 +58,13 @@ import { clipDuration } from './selectors';
 /** A clip of the mix with the source it plays, under that source's key */
 /** @typedef {{ key: string, source: SourceMix, clip: ClipMix }} ClipEntry */
 
+/**
+ * A clip's EQ, from its inserts
+ * @param {ClipMix} clip
+ * @returns {Eq | null}
+ */
+export const eqOf = clip => clip.inserts.find(insert => insert.type === 'eq')?.params ?? null;
+
 export const MASTER = 'master';
 
 /** The edge fade, s: long enough to take a step's click away, short enough not to be heard */

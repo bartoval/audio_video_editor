@@ -1,12 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  fadeGain,
-  fadesFromVolumeData,
-  fadesToVolumeData,
-  fitFades,
-  NO_FADES,
-  withEdgeFades
-} from '../fades';
+import { fadeGain, fadesFromVolumeData, fitFades, NO_FADES, withEdgeFades } from '../fades';
 
 describe('fadeGain', () => {
   it('rises from silence to full volume along each curve', () => {
@@ -24,33 +17,7 @@ describe('fadeGain', () => {
   });
 });
 
-describe('fadesToVolumeData', () => {
-  it('has no curves without fades', () => {
-    expect(fadesToVolumeData(NO_FADES, 10)).toEqual([]);
-  });
-
-  it('rises over the fade-in and falls over the fade-out, in clip seconds', () => {
-    const curves = fadesToVolumeData(
-      { fadeIn: 2, fadeOut: 1, fadeInCurve: 'linear', fadeOutCurve: 'linear' },
-      10
-    );
-
-    expect(curves).toHaveLength(2);
-    const [fadeIn, fadeOut] = curves;
-
-    expect(fadeIn.startTime).toBe(0);
-    expect(fadeIn.durationTime).toBe(2);
-    expect(fadeIn.data.times[0]).toBe(0);
-    expect(fadeIn.data.times.at(-1)).toBeCloseTo(2);
-    expect(fadeIn.data.values[0]).toBeCloseTo(0);
-    expect(fadeIn.data.values.at(-1)).toBeCloseTo(1);
-
-    expect(fadeOut.startTime).toBe(9);
-    expect(fadeOut.data.times.at(-1)).toBeCloseTo(10);
-    expect(fadeOut.data.values[0]).toBeCloseTo(1);
-    expect(fadeOut.data.values.at(-1)).toBeCloseTo(0);
-  });
-
+describe('fitFades', () => {
   it('keeps the fades inside the clip', () => {
     expect(fitFades({ ...NO_FADES, fadeIn: 8, fadeOut: 5 }, 10)).toMatchObject({
       fadeIn: 8,
@@ -60,13 +27,20 @@ describe('fadesToVolumeData', () => {
 });
 
 describe('fadesFromVolumeData (old envelopes)', () => {
-  it('reads back the fades it wrote', () => {
-    const fades = { fadeIn: 1.5, fadeOut: 3, fadeInCurve: 'log', fadeOutCurve: 'log' };
+  it('reads a rise from silence at the start and a fall to it at the end as fades', () => {
+    // As the old editor saved them: times in seconds from the clip's start
+    const rise = {
+      startTime: 0,
+      durationTime: 1.5,
+      data: { times: [0, 0.75, 1.5], values: [0, 0.7, 1] }
+    };
+    const fall = {
+      startTime: 17,
+      durationTime: 3,
+      data: { times: [17, 18.5, 20], values: [1, 0.7, 0] }
+    };
 
-    expect(fadesFromVolumeData(fadesToVolumeData(fades, 20), 20)).toMatchObject({
-      fadeIn: 1.5,
-      fadeOut: 3
-    });
+    expect(fadesFromVolumeData([rise, fall], 20)).toMatchObject({ fadeIn: 1.5, fadeOut: 3 });
   });
 
   it('drops envelope points that are not fades', () => {
@@ -114,17 +88,5 @@ describe('withEdgeFades', () => {
 
   it('changes nothing when the edge fades are off', () => {
     expect(withEdgeFades(NO_FADES, 2, 0)).toEqual(NO_FADES);
-  });
-});
-
-describe('a short fade', () => {
-  it('has the shape of its curve: enough points even over a few milliseconds', () => {
-    const [fadeIn] = fadesToVolumeData({ ...NO_FADES, fadeIn: 0.004, fadeInCurve: 'log' }, 1);
-
-    expect(fadeIn.data.values.length).toBeGreaterThanOrEqual(16);
-    expect(fadeIn.data.values[8]).toBeCloseTo(
-      fadeGain('log', 8 / (fadeIn.data.values.length - 1)),
-      6
-    );
   });
 });

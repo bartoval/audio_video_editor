@@ -1,31 +1,27 @@
 #!/usr/bin/env node
 /**
- * Audio engine benchmark (ADR 015), through tools/bench/audio-engine.html. Every clip has a
- * 4-band EQ. The profiles, each run in a fresh browser:
+ * Audio engine benchmark (ADR 015, ADR 016), through tools/bench/audio-engine.html. Every clip
+ * has a 4-band EQ. The profiles, each run in a fresh browser:
  *
  * - worst:  for each N, N sources × 4 stems, all playing from start to end;
  * - spread: a realistic arrangement, 40 sources one after the other, at most 8 at once;
- * - hour:   one stereo source an hour long, played from its tenth minute (the mixer only: it
- *   reads it from disk as it plays; decoded whole it is 1.4 GB).
+ * - hour:   one stereo source an hour long, played from its tenth minute.
  *
- * Each with the EQ (4 bands with real gain) and without any (--eq on,off), to tell the filters'
- * cost from the fixed cost of a clip's nodes. Through the native engine, or the WASM mixer with
- * --engine mixer (ADR 016): it reads conformed files the page writes to OPFS first (up to 1.9 GB
- * for 4-minute sources: the browser's profile must be on a disk, see TMPDIR below). Before its
- * play and its export those files are dropped from the system's page cache, so they are read
- * from the disk. Its export runs the module in a worker, reading them through rings.
+ * Each with the EQ (4 bands with real gain) and without any (--eq on,off). The WASM mixer reads
+ * conformed files the page writes to OPFS first (up to 1.9 GB for 4-minute sources: the browser's
+ * profile must be on a disk, see TMPDIR below). Before the play and the export those files are
+ * dropped from the system's page cache, so they are read from the disk. The export runs the
+ * module in a worker, reading them through rings.
  *
  * Each run loads, plays (60 s) and exports; prints a Markdown table for
  * docs/bench/audio-engine.md. Manual, not in CI.
  *
  *   npm run dev                    (another terminal: the page is served by Vite on :8081)
- *   npm run bench:audio            both profiles: sizes 5,10,20,40,80 of 240 s; spread 40 × 30 s
- *   npm run bench:audio -- --profiles spread --play 20
- *   npm run bench:audio -- --sizes 5,10 --seconds 60 --play 10 --max-gb 4
- *   TMPDIR=~/.cache npm run bench:audio -- --engine mixer --profiles worst,spread,hour --eq on
+ *   TMPDIR=~/.cache npm run bench:audio      worst 5,10,20,40,80 of 240 s; spread 40 × 30 s
+ *   TMPDIR=~/.cache npm run bench:audio -- --profiles worst,spread,hour --eq on --sizes 5,20,80
  *
- * Native runs whose decoded audio would pass --max-gb (default 8) are not run: they would exhaust
- * the machine's memory. Browser memory is sampled every 10 s of the play, to see it stay flat.
+ * Browser memory is sampled every 10 s of the play and every 2 s of the export, to see it stay
+ * flat.
  * Env: BENCH_URL (default http://127.0.0.1:8081/), CHROMIUM_PATH (a browser binary, e.g.
  * /usr/bin/google-chrome; default: Playwright's Chromium), TMPDIR (where the browser keeps its
  * profile, OPFS included: not a tmpfs, which holds the files in memory).
@@ -48,17 +44,12 @@ const { values } = parseArgs({
     'spread-seconds': { type: 'string', default: '30' },
     overlap: { type: 'string', default: '8' },
     eq: { type: 'string', default: 'on,off' },
-    play: { type: 'string', default: '60' },
-    engine: { type: 'string', default: 'native' },
-    'max-gb': { type: 'string', default: '8' }
+    play: { type: 'string', default: '60' }
   }
 });
-if (!['native', 'mixer'].includes(values.engine)) throw new Error('--engine: native or mixer');
-const mixer = values.engine === 'mixer';
-const profiles = values.profiles.split(',').filter(profile => profile !== 'hour' || mixer);
+const profiles = values.profiles.split(',');
 const eqs = values.eq.split(',').map(value => value === 'on');
 const playSeconds = Number(values.play);
-const maxBytes = Number(values['max-gb']) * 1e9;
 const url = new URL(
   'tools/bench/audio-engine.html',
   process.env.BENCH_URL ?? 'http://127.0.0.1:8081/'
@@ -93,11 +84,9 @@ const layouts = [
     : [])
 ];
 const runs = layouts.flatMap(layout =>
-  eqs.map(eq => ({ ...layout, load: { ...layout.load, eq, engine: values.engine } }))
+  eqs.map(eq => ({ ...layout, load: { ...layout.load, eq } }))
 );
 
-/** Decoded stereo float32 at 48 kHz: what the native engine holds in memory */
-const decodedBytes = run => run.clips * run.load.seconds * 48000 * 2 * 4;
 const gb = bytes => (bytes == null ? 'n/a' : `${(bytes / 1e9).toFixed(2)} GB`);
 const ms = value => (value == null ? 'n/a' : `${Math.round(value)} ms`);
 const s = value => (value == null ? 'n/a' : `${(value / 1000).toFixed(1)} s`);
@@ -173,12 +162,6 @@ const rows = [];
 let browserVersion = '';
 
 for (const run of runs) {
-  if (!mixer && decodedBytes(run) > maxBytes) {
-    rows.push({ run, skipped: `not run: needs ${gb(decodedBytes(run))} decoded` });
-    console.log(`${name(run)}: skipped (${gb(decodedBytes(run))} > --max-gb)`);
-    continue;
-  }
-
   const mark = randomUUID();
   const profile = mkdtempSync(path.join(os.tmpdir(), 'audio-bench-'));
   const browser = await launch(mark, profile);
@@ -192,7 +175,7 @@ for (const run of runs) {
     await page.waitForFunction(() => 'loadBench' in window);
     const loaded = await page.evaluate(options => window.loadBench(options), run.load);
     const memory = browserMemory(mark);
-    const diskBytes = mixer ? dropCache(profile) : null;
+    const diskBytes = dropCache(profile);
     // The browser's memory through the play: flat when it follows what plays, not its length
     const samples = [];
     let ringsUsed = 0;
@@ -206,7 +189,7 @@ for (const run of runs) {
       .finally(() => clearInterval(sampler));
     const rings = await page.evaluate(() => window.ringsBench());
     // The browser's memory through the export too: flat when it hands the mix on in pieces
-    if (mixer) dropCache(profile);
+    dropCache(profile);
     const exportSamples = [];
     const exportSampler = setInterval(() => exportSamples.push(browserMemory(mark)), 2000);
     const exported = await page
@@ -236,16 +219,16 @@ for (const run of runs) {
 console.log(
   `\nMachine: ${os.cpus()[0].model}, ${os.cpus().length} threads, ${gb(os.totalmem())} RAM, ${os.type()} ${os.release()}`
 );
-console.log(`Browser: ${browserVersion}; ${values.engine} engine; ${playSeconds} s of playback\n`);
+console.log(`Browser: ${browserVersion}; ${playSeconds} s of playback\n`);
 const mib = bytes => `${Math.round(bytes / 2 ** 20)} MiB`;
 console.log(
-  '| Profile | EQ | Clips | Length | Decoded audio | Browser memory | While playing | Rings | Starved frames | Load | Play to sound | Late seconds | Audio behind | Export (× real time) | While exporting |'
+  '| Profile | EQ | Clips | Length | Browser memory | While playing | Rings | Starved frames | Load | Play to sound | Late seconds | Audio behind | Export (× real time) | While exporting |'
 );
-console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
 for (const { run, result, skipped } of rows) {
   if (skipped) {
     console.log(
-      `| ${run.load.profile} | ${run.load.eq ? 'yes' : 'no'} | ${run.clips} | | ${skipped} |||||||||||`
+      `| ${run.load.profile} | ${run.load.eq ? 'yes' : 'no'} | ${run.clips} | | ${skipped} ||||||||||`
     );
     continue;
   }
@@ -260,6 +243,6 @@ for (const { run, result, skipped } of rows) {
     ? `${gb(Math.min(...result.exportMemoryBytes))} to ${gb(Math.max(...result.exportMemoryBytes))}`
     : 'n/a';
   console.log(
-    `| ${result.profile} | ${result.eq ? 'yes' : 'no'} | ${result.clips} | ${Math.round(result.length)} s | ${gb(result.decodedBytes)} | ${gb(result.browserMemoryBytes)} | ${playing} | ${rings} | ${result.rings ? result.rings.starvedFrames : ''} | ${s(result.loadMs)} | ${ms(result.firstSoundMs)} | ${result.lateSeconds} of ${result.measuredSeconds} | ${ms(result.behindMs)} | ${exported} | ${exporting} |`
+    `| ${result.profile} | ${result.eq ? 'yes' : 'no'} | ${result.clips} | ${Math.round(result.length)} s | ${gb(result.browserMemoryBytes)} | ${playing} | ${rings} | ${result.rings ? result.rings.starvedFrames : ''} | ${s(result.loadMs)} | ${ms(result.firstSoundMs)} | ${result.lateSeconds} of ${result.measuredSeconds} | ${ms(result.behindMs)} | ${exported} | ${exporting} |`
   );
 }

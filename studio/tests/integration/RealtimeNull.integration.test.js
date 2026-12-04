@@ -1,10 +1,10 @@
 /**
- * Realtime null test (ADR 015): what the engine actually plays, recorded at its master, against
- * `renderOffline` of the same mix. Each recording is aligned to the render by cross-correlation and
- * subtracted; the residual must be near silence, and the offset found must be the one the engine
- * reports. The numbers go to .visual/measures/realtime-null.json.
+ * Realtime null test (ADR 015, ADR 016): what the engine actually plays, recorded at its master,
+ * against `renderOffline` of the same mix. Each recording is aligned to the render by
+ * cross-correlation and subtracted: the same bits, at the offset the engine reports. The numbers
+ * go to .visual/measures/realtime-null.json.
  *
- * Headless Chromium plays to a fake device in real time: this checks the realtime graph, not the
+ * Headless Chromium plays to a fake device in real time: this checks the realtime mixing, not the
  * timing of a real output.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -44,9 +44,9 @@ const LIBRARY = {
 };
 
 /**
- * The library as the import leaves it on this device: the native engine loads the conformed
- * copies, the mixer's reader reads them through its rings. The next load may be held back for a
- * while, as a fresh import does.
+ * The library as the import leaves it on this device: the mixer's reader reads the conformed
+ * copies through its rings. The next file found may be held back for a while, as after a fresh
+ * import.
  */
 let delay = 0;
 const files = new BufferLoader();
@@ -57,26 +57,14 @@ const late =
     return files[method](...args);
   };
 const loader = {
-  loadFromCache: late('loadFromCache'),
   describe: late('describe'),
   loadPeaks: id => files.loadPeaks(id),
   loadRegion: (...args) => files.loadRegion(...args)
 };
-/** The native engine (ADR 015) and the WASM mixer (ADR 016), each against its own render */
-const ENGINES = {
-  native: createEngine({ loader, native: true }),
-  mixer: createEngine({ loader })
-};
-/** The engine under test */
-let engine = ENGINES.native;
-/** What the engine's realtime play must be to its render: near silence, or the same bits */
-let exact = false;
+const engine = createEngine({ loader });
 
-/** The residual: under -100 dB for the native engine, none at all for the mixer */
-const expectResidual = result => {
-  if (exact) expect(result.peak).toBe(0);
-  else expect(result.residualDb).toBeLessThan(-100);
-};
+/** What the engine plays must be its render's bits */
+const expectResidual = result => expect(result.peak).toBe(0);
 
 const project = (clips, suffix = '') => ({
   version: PROJECT_VERSION,
@@ -227,7 +215,6 @@ const measure = async (name, { against, from = 0, seconds, before, run, skipBefo
   const steps = recording.blocks
     .slice(1)
     .map((block, index) => block.frame - recording.blocks[index].frame);
-  name = `${exact ? 'mixer' : 'native'}: ${name}`;
   results[name] = {
     offsetFrames: shift,
     ...residual(recorded, renderedChannels, at, { skip }),
@@ -240,10 +227,8 @@ const measure = async (name, { against, from = 0, seconds, before, run, skipBefo
   return results[name];
 };
 
-describe.each(Object.keys(ENGINES))('realtime null test: %s', { timeout: 30000 }, kind => {
+describe('realtime null test', { timeout: 30000 }, () => {
   beforeAll(async () => {
-    engine = ENGINES[kind];
-    exact = kind === 'mixer';
     // A click: the browser lets the audio context run only after a gesture
     await userEvent.click(document.body);
     await storeLibrary('realtime-null', LIBRARY);
@@ -339,7 +324,7 @@ describe.each(Object.keys(ENGINES))('realtime null test: %s', { timeout: 30000 }
     );
   });
 
-  it.runIf(kind === 'mixer')('read every clip through its rings, and none was starved', () => {
+  it('read every clip through its rings, and none was starved', () => {
     const rings = engine.ringStatus();
 
     expect(['sync', 'slice']).toContain(rings.method);

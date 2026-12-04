@@ -22,7 +22,6 @@ import PlaybackController from './services/PlaybackController';
 import { EVENT, LABEL } from './config/constants';
 import { NAV } from './config/routes';
 import { isWasmSupported } from './lib/audio/wasm';
-import { isNative } from './services/audioEngine';
 import ErrorHandler from './services/ErrorHandler';
 import { discardOldUiState } from './store';
 import { initStoreConnectors } from './store/storeConnectors';
@@ -79,7 +78,7 @@ class App {
 
     // The mixer runs only on a shared memory (ADR 016): without it the page says so, and the
     // engine does not play
-    if (!isNative && !isWasmSupported()) {
+    if (!isWasmSupported()) {
       ErrorHandler.show(LABEL.NOT_ISOLATED);
     }
 

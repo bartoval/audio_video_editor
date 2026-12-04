@@ -20,9 +20,6 @@
 
 const BUCKET_FRAMES = 256;
 
-/** Buckets reduced before yielding to the event loop (~2M frames per channel) */
-const BUCKETS_PER_SLICE = 8192;
-
 /**
  * Reduce buckets [from, to) of each channel into its part of `data`.
  * @param {Float32Array[]} channels
@@ -121,42 +118,6 @@ export function createPeaksBuilder(channels, sampleRate, bucket = BUCKET_FRAMES)
       return { sampleRate, length, bucket, channels, data };
     }
   };
-}
-
-/**
- * Compute peaks of an AudioBuffer in slices, yielding between them so a long file
- * never blocks the main thread for more than a few milliseconds.
- * @param {AudioBuffer} audioBuffer
- * @param {number} [bucket]
- * @returns {Promise<Peaks>}
- */
-export async function computePeaksFromBuffer(audioBuffer, bucket = BUCKET_FRAMES) {
-  const { length, sampleRate, numberOfChannels } = audioBuffer;
-  const channels = [];
-
-  for (let c = 0; c < numberOfChannels; c++) {
-    channels.push(audioBuffer.getChannelData(c));
-  }
-
-  const buckets = Math.ceil(length / bucket);
-  const data = new Float32Array(buckets * 2 * channels.length);
-
-  for (let from = 0; from < buckets; from += BUCKETS_PER_SLICE) {
-    reduceBuckets(
-      channels,
-      length,
-      bucket,
-      data,
-      from,
-      Math.min(from + BUCKETS_PER_SLICE, buckets)
-    );
-
-    if (from + BUCKETS_PER_SLICE < buckets) {
-      await new Promise(resolve => setTimeout(resolve, 0));
-    }
-  }
-
-  return { sampleRate, length, bucket, channels: channels.length, data };
 }
 
 /**

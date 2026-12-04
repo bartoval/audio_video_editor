@@ -1,17 +1,15 @@
 /**
- * Audio engine benchmark page (ADR 015): synthetic projects of N sources × 4 stems, every clip
- * with a 4-band EQ, played and exported through the app's engine, native or the WASM mixer
- * (ADR 016). Driven by run-audio-bench.mjs, which calls `loadBench`, `playBench` and
- * `exportBench` on a fresh page.
+ * Audio engine benchmark page (ADR 015, ADR 016): synthetic projects of N sources × 4 stems,
+ * every clip with a 4-band EQ, played and exported through the app's engine, the WASM mixer.
+ * Driven by run-audio-bench.mjs, which calls `loadBench`, `playBench` and `exportBench` on a
+ * fresh page.
  *
- * The native engine decodes every source into memory. The mixer reads conformed files from OPFS
- * through its rings: the page writes them first (float32 at the project's rate), at most
- * MAX_FILES distinct ones, shared by the clips beyond that, so that a large run does not need
- * tens of GB of disk.
+ * The mixer reads conformed files from OPFS through its rings: the page writes them first
+ * (float32 at the project's rate), at most MAX_FILES distinct ones, shared by the clips beyond
+ * that, so that a large run does not need tens of GB of disk.
  */
-import { createEngine, decode, PROJECT_RATE } from '../../src/lib/audio/engine';
+import { createEngine, PROJECT_RATE } from '../../src/lib/audio/engine';
 import { audioContext } from '../../src/lib/audio/engine/context';
-import BufferCache from '../../src/lib/audio/BufferCache';
 import { mix } from '../../src/project/mix';
 import { createClip, createProject } from '../../src/project';
 import { createEq } from '../../src/project/eq';
@@ -64,44 +62,6 @@ async function writeConformed(id, stem, seconds) {
   }
   await writable.close();
   return frames;
-}
-
-/**
- * A stereo 16-bit WAV of one stem, `seconds` long at the project rate
- * @param {string} stem
- * @param {number} seconds
- */
-function stemWav(stem, seconds) {
-  const frames = seconds * PROJECT_RATE;
-  const bytes = new ArrayBuffer(44 + frames * 4);
-  const view = new DataView(bytes);
-  const text = (/** @type {number} */ at, /** @type {string} */ value) =>
-    [...value].forEach((char, index) => view.setUint8(at + index, char.charCodeAt(0)));
-  text(0, 'RIFF');
-  view.setUint32(4, 36 + frames * 4, true);
-  text(8, 'WAVE');
-  text(12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 2, true);
-  view.setUint32(24, PROJECT_RATE, true);
-  view.setUint32(28, PROJECT_RATE * 4, true);
-  view.setUint16(32, 4, true);
-  view.setUint16(34, 16, true);
-  text(36, 'data');
-  view.setUint32(40, frames * 4, true);
-
-  const samples = new Int16Array(bytes, 44);
-  const voice = VOICES[stem];
-  let seed = 1;
-  for (let frame = 0; frame < frames; frame++) {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    const value = Math.max(-1, Math.min(1, voice(frame / PROJECT_RATE, seed / 2 ** 31 - 1)));
-    samples[frame * 2] = value * 0x7fff;
-    samples[frame * 2 + 1] = value * 0x7fff;
-  }
-
-  return new Blob([bytes], { type: 'audio/wav' });
 }
 
 /**
@@ -231,21 +191,14 @@ async function conformedLoader(project, seconds) {
     }
     files.set(audioId, /** @type {any} */ (files.get(fileId) ?? files.get(`${index % 4}-${stem}`)));
   }
-  return { loadFromCache: async () => null, describe: async id => files.get(id) ?? null };
+  return { describe: async id => files.get(id) ?? null };
 }
 
 /**
- * Load: every clip read and decoded (native), or found among the conformed files (mixer)
- * @param {{ profile: 'worst' | 'spread' | 'hour', sources: number, seconds: number, overlap?: number, eq?: boolean, engine?: 'native' | 'mixer' }} options
+ * Load: every clip found among the conformed files written for the run
+ * @param {{ profile: 'worst' | 'spread' | 'hour', sources: number, seconds: number, overlap?: number, eq?: boolean }} options
  */
-window.loadBench = async ({
-  profile,
-  sources,
-  seconds,
-  overlap = 8,
-  eq = true,
-  engine: kind = 'native'
-}) => {
+window.loadBench = async ({ profile, sources, seconds, overlap = 8, eq = true }) => {
   withEq = eq;
   // Before the engine: the mixer connects to the speakers as soon as it starts
   const context = audioContext();
@@ -265,15 +218,7 @@ window.loadBench = async ({
   const length = Math.max(
     ...Object.values(project.clips).map(clip => clip.start + clip.source.end)
   );
-  let loader;
-  if (kind === 'mixer') {
-    loader = await conformedLoader(project, seconds);
-  } else {
-    const wavs = Object.fromEntries(STEMS.map(stem => [stem, stemWav(stem, seconds)]));
-    // Every source decodes its own copy, as distinct library files would
-    loader = { loadFromCache: async id => decode(wavs[id.split(':')[1]]) };
-  }
-  const engine = createEngine({ loader, native: kind === 'native' });
+  const engine = createEngine({ loader: await conformedLoader(project, seconds) });
   run = { engine, project, length, probe };
 
   const start = performance.now();
@@ -281,7 +226,6 @@ window.loadBench = async ({
   const failedClips = await allReady(engine, Object.keys(project.clips));
 
   return {
-    engine: kind,
     profile,
     eq,
     sources,
@@ -289,13 +233,12 @@ window.loadBench = async ({
     length,
     failedClips,
     loadMs: performance.now() - start,
-    decodedBytes: BufferCache.totalBytes,
     jsMemoryBytes: await pageMemory()
   };
 };
 
-/** The mixer's rings now: how many, their memory, the frames starved; null for the native engine */
-window.ringsBench = () => run.engine.ringStatus?.() ?? null;
+/** The mixer's rings now: how many, their memory, the frames starved */
+window.ringsBench = () => run.engine.ringStatus();
 
 /** Play: the time to the first sound, then how the audio clock keeps up for playSeconds */
 window.playBench = async ({ playSeconds, from = 0 }) => {

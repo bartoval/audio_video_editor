@@ -6,54 +6,21 @@ import * as MediaFiles from './MediaFiles';
 import * as WaveformPeaks from './WaveformPeaks';
 import { interleave, wavHeader } from './TempWav';
 
-/** @typedef {import('../../lib/audio/nodes/Buffer').AudioLoader} AudioLoader */
+/** @typedef {import('../../lib/audio/engine/types').AudioLoader} AudioLoader */
 
 /**
  * The audio a clip plays, from this device: library files, their waveform peaks and renders.
- * What lib/audio's Buffer reads and writes through.
+ * What the audio engine reads and writes through.
  *
  * @implements {AudioLoader}
  */
 export default class BufferLoader {
-  /**
-   * A whole audio at the project's rate: its conformed copy read as it is (ADR 016); null when
-   * it is not on this device
-   * @param {string} idTrack
-   */
-  async loadFromCache(idTrack) {
-    const workspaceUuid = getUuid();
-    const media = (await LocalMedia.audioRecord(workspaceUuid, idTrack))?.media;
-
-    if (!media) {
-      return null;
-    }
-
-    const { channels, frames, rate } = media;
-    const planes = await MediaFiles.readConformed(workspaceUuid, idTrack, channels);
-    const buffer = new AudioBuffer({
-      length: frames,
-      numberOfChannels: channels,
-      sampleRate: rate
-    });
-    planes.forEach((plane, channel) => buffer.copyToChannel(plane, channel));
-    return buffer;
-  }
-
   /**
    * Stored waveform peaks of a whole file
    * @param {string} idTrack
    */
   loadPeaks(idTrack) {
     return WaveformPeaks.get(getUuid(), idTrack);
-  }
-
-  /**
-   * Store the waveform peaks of a whole decoded file (no-op when already stored)
-   * @param {string} idTrack
-   * @param {AudioBuffer} buffer
-   */
-  savePeaks(idTrack, buffer) {
-    return WaveformPeaks.saveFromBuffer(getUuid(), idTrack, buffer);
   }
 
   /**
@@ -83,7 +50,7 @@ export default class BufferLoader {
       return null;
     }
 
-    // The frames crop() would cut from the whole file
+    // Whole frames, the nearest ones to its start and its end
     const range = {
       start: Math.round(start * media.rate),
       end: end === undefined ? media.frames : Math.min(Math.round(end * media.rate), media.frames)

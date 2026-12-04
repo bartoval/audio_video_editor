@@ -2,9 +2,7 @@
 
 /**
  * Fades of a clip: how long the start rises from silence and the end falls to it, and with
- * which curve. They play through the clip's volume data, the curves the audio node reads in
- * playback and in the export: { startTime, durationTime, data: { times, values } }, times in
- * seconds from the clip start, values 0..1 (1 = the clip's own volume).
+ * which curve. The mixer computes each curve per sample, with these formulas (ADR 016).
  */
 
 /** @typedef {'linear' | 'log' | 's'} FadeCurve */
@@ -17,18 +15,11 @@
  * @property {FadeCurve} fadeOutCurve
  */
 
-/** @typedef {{ startTime: number, durationTime: number, data: { times: number[], values: Float32Array } }} VolumeCurve */
-
 /** @type {FadeCurve[]} */
 export const FADE_CURVES = ['linear', 'log', 's'];
 
 /** @type {FadeCurve} */
 export const DEFAULT_FADE_CURVE = 'log';
-
-/** Points per second of a fade, as the volume data always had */
-const SAMPLES_PER_SECOND = 100;
-/** Fewest points of a fade: a fade of a few milliseconds keeps the shape of its curve */
-const MIN_POINTS = 16;
 
 /** @type {Fades} */
 export const NO_FADES = {
@@ -52,26 +43,6 @@ export function fadeGain(curve, t) {
 
   return Math.sin((p * Math.PI) / 2);
 }
-
-/**
- * @param {number} from - seconds from the clip start
- * @param {number} duration - seconds
- * @param {(t: number) => number} gainAt
- * @returns {VolumeCurve}
- */
-const curveOver = (from, duration, gainAt) => {
-  const count = Math.max(MIN_POINTS, Math.ceil(duration * SAMPLES_PER_SECOND) + 1);
-  const times = [];
-  const values = new Float32Array(count);
-
-  for (let i = 0; i < count; i++) {
-    const t = i / (count - 1);
-    times.push(from + t * duration);
-    values[i] = gainAt(t);
-  }
-
-  return { startTime: from, durationTime: duration, data: { times, values } };
-};
 
 /**
  * The fades a clip plays with edge fades: each side gets at least `edge` seconds, an equal-power
@@ -117,27 +88,6 @@ export function fitFades(fades, duration) {
   const fadeOut = Math.min(Math.max(0, fades.fadeOut), length - fadeIn);
 
   return { ...fades, fadeIn, fadeOut };
-}
-
-/**
- * The volume data of a clip's fades
- * @param {Fades} fades
- * @param {number} duration - clip seconds
- * @returns {VolumeCurve[]}
- */
-export function fadesToVolumeData(fades, duration) {
-  const { fadeIn, fadeOut, fadeInCurve, fadeOutCurve } = fitFades(fades, duration);
-  const curves = [];
-
-  if (fadeIn > 0) {
-    curves.push(curveOver(0, fadeIn, t => fadeGain(fadeInCurve, t)));
-  }
-
-  if (fadeOut > 0) {
-    curves.push(curveOver(duration - fadeOut, fadeOut, t => fadeGain(fadeOutCurve, 1 - t)));
-  }
-
-  return curves;
 }
 
 /** A value this close to 0 counts as silence */

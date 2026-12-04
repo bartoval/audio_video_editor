@@ -1,0 +1,42 @@
+// @ts-check
+
+/**
+ * The audio engine's types: ADR 015's interface, played by the WASM mixer (ADR 016).
+ *
+ * @typedef {Object} AudioLoader - where the engine reads a clip's audio on this device
+ *   (services/local/BufferLoader)
+ * @property {(idTrack: string) => Promise<{ uuid: string, id: string, channels: number, frames: number } | null>} describe
+ *   where a file's conformed copy is, for the mixer's readers; null: not on this device
+ * @property {(idTrack: string, start: number, end: number | undefined) => Promise<AudioBuffer|null>} [loadRegion]
+ *   a region of a file, in seconds, read alone; null when it cannot be
+ * @property {(idTrack: string) => Promise<import('../peaks').Peaks|null>} [loadPeaks]
+ * @property {(id: string, buffer: AudioBuffer) => Promise<unknown>} [saveRender]
+ *   stores a render (a region at a stretch and pitch) as a conformed file under its id
+ *
+ * A clip's audio: loading while it is found or rendered; `version` counts the times it became
+ * ready, so a new one (another stretch or pitch) can be told from the first
+ * @typedef {{ state: 'loading' | 'ready' | 'error', version: number, error?: string }} ClipStatus
+ *
+ * How playback keeps up. `overloaded`: in the last second the audio clock fell behind the wall
+ * clock (render quanta late or missed), or the browser reported glitches; `behindMs`: how far the
+ * audio clock fell behind since play; `glitches`: underruns the browser reports
+ * (`playoutStats`), null where it reports none; `silenced`: voices of the play under way left
+ * silent because their audio was not there; `starved`: frames played faded or silent because
+ * their audio came late
+ * @typedef {{ overloaded: boolean, behindMs: number, glitches: number | null, silenced?: number, starved?: number }} PlaybackLoad
+ *
+ * @typedef {{ clips: Record<string, ClipStatus>, playback: PlaybackLoad }} EngineStatus
+ *
+ * What the master played between `start()` and `stop()`
+ * @typedef {Object} Recording
+ * @property {Array<{ frame: number, channels: Float32Array[], timeline: number | null, split: number, after: number }>} blocks
+ *   128 frames each, with the context frame of their first, the timeline frame of their first
+ *   (null while stopped), and where a loop's wrap falls in them: from `split` on they play
+ *   from `after`
+ * @property {number} timelineFrame - the timeline frame the first block played, for the play
+ *   under way when it stopped
+ * @property {AudioTimestamp} outputTimestamp - when it stopped: the context time at the output
+ *   and its wall-clock time, to place the recording's frames in wall-clock time
+ */
+
+export {};

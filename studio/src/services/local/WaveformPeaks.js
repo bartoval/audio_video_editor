@@ -5,12 +5,11 @@
  * so waveforms are drawn without decoding the file again.
  *
  * Peaks are made by the import, in its pass over the audio (ADR 016). When missing they are
- * rebuilt without decoding: from a buffer already in memory (saveFromBuffer) or from the
- * conformed copy (ensure), one file at a time to bound memory.
+ * rebuilt from the conformed copy without decoding (ensure), one file at a time to bound memory.
  */
 
 import IndexedDB, { STORES } from './IndexedDB';
-import { computePeaks, computePeaksFromBuffer } from '../../lib/audio/peaks';
+import { computePeaks } from '../../lib/audio/peaks';
 
 /** @typedef {import('../../lib/audio/peaks').Peaks} Peaks */
 
@@ -107,36 +106,6 @@ export async function get(uuid, id) {
   } catch {
     return null;
   }
-}
-
-/**
- * Store the peaks of an already decoded file, unless they are stored already.
- * @param {string} uuid
- * @param {string} id
- * @param {AudioBuffer} audioBuffer - the whole file, not a cropped part
- * @returns {Promise<Peaks | null>}
- */
-export function saveFromBuffer(uuid, id, audioBuffer) {
-  const key = keyFor(uuid, id);
-  const running = inFlight.get(key);
-
-  if (running) {
-    return running;
-  }
-
-  const job = (async () => {
-    const stored = await get(uuid, id);
-
-    if (stored) {
-      return stored;
-    }
-
-    return persist(uuid, id, await computePeaksFromBuffer(audioBuffer));
-  })().finally(() => inFlight.delete(key));
-
-  inFlight.set(key, job);
-
-  return job;
 }
 
 /**

@@ -171,3 +171,46 @@ describe('migrateProject', () => {
     expect(migrateProject(project).project.clips[0.25].pan).toBe(project.clips[0.25].pan);
   });
 });
+
+/**
+ * Web Audio's equal-power PannerNode at (x, 0, z), the listener where it stands by default: what
+ * it makes of an input, mono or stereo (the specification's azimuth and panning algorithms)
+ */
+const pannerNode = ([x, z], input) => {
+  const length = Math.hypot(x, z);
+  const [px, pz] = [x / length, z / length];
+  // From the listener's right, (1, 0, 0); behind it when facing (0, 0, -1)
+  let azimuth = (Math.acos(px) * 180) / Math.PI;
+  if (-pz < 0) azimuth = 360 - azimuth;
+  azimuth = azimuth <= 270 ? 90 - azimuth : 450 - azimuth;
+  if (azimuth < -90) azimuth = -180 - azimuth;
+  else if (azimuth > 90) azimuth = 180 - azimuth;
+  return panned(input, azimuth / 90);
+};
+
+/** The gains both nodes apply, from a position -1..1 (the StereoPannerNode's pan) */
+const panned = (input, position) => {
+  if (input.length === 1) {
+    const t = ((position + 1) / 2) * (Math.PI / 2);
+    return [input[0] * Math.cos(t), input[0] * Math.sin(t)];
+  }
+  const [l, r] = input;
+  const t = (position <= 0 ? position + 1 : position) * (Math.PI / 2);
+  return position <= 0
+    ? [l + r * Math.cos(t), r * Math.sin(t)]
+    : [l * Math.cos(t), r + l * Math.sin(t)];
+};
+
+describe('pan of projects saved before version 3', () => {
+  // A PannerNode at (x, 0, 1 − |x|) played them; migrated, the mixer pans by the
+  // StereoPannerNode's law (ADR 015, ADR 016): the same gains, mono and stereo
+  it.each([-1, -0.8, -0.3, 0, 0.25, 0.6, 1])('sounds the same migrated, at %s', pan => {
+    for (const input of [[0.5], [0.3, -0.7]]) {
+      const before = pannerNode([pan, 1 - Math.abs(pan)], input);
+      const after = panned(input, pannerToStereoPan(pan));
+
+      expect(after[0]).toBeCloseTo(before[0], 12);
+      expect(after[1]).toBeCloseTo(before[1], 12);
+    }
+  });
+});

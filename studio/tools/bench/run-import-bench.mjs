@@ -6,9 +6,8 @@
  *   as the library imports it: time per minute of audio, the decoder it took, the bytes kept
  *   (the original as imported and the conformed copy);
  * - open: a project of 20 clips of 4-minute MP3s, imported first, loaded until every clip is
- *   ready and played until its first frame is heard, by the native engine (the conformed copies
- *   read whole) and by the mixer (read through its rings as it plays): each in a fresh page, so
- *   nothing is in memory.
+ *   ready and played until its first frame is heard, the mixer reading them through its rings,
+ *   in a fresh page, so nothing is in memory.
  *
  * Prints a Markdown table for docs/bench/import.md. Manual, not in CI. FFmpeg makes the files
  * in .visual/import-bench/ (kept between runs).
@@ -100,16 +99,9 @@ try {
   });
   await first.close();
 
-  const opened = {};
-  for (const engine of ['native', 'mixer']) {
-    const fresh = await page();
-    opened[engine] = await fresh.evaluate(options => window.openBench(options), {
-      ids,
-      seconds,
-      mixer: engine === 'mixer'
-    });
-    await fresh.close();
-  }
+  const fresh = await page();
+  const opened = await fresh.evaluate(options => window.openBench(options), { ids, seconds });
+  await fresh.close();
 
   const mb = bytes => (bytes == null ? '—' : `${(bytes / 1e6).toFixed(1)} MB`);
   console.log(
@@ -124,11 +116,9 @@ try {
     );
   }
   console.log(`\nOpening ${sources} clips of ${seconds} s (MP3):`);
-  for (const [engine, { ms, playMs, failed }] of Object.entries(opened)) {
-    console.log(
-      `- ${engine}: ready in ${(ms / 1000).toFixed(2)} s, play to the first frame heard ${Math.round(playMs)} ms, ${failed} failed`
-    );
-  }
+  console.log(
+    `- ready in ${(opened.ms / 1000).toFixed(2)} s, play to the first frame heard ${Math.round(opened.playMs)} ms, ${opened.failed} failed`
+  );
 } finally {
   await context.close();
   rmSync(profile, { recursive: true, force: true });

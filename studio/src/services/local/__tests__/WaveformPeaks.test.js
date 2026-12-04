@@ -15,13 +15,6 @@ vi.mock('../IndexedDB', () => ({
 
 import * as WaveformPeaks from '../WaveformPeaks';
 
-const decoded = {
-  length: 1024,
-  sampleRate: 48000,
-  numberOfChannels: 1,
-  getChannelData: () => new Float32Array(1024).fill(0.5)
-};
-
 describe('WaveformPeaks', () => {
   beforeEach(() => {
     rows.clear();
@@ -39,8 +32,8 @@ describe('WaveformPeaks', () => {
     await expect(WaveformPeaks.get('ws', 'a.mp3')).resolves.toBeNull();
   });
 
-  it('stores peaks computed from a decoded buffer and reads them back', async () => {
-    const peaks = await WaveformPeaks.saveFromBuffer('ws', 'a.mp3', decoded);
+  it('stores peaks computed from a conformed copy and reads them back', async () => {
+    const peaks = await WaveformPeaks.ensure('ws', 'a.mp3', async () => conformed());
 
     expect(peaks).toMatchObject({ sampleRate: 48000, length: 1024, bucket: 256 });
     expect(rows.get('ws:a.mp3')).toMatchObject({ workspaceUuid: 'ws', id: 'a.mp3' });
@@ -61,7 +54,7 @@ describe('WaveformPeaks', () => {
 
     await expect(WaveformPeaks.get('ws', 'old.mp3')).resolves.toBeNull();
 
-    const rebuilt = await WaveformPeaks.saveFromBuffer('ws', 'old.mp3', decoded);
+    const rebuilt = await WaveformPeaks.ensure('ws', 'old.mp3', async () => conformed());
     expect(rebuilt.channels).toBe(1);
     expect(rows.get('ws:old.mp3').channels).toBe(1);
   });
@@ -81,7 +74,7 @@ describe('WaveformPeaks', () => {
   });
 
   it('reads nothing when the peaks are already stored', async () => {
-    await WaveformPeaks.saveFromBuffer('ws', 'a.mp3', decoded);
+    await WaveformPeaks.ensure('ws', 'a.mp3', async () => conformed());
     const readAudio = vi.fn(async () => conformed());
 
     await WaveformPeaks.ensure('ws', 'a.mp3', readAudio);
@@ -108,7 +101,7 @@ describe('WaveformPeaks', () => {
   });
 
   it('forgets the peaks of a deleted file', async () => {
-    await WaveformPeaks.saveFromBuffer('ws', 'a.mp3', decoded);
+    await WaveformPeaks.ensure('ws', 'a.mp3', async () => conformed());
 
     await WaveformPeaks.remove('ws', 'a.mp3');
 

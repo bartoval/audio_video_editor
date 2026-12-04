@@ -14,7 +14,6 @@ import * as WaveformPeaks from '../../src/services/local/WaveformPeaks';
 import { SimulatedCrash } from '../../src/services/local/MediaImport';
 import BufferLoader from '../../src/services/local/BufferLoader';
 import { dropUnusedRenders } from '../../src/services/local/Renders';
-import { crop } from '../../src/lib/audio/utils/BufferUtils';
 import { createProject } from '../../src/project/model';
 import * as Workspace from '../../src/services/workspace';
 import mp3 from '../fixtures/audio/source.mp3?url';
@@ -128,7 +127,7 @@ describe('the import', () => {
 
       // What the engines load: the conformed copy as it is, no decoding
       Workspace.init(UUID);
-      const buffer = await new BufferLoader().loadFromCache(id);
+      const buffer = await new BufferLoader().loadRegion(id, 0, undefined);
       const [left] = await MediaFiles.readConformed(UUID, id, media.channels);
       expect(buffer.length).toBe(media.frames);
       expect(buffer.getChannelData(0)).toEqual(left);
@@ -158,10 +157,10 @@ describe('the import', () => {
     expect((await decode(asFile)).numberOfChannels).toBe(6);
   });
 
-  it('reads a region alone from the conformed copy, the frames crop() cuts from the whole', async () => {
+  it('reads a region alone from the conformed copy: the whole frames of its seconds', async () => {
     const { file: id } = await LocalMedia.importAudio(await fileOf(mp3, 'region.mp3'), UUID);
     const loader = new BufferLoader();
-    const whole = await loader.loadFromCache(id);
+    const whole = await loader.loadRegion(id, 0, undefined);
 
     for (const [start, end] of [
       [0.5, 1.2],
@@ -169,9 +168,11 @@ describe('the import', () => {
       [1.4, undefined]
     ]) {
       const region = await loader.loadRegion(id, start, end);
-      const cut = crop(whole, start, end ?? whole.duration);
-      expect(region.length).toBe(cut.length);
-      expect(region.getChannelData(1)).toEqual(cut.getChannelData(1));
+      // Its frames from the nearest one to its start to the nearest one to its end
+      const first = Math.round(start * PROJECT_RATE);
+      const last = end === undefined ? whole.length : Math.round(end * PROJECT_RATE);
+      expect(region.length).toBe(last - first);
+      expect(region.getChannelData(1)).toEqual(whole.getChannelData(1).subarray(first, last));
     }
   });
 
@@ -187,7 +188,9 @@ describe('the import', () => {
 
     expect(kind).toBe('derived');
     expect(media).toMatchObject({ original: false, frames: 12000, channels: 2 });
-    expect((await new BufferLoader().loadFromCache('render-a')).getChannelData(0)[100]).toBe(0.25);
+    expect(
+      (await new BufferLoader().loadRegion('render-a', 0, undefined)).getChannelData(0)[100]
+    ).toBe(0.25);
 
     await dropUnusedRenders(UUID, createProject());
     expect(await LocalMedia.audioRecord(UUID, 'render-a')).toBeNull();

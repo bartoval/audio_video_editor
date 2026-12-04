@@ -1,10 +1,11 @@
 /**
- * What the app asks of the engine besides the timeline's playback, through both engines (ADR 015's
- * interface; the WASM mixer of ADR 016 behind its developer switch):
+ * What the app asks of the engine besides the timeline's playback (ADR 015's interface, played by
+ * the WASM mixer of ADR 016):
  * - the audition of one clip (the Inspector's preview): the clip alone, from a time in it, with
  *   its gain and pan but without its fades, then its end reported;
  * - a playing clip's spectrum (drawn behind the EQ): the mixer reads it from its tap ring;
- * - clips stretched or pitched: rendered by the worker, then mixed as any other clip.
+ * - clips stretched or pitched: rendered by the worker, stored, then played through rings as the
+ *   export renders them.
  */
 import { beforeAll, describe, it, expect, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -39,15 +40,10 @@ const LIBRARY = {
   'noise.wav': makeAudio(3, () => noise() * 0.6 - 0.3)
 };
 /**
- * The library as the import leaves it on this device (conformed files): the native engine loads
- * them, the mixer's reader reads them through its rings; renders of stretched or pitched clips
- * are stored there too, so both engines mix the same render
+ * The library as the import leaves it on this device (conformed files), read through the mixer's
+ * rings; renders of stretched or pitched clips are stored there too
  */
-const loader = new BufferLoader();
-const ENGINES = {
-  native: createEngine({ loader, native: true }),
-  mixer: createEngine({ loader })
-};
+const engine = createEngine({ loader: new BufferLoader() });
 
 const project = clips => ({
   version: PROJECT_VERSION,
@@ -84,17 +80,13 @@ const spectrum = async (engine, clipId, frequencies, reads = 20) => {
   return levels;
 };
 
-const tones = {};
-
 // A click: the browser lets the audio context run only after a gesture
 beforeAll(async () => {
   await userEvent.click(document.body);
   await storeLibrary('engine-features', LIBRARY);
 });
 
-describe.each(Object.keys(ENGINES))('%s engine', name => {
-  const engine = ENGINES[name];
-
+describe('the engine', () => {
   it('auditions one clip alone, from a time in it, without its fades, and reports its end', async () => {
     const fixture = project([
       {
@@ -150,75 +142,50 @@ describe.each(Object.keys(ENGINES))('%s engine', name => {
     const levels = await spectrum(engine, 'c0', [250, 1000, 4000]);
     engine.pause(0);
 
-    tones[name] = levels[1];
     expect(levels[1]).toBeGreaterThan(levels[0] + 30);
     expect(levels[1]).toBeGreaterThan(levels[2] + 30);
-    // The mixer's FFT reads as the native analyser does
-    if (tones.native !== undefined && tones.mixer !== undefined) {
-      expect(Math.abs(tones.mixer - tones.native)).toBeLessThan(2);
-    }
-  });
-
-  it.each([
-    ['stretched', { stretch: 1.25 }],
-    ['pitched', { pitch: 3 }]
-  ])('mixes a %s clip as the native engine does', async (_, change) => {
-    const fixture = project([
-      { audioId: 'noise.wav', start: 0.1, source: { start: 0.5, end: 2 }, gain: 0.7, ...change }
-    ]);
-    // The native render first: it stores the stretched audio, which the mixer then reads
-    const native = await ENGINES.native.renderOffline(mix(fixture), { end: 2.5 });
-    const rendered = await engine.renderOffline(mix(fixture), { end: 2.5 });
-
-    let largest = 0;
-    let loudest = 0;
-    for (let channel = 0; channel < 2; channel++) {
-      const [a, b] = [rendered.getChannelData(channel), native.getChannelData(channel)];
-      for (let index = 0; index < a.length; index++) {
-        largest = Math.max(largest, Math.abs(a[index] - b[index]));
-        loudest = Math.max(loudest, Math.abs(a[index]));
-      }
-    }
-    expect(loudest).toBeGreaterThan(0.1);
-    expect(largest).toBeLessThan(1e-6);
   });
 });
 
 describe('the mixer engine', () => {
-  it('plays a stretched clip from its stored render, through rings, as its export renders it', async () => {
-    const engine = ENGINES.mixer;
-    const fixture = project([
-      { audioId: 'noise.wav', start: 0, source: { start: 0.5, end: 2 }, gain: 0.7, stretch: 1.25 }
-    ]);
-    const rendered = await engine.renderOffline(mix(fixture), { end: 1.5 });
-    engine.setMix(mix(fixture));
-    await ready(engine, ['c0']);
+  it.each([
+    ['stretched', { stretch: 1.25 }],
+    ['pitched', { pitch: 3 }]
+  ])(
+    'plays a %s clip from its stored render, through rings, as its export renders it',
+    async (_, change) => {
+      const fixture = project([
+        { audioId: 'noise.wav', start: 0, source: { start: 0.5, end: 2 }, gain: 0.7, ...change }
+      ]);
+      const rendered = await engine.renderOffline(mix(fixture), { end: 1.5 });
+      engine.setMix(mix(fixture));
+      await ready(engine, ['c0']);
 
-    const capture = engine.tap('master', 'capture');
-    await capture.start();
-    engine.play(0);
-    await wait(700);
-    engine.pause(0);
-    const recording = await capture.stop();
+      const capture = engine.tap('master', 'capture');
+      await capture.start();
+      engine.play(0);
+      await wait(700);
+      engine.pause(0);
+      const recording = await capture.stop();
 
-    // Each block that played, against the render at its timeline frame: the same bits
-    const played = recording.blocks.filter(block => block.timeline !== null);
-    const expected = [rendered.getChannelData(0), rendered.getChannelData(1)];
-    let compared = 0;
-    for (const block of played.slice(0, -4)) {
-      for (let channel = 0; channel < 2; channel++) {
-        expect(block.channels[channel]).toEqual(
-          expected[channel].subarray(block.timeline, block.timeline + 128)
-        );
+      // Each block that played, against the render at its timeline frame: the same bits
+      const played = recording.blocks.filter(block => block.timeline !== null);
+      const expected = [rendered.getChannelData(0), rendered.getChannelData(1)];
+      let compared = 0;
+      for (const block of played.slice(0, -4)) {
+        for (let channel = 0; channel < 2; channel++) {
+          expect(block.channels[channel]).toEqual(
+            expected[channel].subarray(block.timeline, block.timeline + 128)
+          );
+        }
+        compared++;
       }
-      compared++;
+      expect(compared).toBeGreaterThan(100);
+      expect(engine.ringStatus().starvedFrames).toBe(0);
     }
-    expect(compared).toBeGreaterThan(100);
-    expect(engine.ringStatus().starvedFrames).toBe(0);
-  });
+  );
 
   it('says its capture fell behind, rather than give back frames written over', async () => {
-    const engine = ENGINES.mixer;
     engine.setMix(mix(project([{ audioId: 'tone.wav', start: 0, source: { start: 0, end: 3 } }])));
     await ready(engine, ['c0']);
     // The capture's reads never come, as on a page busy elsewhere, while the mixer plays a second

@@ -3,6 +3,13 @@
 /** The project's sample rate: playback, decoding and the export all run at it (ADR 015) */
 export const PROJECT_RATE = 48000;
 
+/**
+ * Seconds as whole frames
+ * @param {number} seconds
+ * @param {number} sampleRate
+ */
+export const toFrames = (seconds, sampleRate) => Math.round(seconds * sampleRate);
+
 /** @type {AudioContext | null} */
 let context = null;
 

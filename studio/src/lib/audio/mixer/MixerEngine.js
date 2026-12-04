@@ -2,9 +2,9 @@
 
 import AudioProcessor from '../AudioProcessor';
 import { AudioError } from '../errors/AudioError';
-import { PROJECT_RATE, audioContext, resume } from '../engine/context';
-import { eqOf, toFrames } from '../engine/graph';
+import { PROJECT_RATE, audioContext, resume, toFrames } from '../engine/context';
 import { regionOf } from '../engine/sources';
+import { eqOf } from '../../../project/mix';
 import { mediaBands } from '../engine/media';
 import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
 import { renderId } from '../renderId';
@@ -36,10 +36,10 @@ import WORKLET_URL from './mixer-worklet.js?worker&url';
  * @typedef {import('../../../project/mix').Mix} Mix
  * @typedef {import('../../../project/mix').ClipEntry} ClipEntry
  * @typedef {import('../../../project/eq').EqBand} EqBand
- * @typedef {import('../nodes/Buffer').AudioLoader} AudioLoader
- * @typedef {import('../engine/Engine').ClipStatus} ClipStatus
- * @typedef {import('../engine/Engine').EngineStatus} EngineStatus
- * @typedef {import('../engine/Engine').Recording} Recording
+ * @typedef {import('../engine/types').AudioLoader} AudioLoader
+ * @typedef {import('../engine/types').ClipStatus} ClipStatus
+ * @typedef {import('../engine/types').EngineStatus} EngineStatus
+ * @typedef {import('../engine/types').Recording} Recording
  * @typedef {import('../../../ui/waveform/Waveform').WaveformSource} WaveformSource
  */
 
@@ -123,9 +123,9 @@ const fetchModule = () =>
   }));
 
 /**
- * The audio engine on the WASM mixer (ADR 016, stage 3): ADR 015's interface. A clip's audio is
- * frames of a conformed file, read by the reader worker into the rings the mixer asks for: none
- * of it is decoded, or held whole, here. Selected by a developer switch.
+ * The audio engine on the WASM mixer (ADR 016): ADR 015's interface. A clip's audio is frames of
+ * a conformed file, read by the reader worker into the rings the mixer asks for: none of it is
+ * decoded, or held whole, here.
  */
 export class MixerEngine {
   /** @type {AudioLoader} */
@@ -679,8 +679,8 @@ export class MixerEngine {
   }
 
   /**
-   * The frames of its file a clip plays: its region of a library audio, as the native engine
-   * cuts it; a render whole
+   * The frames of its file a clip plays: its region of a library audio, whole frames from the
+   * region's start; a render whole
    * @param {ClipEntry} entry
    * @param {number | undefined} fileFrames
    */
@@ -1115,7 +1115,7 @@ export class MixerEngine {
   #capture() {
     /** @type {Recording['blocks']} */
     const blocks = [];
-    // The play under way when it stopped, as AudioEngine reports it: its last block's mapping
+    // The play under way when it stopped: its last block's mapping
     let offset = 0;
     let from = 0;
     let lost = 0;
@@ -1160,7 +1160,7 @@ export class MixerEngine {
     };
   }
 
-  /** While it plays, compare the audio clock with the wall clock each second (as AudioEngine) */
+  /** While it plays, compare the audio clock with the wall clock each second */
   #watchLoad() {
     clearInterval(this.#loadCheck);
     const context = audioContext();

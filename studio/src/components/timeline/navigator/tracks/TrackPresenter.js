@@ -45,7 +45,7 @@ export default class TrackPresenter extends ZonePresenter {
   #heard = false;
   /** The clip's audio in the engine: what it plays, for drawing */
   #audio;
-  /** @type {import('../../../../lib/audio/engine/Engine').ClipStatus | null} */
+  /** @type {import('../../../../lib/audio/engine/types').ClipStatus | null} */
   #audioStatus = null;
   /** @type {() => void} */
   #unsubscribeAudio;

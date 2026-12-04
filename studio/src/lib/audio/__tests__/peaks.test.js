@@ -3,7 +3,6 @@ import {
   bufferToColumns,
   canDrawAt,
   computePeaks,
-  computePeaksFromBuffer,
   createPeaksBuilder,
   peaksToColumns
 } from '../peaks';
@@ -36,18 +35,6 @@ describe('computePeaks', () => {
     expect(peaks.data.length).toBe(4);
     expect(peaks.data[2]).toBeCloseTo(0.9);
     expect(peaks.data[3]).toBe(0);
-  });
-});
-
-describe('computePeaksFromBuffer', () => {
-  it('gives the same peaks as the synchronous version across many slices', async () => {
-    const frames = 8192 * 3 + 5; // more than one slice with bucket 1
-    const channel = new Float32Array(frames).map((_, i) => Math.sin(i / 7));
-
-    const sliced = await computePeaksFromBuffer(fakeBuffer([channel]), 1);
-    const direct = computePeaks([channel], frames, 100, 1);
-
-    expect(sliced.data).toEqual(direct.data);
   });
 });
 

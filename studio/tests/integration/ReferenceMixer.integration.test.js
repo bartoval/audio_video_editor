@@ -1,10 +1,9 @@
 /**
- * The engines' render against a mixer in plain sample math (ADR 015, section 5; ADR 016): gain,
+ * The engine's render against a mixer in plain sample math (ADR 015, section 5; ADR 016): gain,
  * pan, fades and placement. It catches a clip one sample off, a wrong fade or pan law.
  *
  * The WASM mixer computes the fades from their formulas, as the reference does: within 1e-6
- * everywhere. The native engine joins sampled points with straight lines: within 1e-6 where no
- * fade is under way, 1e-3 inside fades (ADR 016, stages).
+ * everywhere, inside fades too.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { createClip } from '../../src/project';
@@ -44,17 +43,9 @@ const LIBRARY = {
     index % (RATE / 4) === 0 ? (channel ? -0.9 : 0.9) : 0
   )
 };
-const ENGINES = {
-  native: {
-    engine: createEngine({
-      loader: { loadFromCache: async id => LIBRARY[id] ?? null },
-      native: true
-    }),
-    inFades: 1e-3
-  },
-  // Its export reads the library's conformed files, in a worker (ADR 016)
-  mixer: { engine: createEngine({ loader: new BufferLoader() }), inFades: 1e-6 }
-};
+// Its export reads the library's conformed files, in a worker (ADR 016)
+const engine = createEngine({ loader: new BufferLoader() });
+const inFades = 1e-6;
 
 beforeAll(() => storeLibrary('reference-mixer', LIBRARY));
 
@@ -84,9 +75,7 @@ const largestDifference = (rendered, [left, right], fading) => {
 
 const CURVES = ['linear', 'log', 's'];
 
-describe.each(Object.keys(ENGINES))('%s engine against the reference mixer', name => {
-  const { engine, inFades } = ENGINES[name];
-
+describe('the engine against the reference mixer', () => {
   /** Renders the fixture and expects it within 1e-6 of the reference, `inFades` inside fades */
   const compare = async (fixture, range) => {
     const rendered = await engine.renderOffline(mix(fixture), {
