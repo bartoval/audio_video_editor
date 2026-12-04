@@ -35,15 +35,13 @@ describe('EqPresenter', () => {
       onHear: vi.fn(),
       onChange: vi.fn(),
       onListen: vi.fn(),
-      readSpectrum: vi.fn(() => null),
-      onOpen: vi.fn()
+      readSpectrum: vi.fn(() => null)
     };
     presenter = new EqPresenter(document.createElement('div'), {
       clipId,
       eq: clipEq,
       changed: signal(true),
       playing: signal(false),
-      opened: signal(null),
       ...callbacks
     });
     [view] = views;

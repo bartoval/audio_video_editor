@@ -617,7 +617,7 @@ describe('Inspector', () => {
       expect(slot('deesser').querySelector('[data-ref="summary"]').textContent).toBe('6.5 kHz');
     });
 
-    it('opens one effect at a time, the EQ too', () => {
+    it('opens and closes each effect on its own', () => {
       const isOpen = $slot =>
         $slot.querySelector('[data-ref="toggle"]').getAttribute('aria-expanded') === 'true';
       const $eq = document.querySelector('.eq');
@@ -627,7 +627,7 @@ describe('Inspector', () => {
 
       slot('compressor').querySelector('[data-ref="toggle"]').click();
       expect(isOpen(slot('compressor'))).toBe(true);
-      expect(isOpen($eq)).toBe(false);
+      expect(isOpen($eq)).toBe(true);
       expect(slot('compressor').querySelector('[data-ref="body"]').hidden).toBe(false);
 
       slot('compressor').querySelector('[data-ref="toggle"]').click();

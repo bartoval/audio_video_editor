@@ -150,9 +150,6 @@ export default class InspectorPresenter {
   #shownEq = signal(/** @type {import('../../../../project/eq').Eq | null} */ (null));
   /** The draft's EQ is not the project's: its slot shows a dot */
   #eqChanged = signal(false);
-  /** The effect slot open: one at a time, so opening one never moves the others (ADR 017) */
-  /** @type {import('../../../../lib/signal').Signal<string | null>} */
-  #openSlot = signal(/** @type {string | null} */ (null));
   /** The selected clip's gate, compressor and de-esser: the draft's over the project's */
   /** @type {import('../../../../lib/signal').Signal<Slots>} */
   #shownSlots = signal(NO_SLOTS);
@@ -210,18 +207,14 @@ export default class InspectorPresenter {
       onChange: eq => this.#change({ eq }),
       onListen: band => this.#selectedZone?.listen?.(band),
       // What plays now: the preview, else the clip on the timeline
-      readSpectrum: frequencies => this.#selectedZone?.spectrum?.(frequencies) ?? null,
-      opened: this.#openSlot,
-      onOpen: slot => this.#openSlot.set(slot)
+      readSpectrum: frequencies => this.#selectedZone?.spectrum?.(frequencies) ?? null
     });
     this.#dynamics = new DynamicsPresenter(this.#view.getDynamicsContainers(), {
       clipId: this.#shownClipId,
       slots: this.#shownSlots,
       committed: this.#committedSlots,
       reduction: this.#reduction,
-      onChange: (type, value) => this.#change({ [type]: value }),
-      opened: this.#openSlot,
-      onOpen: slot => this.#openSlot.set(slot)
+      onChange: (type, value) => this.#change({ [type]: value })
     });
     // The meters are read only while the clip can be heard: the mixer taps one clip at a time
     this.#disposeMeters = effect(() => {

@@ -24,9 +24,6 @@ import { createEqView } from './createEqView';
  * @property {(band: EqBand | null) => void} onListen - hear only this band, or all again
  * @property {(frequencies: number[]) => number[] | null} readSpectrum - the level of what the
  *   clip plays now at each frequency, dB; null when it does not play
- * @property {import('../../../../lib/signal').ReadonlySignal<string | null>} opened - the
- *   Inspector's open slot: one at a time (ADR 017)
- * @property {(slot: string | null) => void} onOpen - open a slot, or none
  */
 
 /**
@@ -110,8 +107,6 @@ export default class EqPresenter {
       eq: this.#shown,
       edited: computed(() => eq.get() !== null),
       changed: inputs.changed,
-      open: computed(() => inputs.opened.get() === 'eq'),
-      onToggle: () => inputs.onOpen(inputs.opened.peek() === 'eq' ? null : 'eq'),
       enabled: computed(() => clipId.get() !== null),
       playing: inputs.playing,
       selected: this.#selected,

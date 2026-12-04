@@ -15,7 +15,6 @@ describe('createEqView', () => {
   let changed;
   let enabled;
   let playing;
-  let open;
   let levels;
   let callbacks;
   let view;
@@ -46,7 +45,6 @@ describe('createEqView', () => {
     changed = signal(false);
     enabled = signal(true);
     playing = signal(false);
-    open = signal(false);
     levels = null;
     callbacks = {
       onSelect: vi.fn(index => selected.set(index)),
@@ -59,11 +57,9 @@ describe('createEqView', () => {
       onRemoveBand: vi.fn(),
       onListen: vi.fn(),
       onBypass: vi.fn(),
-      onReset: vi.fn(),
-      onToggle: vi.fn(() => open.set(!open.peek()))
+      onReset: vi.fn()
     };
     view = createEqView(parent, {
-      open,
       eq,
       selected,
       edited,

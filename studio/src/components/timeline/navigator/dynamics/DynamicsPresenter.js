@@ -21,9 +21,6 @@ import { createDynamicsSlotView } from './createDynamicsSlotView';
  *   what each slot takes away now, dB; null while nothing plays
  * @property {(type: SlotType, value: any) => void} onChange - a slot's new value for the
  *   draft, null to take it off the clip
- * @property {import('../../../../lib/signal').ReadonlySignal<string | null>} opened - the
- *   Inspector's open slot: one at a time (ADR 017)
- * @property {(slot: string | null) => void} onOpen - open a slot, or none
  */
 
 /**
@@ -48,7 +45,7 @@ export default class DynamicsPresenter {
    * @param {DynamicsInputs} inputs
    */
   constructor($hosts, inputs) {
-    const { clipId, slots, committed, reduction, onChange, opened, onOpen } = inputs;
+    const { clipId, slots, committed, reduction, onChange } = inputs;
     const enabled = computed(() => clipId.get() !== null);
 
     this.#views = DYNAMICS_SLOTS.map(rows => {
@@ -79,8 +76,6 @@ export default class DynamicsPresenter {
         changed,
         reduction: computed(() => reduction.get()?.[type] ?? null),
         enabled,
-        open: computed(() => opened.get() === type),
-        onToggle: () => onOpen(opened.peek() === type ? null : type),
         edited: computed(() => slots.get()[type] !== null),
         onBypass: () => edit({ on: !slot.peek().on }),
         onField: (name, value) => edit({ [name]: value }),

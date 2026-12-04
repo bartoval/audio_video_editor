@@ -22,9 +22,6 @@ import { POSITIONS, formatReduction, reductionShare, summarizeSlot } from './dyn
  *   selected
  * @property {import('../../../../lib/signal').ReadonlySignal<boolean>} edited - the clip has
  *   this slot: Remove can take it away
- * @property {import('../../../../lib/signal').ReadonlySignal<boolean>} open - its body shows:
- *   one slot open at a time
- * @property {() => void} onToggle
  * @property {() => void} onBypass
  * @property {(name: string, value: number) => void} onField
  * @property {(place: string) => void} onPlace
@@ -54,7 +51,7 @@ const fieldMarkup = (id, { name, label, description }) => `
  * @param {DynamicsSlotViewOptions} options
  */
 export function createDynamicsSlotView($parent, options) {
-  const { rows, slot, changed, reduction, enabled, edited, open } = options;
+  const { rows, slot, changed, reduction, enabled, edited } = options;
   const { type, title, shown, advanced } = rows;
   const id = `dynamics-${type}`;
   const el = document.createElement('section');
@@ -140,17 +137,19 @@ export function createDynamicsSlotView($parent, options) {
     return { row, $input, $value, $dot, fader, onInput };
   });
 
-  $toggle.addEventListener('click', options.onToggle);
+  // Opening and closing is the view's own: it changes nothing of the clip, nor the other slots
+  const handleToggle = () => {
+    const open = $toggle.getAttribute('aria-expanded') !== 'true';
+    $toggle.setAttribute('aria-expanded', String(open));
+    el.classList.toggle('is-open', open);
+    $body.hidden = !open;
+  };
+
+  $toggle.addEventListener('click', handleToggle);
   $on.addEventListener('change', options.onBypass);
   $remove.addEventListener('click', options.onRemove);
 
   const disposers = [
-    effect(() => {
-      const opened = open.get();
-      $toggle.setAttribute('aria-expanded', String(opened));
-      el.classList.toggle('is-open', opened);
-      $body.hidden = !opened;
-    }),
     effect(() => {
       const on = enabled.get();
       const current = slot.get();
@@ -185,7 +184,7 @@ export function createDynamicsSlotView($parent, options) {
     el,
     destroy() {
       disposers.forEach(dispose => dispose());
-      $toggle.removeEventListener('click', options.onToggle);
+      $toggle.removeEventListener('click', handleToggle);
       $on.removeEventListener('change', options.onBypass);
       $remove.removeEventListener('click', options.onRemove);
       fields.forEach(({ $input, fader, onInput }) => {
