@@ -50,9 +50,6 @@ const RAMP = 0.01;
 /** Regions closer than this are the same audio, s */
 const SAME_REGION = 1e-9;
 
-/** @param {ClipMix} clip */
-const heardGain = clip => (clip.muted ? 0 : clip.gain);
-
 /**
  * The audio engine (ADR 015): it plays a mix, renders it offline and previews changes over it.
  * The only part of the app that knows Web Audio.
@@ -380,8 +377,15 @@ export class AudioEngine {
     const before = previous.clip;
     const { nodes } = voice;
 
-    if (nodes) {
-      if (heardGain(clip) !== heardGain(before)) nodes.volume.setMasterGain(heardGain(clip));
+    // A muted clip is not in the graph: muting lets its nodes go, unmuting starts it again
+    if (nodes && clip.muted) {
+      this.#stopVoice(voice);
+    } else if (!nodes && before.muted && !clip.muted && this.#playing) {
+      this.#joinPlayback(voice);
+    }
+
+    if (nodes && !clip.muted) {
+      if (clip.gain !== before.gain) nodes.volume.setMasterGain(clip.gain);
       if (clip.pan !== before.pan) nodes.pan.setValue(clip.pan);
       if (eqOf(clip) !== eqOf(before)) nodes.eq.set(eqOf(clip), { smooth: true });
       // The fades again, from where the clip is now
@@ -472,7 +476,7 @@ export class AudioEngine {
     let late = false;
     const voices = [...this.#voices.values()].filter(voice => {
       const { clip } = this.#heard(voice);
-      return from < clip.start + clip.duration;
+      return !clip.muted && from < clip.start + clip.duration;
     });
 
     const starting = voices.map(voice => {
@@ -501,6 +505,28 @@ export class AudioEngine {
   }
 
   /**
+   * A clip joins the playback under way (unmuted while playing): it starts where the timeline
+   * will be a lookahead from now, in step with the others
+   * @param {Voice} voice
+   */
+  #joinPlayback(voice) {
+    const token = ++voice.token;
+
+    voice.buffer
+      .get()
+      .then(buffer => {
+        const { clip } = this.#heard(voice);
+        if (token !== voice.token || !this.#playing || voice.nodes || clip.muted) return;
+
+        const { currentTime, sampleRate } = audioContext();
+        const now = Math.ceil((currentTime + LOOKAHEAD) * sampleRate);
+        const from = (now - this.#originFrame) / sampleRate;
+        if (from < clip.start + clip.duration) this.#startVoice(voice, buffer, from);
+      })
+      .catch(error => console.warn('[audio] Could not play a clip:', error));
+  }
+
+  /**
    * @param {Voice} voice
    * @param {AudioBuffer} buffer
    * @param {number} from - timeline seconds
@@ -510,7 +536,7 @@ export class AudioEngine {
     const context = audioContext();
     voice.nodes = wireClip(context, context.destination, {
       buffer,
-      gain: heardGain(clip),
+      gain: clip.gain,
       pan: clip.pan,
       eq: eqOf(clip),
       solo: voice.solo,

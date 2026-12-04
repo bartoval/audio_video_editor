@@ -197,16 +197,38 @@ describe('AudioEngine', () => {
       });
     });
 
-    it('plays a muted clip silent, through its EQ, pan and fades', async () => {
+    it('plays a clip through its EQ, pan and fades', async () => {
       const eq = createEq();
-      await engineWith(clip('a', { muted: true, gain: 0.7, pan: 0.25, eq, fadeIn: 1 }));
+      await engineWith(clip('a', { gain: 0.7, pan: 0.25, eq, fadeIn: 1 }));
 
       engine.play(0);
       await settle();
 
       const { options } = fake.wired[0];
-      expect(options).toMatchObject({ gain: 0, pan: 0.25, eq, solo: null });
+      expect(options).toMatchObject({ gain: 0.7, pan: 0.25, eq, solo: null });
       expect(options.fades).toHaveLength(1);
+    });
+
+    it('leaves a muted clip out of the graph, and starts it in step when unmuted', async () => {
+      const a = clip('a', { muted: true, start: 1 });
+      await engineWith(a, clip('b'));
+
+      engine.play(0);
+      await settle();
+      expect(fake.wired).toHaveLength(1);
+
+      fake.context.currentTime = 12;
+      engine.setMix(mixOf({ ...a, muted: false }, clip('b')));
+      await settle();
+
+      // Where the timeline is 80 ms from now: the same frame as the clip already playing
+      const [b, unmuted] = fake.wired;
+      expect(unmuted.timing.originFrame).toBe(b.timing.originFrame);
+      expect(unmuted.timing.from).toBe((576000 + 3840 - b.timing.originFrame) / 48000);
+
+      engine.setMix(mixOf({ ...a, muted: true }, clip('b')));
+      expect(unmuted.release).toHaveBeenCalled();
+      expect(b.release).not.toHaveBeenCalled();
     });
 
     it('stops every clip on pause, and a clip whose audio arrives later never starts', async () => {
