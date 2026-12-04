@@ -1,0 +1,71 @@
+/**
+ * Signal measures for the audio tests: a power spectrum (radix-2 FFT, Blackman–Harris window)
+ * and the power around a frequency.
+ */
+
+/** In-place complex FFT of a power-of-two length */
+const fft = (re, im) => {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      [re[i], re[j]] = [re[j], re[i]];
+      [im[i], im[j]] = [im[j], im[i]];
+    }
+  }
+  for (let size = 2; size <= n; size <<= 1) {
+    const angle = (-2 * Math.PI) / size;
+    for (let start = 0; start < n; start += size) {
+      for (let k = 0; k < size / 2; k++) {
+        const cos = Math.cos(angle * k);
+        const sin = Math.sin(angle * k);
+        const a = start + k;
+        const b = a + size / 2;
+        const tre = re[b] * cos - im[b] * sin;
+        const tim = re[b] * sin + im[b] * cos;
+        re[b] = re[a] - tre;
+        im[b] = im[a] - tim;
+        re[a] += tre;
+        im[a] += tim;
+      }
+    }
+  }
+};
+
+/**
+ * The power of each bin of `length` samples from `start`, windowed (4-term Blackman–Harris:
+ * leakage below −92 dB)
+ * @param {Float32Array} samples
+ * @param {{ start?: number, length: number }} range - length a power of two
+ * @returns {Float64Array} power per bin, 0 to length / 2
+ */
+export function powerSpectrum(samples, { start = 0, length }) {
+  const re = new Float64Array(length);
+  const im = new Float64Array(length);
+  for (let i = 0; i < length; i++) {
+    const x = (2 * Math.PI * i) / (length - 1);
+    const window =
+      0.35875 - 0.48829 * Math.cos(x) + 0.14128 * Math.cos(2 * x) - 0.01168 * Math.cos(3 * x);
+    re[i] = samples[start + i] * window;
+  }
+  fft(re, im);
+  return Float64Array.from({ length: length / 2 + 1 }, (_, bin) => re[bin] ** 2 + im[bin] ** 2);
+}
+
+/** The power within `width` bins of a frequency */
+export const powerAround = (power, frequency, sampleRate, width = 6) => {
+  const length = (power.length - 1) * 2;
+  const center = Math.round((frequency * length) / sampleRate);
+  let sum = 0;
+  for (let bin = Math.max(0, center - width); bin <= Math.min(power.length - 1, center + width); bin++) {
+    sum += power[bin];
+  }
+  return sum;
+};
+
+/** Total power, without DC */
+export const totalPower = power => power.reduce((sum, value, bin) => (bin > 3 ? sum + value : sum), 0);
+
+export const db = ratio => 10 * Math.log10(ratio);
