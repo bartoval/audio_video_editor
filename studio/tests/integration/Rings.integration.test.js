@@ -20,6 +20,7 @@ import { createClip } from '../../src/project';
 import { PROJECT_VERSION } from '../../src/project/model';
 import { mix } from '../../src/project/mix';
 import { createEngine, PROJECT_RATE } from '../../src/lib/audio/engine';
+import { audioContext } from '../../src/lib/audio/engine/context';
 import { readRequest, readWritten, ringCount } from '../../src/lib/audio/mixer/rings';
 import BufferLoader from '../../src/services/local/BufferLoader';
 import { storeLibrary } from './conformedLibrary';
@@ -245,15 +246,31 @@ describe(`rings, in ${browser}`, () => {
       check(engine.status.get());
     });
 
-    // The first play also starts the mixer and its reader (about 1 s in Firefox): not timed
-    for (let play = 0; play < 4; play++) {
-      const asked = performance.now();
-      engine.play(play * 5);
-      while (engine.heardTime() === null) await wait(5);
-      // Not the 2 s a play gives audio that may still come (headless Firefox varies, up to 0.6 s)
-      if (play > 0) expect(performance.now() - asked).toBeLessThan(1000);
-      engine.pause(0);
-      await wait(100);
+    // When the mixer itself starts each play, on the audio clock: the first block that plays
+    // after the frame it was asked at (the time heard is uneven in a headless Firefox)
+    const context = audioContext();
+    const asked = [];
+    const { blocks } = await record(engine, async () => {
+      for (let play = 0; play < 4; play++) {
+        asked.push(context.currentTime * RATE);
+        engine.play(play * 5);
+        await wait(700);
+        engine.pause(0);
+        await wait(100);
+      }
+    });
+    const times = asked.map((frame, play) => {
+      const next = asked[play + 1] ?? Infinity;
+      const first = blocks.find(
+        block => block.frame >= frame && block.frame < next && block.timeline !== null
+      );
+      return first ? Math.round(((first.frame - frame) / RATE) * 1000) : null;
+    });
+    measures['ms from play to the mixer playing, a clip missing'] = times;
+    // Not the 2 s a play gives audio that may still come
+    for (const ms of times) {
+      expect(ms, `plays started after ${times} ms`).not.toBeNull();
+      expect(ms, `plays started after ${times} ms`).toBeLessThan(300);
     }
   });
 
