@@ -5,6 +5,7 @@
  */
 import { createClip } from '../../src/project';
 import { createEq } from '../../src/project/eq';
+import { createCompressor, createDeesser, createGate } from '../../src/project/dynamics';
 import { PROJECT_RATE } from '../../src/lib/audio/engine';
 
 const RATE = PROJECT_RATE;
@@ -136,5 +137,40 @@ export const FIXTURES = {
     { audioId: 'six.wav', start: 0, source: { start: 0, end: 1 }, gain: 0.8, pan: 0.3 },
     { audioId: 'quad.wav', start: 0.5, source: { start: 0, end: 1 }, pan: -0.5 },
     { audioId: 'three.wav', start: 1, source: { start: 0, end: 1 } }
+  ]),
+  // Gate, compressor after and before the EQ, de-esser (ADR 024)
+  dynamics: project([
+    {
+      audioId: 'noise.wav',
+      start: 0,
+      source: { start: 0, end: 1.5 },
+      eq,
+      gate: { ...createGate(), threshold: -20, depth: -30, hold: 10 },
+      compressor: { ...createCompressor(), threshold: -24, ratio: 4, makeup: 3 },
+      deesser: { ...createDeesser(), frequency: 4000, amount: 9 }
+    },
+    {
+      audioId: 'sine.wav',
+      start: 0.3,
+      source: { start: 0, end: 1.5 },
+      eq,
+      compressor: {
+        ...createCompressor(),
+        threshold: -30,
+        ratio: 8,
+        knee: 0,
+        attack: 1,
+        release: 50,
+        makeup: 6,
+        place: 'beforeEq'
+      }
+    },
+    {
+      audioId: 'clicks.wav',
+      start: 0.6,
+      source: { start: 0, end: 1.5 },
+      pan: -0.4,
+      gate: { ...createGate(), threshold: -35, attack: 0.05, hold: 0, release: 5 }
+    }
   ])
 };

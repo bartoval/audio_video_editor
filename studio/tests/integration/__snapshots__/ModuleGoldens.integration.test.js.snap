@@ -33,6 +33,39 @@ exports[`Module goldens > renders each clip of "channels" and the whole mix as r
 }
 `;
 
+exports[`Module goldens > renders each clip of "dynamics" and the whole mix as recorded 1`] = `
+{
+  "c0": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.292238,
+    "rms": 0.041503,
+    "sha256": "468b86878e9ae745f375d5150b111caba9b1c41816ab3eeb5126dd7cdf56fa6d",
+  },
+  "c1": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.186476,
+    "rms": 0.038886,
+    "sha256": "cee0f9837c507616543602f761d86f8c551d59b0dd5e518aaea9cc24f3e10a4d",
+  },
+  "c2": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.00168,
+    "rms": 0.000009,
+    "sha256": "6372b8215d981ac055fd5b0e85b7952f55e781b468df892dc35d6d94386b7d36",
+  },
+  "mix": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.292238,
+    "rms": 0.05702,
+    "sha256": "9a3deb05e5e3e8662c869aee2e3288a9d43c8b7940a47862879e476467586d32",
+  },
+}
+`;
+
 exports[`Module goldens > renders each clip of "eq" and the whole mix as recorded 1`] = `
 {
   "c0": {
@@ -202,6 +235,33 @@ exports[`Module loudness > measures "channels", the master and its first clip, a
     "shortTerm": -13.659528802355187,
     "shortTermMax": -13.659528802355187,
     "truePeak": -4.630756605208323,
+  },
+}
+`;
+
+exports[`Module loudness > measures "dynamics", the master and its first clip, as recorded 1`] = `
+{
+  "clip": {
+    "integrated": -21.34864406700535,
+    "momentary": -Infinity,
+    "momentaryMax": -20.43540738626244,
+    "range": null,
+    "samplePeak": -10.685263802778792,
+    "seconds": 2.5,
+    "shortTerm": -23.815373359902317,
+    "shortTermMax": -23.815373359902317,
+    "truePeak": -10.685263802778792,
+  },
+  "master": {
+    "integrated": -20.115515502135498,
+    "momentary": -167.7998234089856,
+    "momentaryMax": -19.0073611347457,
+    "range": null,
+    "samplePeak": -10.685263689841904,
+    "seconds": 2.5,
+    "shortTerm": -21.985136915876083,
+    "shortTermMax": -21.985136915876083,
+    "truePeak": -10.685263689841904,
   },
 }
 `;
