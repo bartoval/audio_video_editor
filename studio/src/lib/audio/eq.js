@@ -54,9 +54,17 @@ export const bandSections = band => {
   }));
 };
 
-/** The filters that shape the sound, in order: none while the EQ is bypassed */
+/**
+ * A band that changes nothing: a peak or a shelf at 0 dB
+ * @param {EqBand} band
+ */
+const isFlat = band =>
+  (band.type === 'peaking' || band.type === 'lowshelf' || band.type === 'highshelf') &&
+  band.gain === 0;
+
+/** The filters that shape the sound, in order: none while the EQ is bypassed, none for a flat band */
 const activeSections = (/** @type {Eq | null | undefined} */ eq) =>
-  eq?.on ? eq.bands.filter(band => band.on).flatMap(bandSections) : [];
+  eq?.on ? eq.bands.filter(band => band.on && !isFlat(band)).flatMap(bandSections) : [];
 
 /**
  * The node's Q for a filter: cuts take it in dB in Web Audio, peaks as a ratio
@@ -87,8 +95,6 @@ const SMOOTH_STEP = 2 ** (1 / 12);
 
 /**
  * @typedef {Object} EqChain
- * @property {GainNode} input - the clip connects here
- * @property {GainNode} output - goes on to the output
  * @property {(eq: Eq | null | undefined, options?: { smooth?: boolean }) => void} set -
  *   follow an EQ; `smooth` ramps the change (playing), else it applies at once
  * @property {(band: EqBand | null) => void} listen - hear only the frequencies around a
@@ -99,42 +105,14 @@ const SMOOTH_STEP = 2 ** (1 / 12);
  */
 
 /**
- * The EQ between an input and an output
+ * The EQ between two nodes: `from` goes on to `to` through a filter per section of the bands that
+ * shape the sound, or straight when none does (the EQ off, absent or flat)
  * @param {BaseAudioContext} context
+ * @param {AudioNode} from - its only outputs are the EQ's
+ * @param {AudioNode} to
  * @returns {EqChain}
  */
-export function createEqChain(context) {
-  const input = context.createGain();
-  const output = context.createGain();
-  /**
-   * Reads what leaves the EQ, only while someone reads the spectrum; it takes no part in what
-   * is heard
-   * @type {AnalyserNode | null}
-   */
-  let analyser = null;
-  /** @type {ReturnType<typeof setTimeout> | undefined} */
-  let idle;
-  /** @type {Float32Array<ArrayBuffer> | null} */
-  let bins = null;
-
-  const dropAnalyser = () => {
-    clearTimeout(idle);
-    if (!analyser) return;
-    output.disconnect(analyser);
-    analyser = null;
-  };
-
-  /** The analyser, made on the first read; let go once nobody reads it for a while */
-  const reading = () => {
-    if (!analyser) {
-      analyser = context.createAnalyser();
-      analyser.fftSize = FFT_SIZE;
-      output.connect(analyser);
-    }
-    clearTimeout(idle);
-    idle = setTimeout(dropAnalyser, IDLE_ANALYSER_MS);
-    return analyser;
-  };
+export function createEqChain(context, from, to) {
   /** @type {BiquadFilterNode[]} */
   let filters = [];
   /** Types of the filters in the chain, in order: null before the first set() */
@@ -143,14 +121,56 @@ export function createEqChain(context) {
   /** The band heard alone, in place of the filters */
   /** @type {BiquadFilterNode | null} */
   let solo = null;
+  /**
+   * Reads what leaves the EQ, only while someone reads the spectrum; it takes no part in what
+   * is heard
+   * @type {AnalyserNode | null}
+   */
+  let analyser = null;
+  /** The node the analyser hears: the last before `to` */
+  /** @type {AudioNode | null} */
+  let heard = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let idle;
+  /** @type {Float32Array<ArrayBuffer> | null} */
+  let bins = null;
 
-  /** input → filters → output, or input → solo → output */
+  const last = () => solo ?? filters.at(-1) ?? from;
+
+  const hear = () => {
+    if (!analyser) return;
+    heard = last();
+    heard.connect(analyser);
+  };
+
+  const dropAnalyser = () => {
+    clearTimeout(idle);
+    if (!analyser) return;
+    heard?.disconnect(analyser);
+    analyser = null;
+    heard = null;
+  };
+
+  /** The analyser, made on the first read; let go once nobody reads it for a while */
+  const reading = () => {
+    if (!analyser) {
+      analyser = context.createAnalyser();
+      analyser.fftSize = FFT_SIZE;
+      hear();
+    }
+    clearTimeout(idle);
+    idle = setTimeout(dropAnalyser, IDLE_ANALYSER_MS);
+    return analyser;
+  };
+
+  /** from → filters → to, or from → solo → to */
   const wire = () => {
-    input.disconnect();
+    from.disconnect();
     filters.forEach(filter => filter.disconnect());
     solo?.disconnect();
     const chain = solo ? [solo] : filters;
-    [input, ...chain].forEach((node, index) => node.connect(chain[index] ?? output));
+    [from, ...chain].forEach((node, index) => node.connect(chain[index] ?? to));
+    hear();
   };
 
   /** One filter per section */
@@ -164,9 +184,9 @@ export function createEqChain(context) {
     wire();
   };
 
+  wire();
+
   return {
-    input,
-    output,
     set(eq, { smooth = false } = {}) {
       const sections = activeSections(eq);
       const nextShape = sections.map(section => section.type).join();
@@ -202,12 +222,12 @@ export function createEqChain(context) {
       const levels = (bins ??= new Float32Array(reader.frequencyBinCount));
       reader.getFloatFrequencyData(levels);
       const perBin = context.sampleRate / FFT_SIZE;
-      const last = levels.length - 1;
+      const top = levels.length - 1;
 
       return frequencies.map(hz => {
         // Low down a sixth of an octave is narrower than a bin: the nearest one
-        const low = Math.min(last, Math.round(hz / SMOOTH_STEP / perBin));
-        const high = Math.min(last, Math.max(low, Math.round((hz * SMOOTH_STEP) / perBin)));
+        const low = Math.min(top, Math.round(hz / SMOOTH_STEP / perBin));
+        const high = Math.min(top, Math.max(low, Math.round((hz * SMOOTH_STEP) / perBin)));
         let power = 0;
         for (let i = low; i <= high; i++) power += 10 ** (levels[i] / 10);
 
@@ -215,11 +235,10 @@ export function createEqChain(context) {
       });
     },
     disconnect() {
-      input.disconnect();
+      dropAnalyser();
+      from.disconnect();
       filters.forEach(filter => filter.disconnect());
       solo?.disconnect();
-      dropAnalyser();
-      output.disconnect();
     }
   };
 }

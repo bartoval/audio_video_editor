@@ -71,17 +71,20 @@ export function wireClip(context, destination, { buffer, gain, pan, eq, solo = n
   const volume = new Volume({ gain, volumeData: fades });
   volume.createNode(context);
 
-  const eqChain = createEqChain(context);
-  eqChain.set(eq);
-  if (solo) eqChain.listen(solo);
-
   const panner = new Pan({ panValue: pan });
   panner.createNode(context);
   panner.setNodeValue();
 
+  // The EQ goes from the clip's gain to the pan: nothing in between when it shapes nothing
+  const eqChain = createEqChain(
+    context,
+    /** @type {GainNode} */ (volume.master),
+    /** @type {StereoPannerNode} */ (panner.getNode())
+  );
+  eqChain.set(eq);
+  if (solo) eqChain.listen(solo);
+
   source.connect(volume.getNode());
-  volume.connectNode(eqChain.input);
-  eqChain.output.connect(panner.getNode());
   panner.connectNode(destination);
 
   let started = false;

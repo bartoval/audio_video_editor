@@ -128,70 +128,116 @@ const fakeContext = (level = bin => -bin) => {
   };
 };
 
-/** The nodes from the input to the output, by type */
-const path = chain => {
+/** A chain between two nodes of a fake context: what it is wired from and to */
+const chainOf = (context = fakeContext()) => {
+  const from = { ...context.createGain(), type: 'from' };
+  const to = { ...context.createGain(), type: 'to' };
+  return { context, from, to, chain: createEqChain(context, from, to) };
+};
+
+/** The nodes from `from` to `to`, by type */
+const path = ({ from, to }) => {
   const names = [];
-  let node = chain.input.to[0];
-  while (node && node !== chain.output) {
+  let node = from.to[0];
+  while (node && node !== to) {
     names.push(node.type);
     node = node.to[0];
   }
   return names;
 };
 
+/** A new EQ with every band shaping the sound */
+const shaped = () => ({
+  ...createEq(),
+  bands: createEq().bands.map(band => ({ ...band, gain: 4 }))
+});
+
 describe('EQ chain', () => {
-  it('plays the bands that are on, in order, and nothing in between when bypassed', () => {
-    const chain = createEqChain(fakeContext());
-    const eq = createEq();
+  it('plays the bands that are on, in order, and goes straight through when bypassed', () => {
+    const wired = chainOf();
+    const eq = shaped();
     eq.bands[1] = { ...eq.bands[1], on: false };
 
-    chain.set(eq);
-    expect(path(chain)).toEqual(['lowshelf', 'peaking', 'highshelf']);
+    wired.chain.set(eq);
+    expect(path(wired)).toEqual(['lowshelf', 'peaking', 'highshelf']);
 
-    chain.set({ ...eq, on: false });
-    expect(path(chain)).toEqual([]);
-    expect(chain.input.to[0]).toBe(chain.output);
+    wired.chain.set({ ...eq, on: false });
+    expect(path(wired)).toEqual([]);
+    expect(wired.from.to).toEqual([wired.to]);
+  });
+
+  it('makes no filter for a flat band, and nothing at all without an EQ', () => {
+    const wired = chainOf();
+    expect(wired.from.to).toEqual([wired.to]);
+
+    const eq = createEq();
+    eq.bands[2] = { ...eq.bands[2], gain: -3 };
+    wired.chain.set(eq);
+    expect(path(wired)).toEqual(['peaking']);
+
+    // A notch or a cut changes the sound at any gain
+    eq.bands[0] = { ...eq.bands[0], type: 'notch' };
+    wired.chain.set(eq);
+    expect(path(wired)).toEqual(['notch', 'peaking']);
+
+    wired.chain.set(null);
+    expect(wired.from.to).toEqual([wired.to]);
   });
 
   it('plays only the frequencies around a band while listened to, then the EQ again', () => {
-    const chain = createEqChain(fakeContext());
-    chain.set(createEq());
+    const wired = chainOf();
+    wired.chain.set(shaped());
 
-    chain.listen(createEq().bands[1]);
-    expect(path(chain)).toEqual(['bandpass']);
+    wired.chain.listen(createEq().bands[1]);
+    expect(path(wired)).toEqual(['bandpass']);
 
-    chain.listen(null);
-    expect(path(chain)).toEqual(['lowshelf', 'peaking', 'peaking', 'highshelf']);
+    wired.chain.listen(null);
+    expect(path(wired)).toEqual(['lowshelf', 'peaking', 'peaking', 'highshelf']);
   });
 
   it('makes an analyser only while the spectrum is read, and lets it go a second after', () => {
     vi.useFakeTimers();
-    const context = fakeContext();
-    const chain = createEqChain(context);
-    chain.set(createEq());
+    const wired = chainOf();
+    const { context, chain } = wired;
+    chain.set(shaped());
     expect(context.analysers).toHaveLength(0);
 
     chain.spectrum([1000]);
     chain.spectrum([1000]);
     expect(context.analysers).toHaveLength(1);
-    expect(chain.output.to).toContain(context.analysers[0]);
+    const last = () => wired.from.to[0].to[0].to[0].to[0];
+    expect(last().to).toContain(context.analysers[0]);
 
     vi.advanceTimersByTime(999);
     chain.spectrum([1000]);
     vi.advanceTimersByTime(999);
-    expect(chain.output.to).toContain(context.analysers[0]);
+    expect(last().to).toContain(context.analysers[0]);
 
     vi.advanceTimersByTime(1);
-    expect(chain.output.to).not.toContain(context.analysers[0]);
+    expect(last().to).not.toContain(context.analysers[0]);
 
     chain.spectrum([1000]);
     expect(context.analysers).toHaveLength(2);
     vi.useRealTimers();
   });
 
+  it('hears what leaves the EQ: the last filter, or the source when nothing is between', () => {
+    vi.useFakeTimers();
+    const wired = chainOf();
+    wired.chain.set(null);
+    wired.chain.spectrum([1000]);
+    expect(wired.from.to).toContain(wired.context.analysers[0]);
+
+    // The EQ changes while it is read: the analyser follows the new last filter
+    wired.chain.set({ ...createEq(), bands: [{ ...createEq().bands[1], gain: 2 }] });
+    expect(wired.from.to[0].type).toBe('peaking');
+    expect(wired.from.to[0].to).toContain(wired.context.analysers[0]);
+    vi.useRealTimers();
+  });
+
   it('reads the level around each frequency, a sixth of an octave wide', () => {
     // 4096 samples at 48 kHz: 11.72 Hz a bin. All quiet but one loud bin near 1 kHz (bin 85)
-    const chain = createEqChain(fakeContext(bin => (bin === 85 ? -20 : -100)));
+    const { chain } = chainOf(fakeContext(bin => (bin === 85 ? -20 : -100)));
     const [low, around, high] = chain.spectrum([100, 1000, 30000]);
 
     expect(low).toBeCloseTo(-100, 6);
