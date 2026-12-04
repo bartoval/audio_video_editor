@@ -456,13 +456,18 @@ describe('PlaybackCommands', () => {
 
       PlaybackCommands.updateFrame(50);
       PlaybackCommands.updateFrame(85);
-      // The clock follows what is heard: after the wrap it is back in the loop
+      // The clock follows what is heard: after the wrap it is back in the loop, and so is the
+      // playhead, which otherwise moves on frame by frame
       PlaybackCommands.updateFrame(10.01);
 
       expect(audioEngine.pause).not.toHaveBeenCalled();
       expect(audioEngine.play).not.toHaveBeenCalled();
       expect(mockVideo.stop).not.toHaveBeenCalled();
-      expect(mockNavigator.updateFrame).toHaveBeenLastCalledWith(10.01);
+      expect(mockNavigator.moveTo).toHaveBeenCalledWith(10.01);
+
+      PlaybackCommands.updateFrame(10.05);
+      expect(mockNavigator.moveTo).toHaveBeenCalledTimes(1);
+      expect(mockNavigator.updateFrame).toHaveBeenLastCalledWith(10.05);
       audioEngine.setLoop.mockReturnValue(false);
     });
 

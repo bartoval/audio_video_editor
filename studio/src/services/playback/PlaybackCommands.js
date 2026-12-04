@@ -204,9 +204,17 @@ class PlaybackCommands {
       return;
     }
 
+    // The engine wrapped: the playhead, which moves on frame by frame, goes back with the time
+    const wrapped = engineLoops && time < this.#prevTime;
     this.#prevTime = time;
 
-    if (this.#navigator) {
+    if (!this.#navigator) {
+      return;
+    }
+
+    if (wrapped) {
+      this.#navigator.moveTo(time);
+    } else {
       this.#navigator.updateFrame(time);
     }
   }
