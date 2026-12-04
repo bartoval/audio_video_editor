@@ -21,7 +21,6 @@ import {
 } from '../../src/lib/audio/mixer/module.js';
 import { referenceMix } from '../../tests/integration/referenceMixer.js';
 import { createClip, createProject } from '../../src/project';
-import { fadeGain, fitFades, withEdgeFades } from '../../src/project/fades';
 import { EDGE_FADE } from '../../src/project/mix';
 import { bandResponse, bandSections } from '../../src/lib/audio/eq';
 
@@ -192,102 +191,21 @@ const maxDifference = ([l1, r1], [l2, r2]) => {
   return max;
 };
 
-/**
- * The reference mixer's math with the fades from their formulas (project/fades.js fadeGain),
- * not from the 100-per-second points it joins with straight lines: what the module computes
- */
-function formulaReference(p, { from = 0, to }) {
-  const fromFrame = Math.round(from * RATE);
-  const length = Math.round(to * RATE) - fromFrame;
-  const out = [new Float64Array(length), new Float64Array(length)];
-  const edge = p.edgeFades === false ? 0 : EDGE_FADE;
-
-  for (const clip of Object.values(p.clips)) {
-    if (clip.muted) continue;
-    const file = library[clip.audioId];
-    const first = Math.round(clip.source.start * RATE);
-    const last = Math.min(Math.round(clip.source.end * RATE), file.length);
-    const channels = Array.from({ length: file.numberOfChannels }, (_, c) =>
-      file.getChannelData(c).subarray(first, last)
-    );
-    const duration = clip.source.end - clip.source.start;
-    const f = fitFades(withEdgeFades(clip, duration, edge), duration);
-    const envelope = time => {
-      if (time < f.fadeIn) return fadeGain(f.fadeInCurve, time / f.fadeIn);
-      const outStart = duration - f.fadeOut;
-      if (f.fadeOut > 0 && time >= outStart)
-        return fadeGain(f.fadeOutCurve, 1 - (time - outStart) / f.fadeOut);
-      return 1;
-    };
-    const startFrame = Math.round(clip.start * RATE);
-
-    for (let frame = 0; frame < length; frame++) {
-      const position = fromFrame + frame - startFrame;
-      if (position < 0) continue;
-      if (position >= channels[0].length) break;
-      const gain = clip.gain * envelope(position / RATE);
-      const left = channels[0][position] * gain;
-      const right = channels.length > 1 ? channels[1][position] * gain : left;
-      let l, r;
-      if (channels.length === 1) {
-        const x = ((clip.pan + 1) / 2) * (Math.PI / 2);
-        [l, r] = [left * Math.cos(x), left * Math.sin(x)];
-      } else if (clip.pan <= 0) {
-        const x = (clip.pan + 1) * (Math.PI / 2);
-        [l, r] = [left + right * Math.cos(x), right * Math.sin(x)];
-      } else {
-        const x = clip.pan * (Math.PI / 2);
-        [l, r] = [left * Math.cos(x), right + left * Math.sin(x)];
-      }
-      out[0][frame] += l;
-      out[1][frame] += r;
-    }
-  }
-
-  if (fromFrame > 0) {
-    const declick = Math.round(0.004 * RATE);
-    for (let frame = 0; frame < Math.min(declick, length); frame++) {
-      out[0][frame] *= frame / declick;
-      out[1][frame] *= frame / declick;
-    }
-  }
-  return [Float32Array.from(out[0]), Float32Array.from(out[1])];
-}
-
 describe('the mixer against the reference mixer', () => {
-  it('places, gains, pans and fades (linear, no edge fades) as the reference mixer does', () => {
-    const p = project({ curves: ['linear', 'linear'], edgeFades: false });
-    const range = { to: 5 };
-
-    expect(
-      maxDifference(wasmMix(p, range), referenceMix(p, library, { ...range, sampleRate: RATE }))
-    ).toBeLessThan(1e-6);
-  });
-
-  it('fades every curve from its formula, with the 4 ms edge fades, from 0 and from inside', () => {
-    for (const curves of [
-      ['log', 's'],
-      ['s', 'log'],
-      ['linear', 'log']
+  it('places, gains, pans and fades every curve as the reference does, from 0 and from inside', () => {
+    for (const [curves, edgeFades] of [
+      [['linear', 'linear'], false],
+      [['log', 's'], true],
+      [['s', 'log'], true],
+      [['linear', 'log'], true]
     ]) {
-      const p = project({ curves, edgeFades: true });
+      const p = project({ curves, edgeFades });
       for (const range of [{ to: 5 }, { from: 1.2345, to: 4.5 }]) {
-        expect(maxDifference(wasmMix(p, range), formulaReference(p, range))).toBeLessThan(1e-6);
+        expect(
+          maxDifference(wasmMix(p, range), referenceMix(p, library, { ...range, sampleRate: RATE }))
+        ).toBeLessThan(1e-6);
       }
     }
-  });
-
-  it('differs from the sampled fades of today by what their straight lines miss', () => {
-    const p = project({ curves: ['log', 's'], edgeFades: true });
-    const difference = maxDifference(
-      wasmMix(p, { to: 5 }),
-      referenceMix(p, library, { to: 5, sampleRate: RATE })
-    );
-
-    console.log(
-      `formula fades vs the reference's sampled fades: max ${difference.toExponential(2)}`
-    );
-    expect(difference).toBeGreaterThan(1e-6);
   });
 
   it('starts a clip on its frame inside a block, and stops it on its last', () => {

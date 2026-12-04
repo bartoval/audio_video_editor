@@ -1,13 +1,17 @@
 /**
- * The engine's render against a mixer in plain sample math (ADR 015, section 5): gain, pan,
- * fades and placement within 1e-6. It catches a clip one sample off, a wrong fade or pan law.
+ * The engines' render against a mixer in plain sample math (ADR 015, section 5; ADR 016): gain,
+ * pan, fades and placement. It catches a clip one sample off, a wrong fade or pan law.
+ *
+ * The WASM mixer computes the fades from their formulas, as the reference does: within 1e-6
+ * everywhere. The native engine joins sampled points with straight lines: within 1e-6 where no
+ * fade is under way, 1e-3 inside fades (ADR 016, stages).
  */
 import { describe, it, expect } from 'vitest';
 import { createClip } from '../../src/project';
 import { PROJECT_VERSION } from '../../src/project/model';
 import { mix } from '../../src/project/mix';
 import { createEngine, PROJECT_RATE } from '../../src/lib/audio/engine';
-import { referenceMix } from './referenceMixer';
+import { fadeFrames, referenceMix } from './referenceMixer';
 
 const RATE = PROJECT_RATE;
 
@@ -38,7 +42,11 @@ const LIBRARY = {
     index % (RATE / 4) === 0 ? (channel ? -0.9 : 0.9) : 0
   )
 };
-const engine = createEngine({ loader: { loadFromCache: async id => LIBRARY[id] ?? null } });
+const loader = { loadFromCache: async id => LIBRARY[id] ?? null };
+const ENGINES = {
+  native: { engine: createEngine({ loader }), inFades: 1e-3 },
+  mixer: { engine: createEngine({ loader, mixer: true }), inFades: 1e-6 }
+};
 
 const project = clips => ({
   version: PROJECT_VERSION,
@@ -51,40 +59,50 @@ const project = clips => ({
   markers: []
 });
 
-/** The largest difference between the engine's render and the reference, per channel */
-const largestDifference = (rendered, [left, right]) => {
-  let largest = 0;
+/** The largest difference between a render and the reference, outside fades and inside them */
+const largestDifference = (rendered, [left, right], fading) => {
+  const largest = { outside: 0, inside: 0 };
   [left, right].forEach((expected, channel) => {
     const data = rendered.getChannelData(channel);
     for (let index = 0; index < expected.length; index++) {
-      largest = Math.max(largest, Math.abs(data[index] - expected[index]));
+      const where = fading[index] ? 'inside' : 'outside';
+      largest[where] = Math.max(largest[where], Math.abs(data[index] - expected[index]));
     }
   });
   return largest;
 };
 
-const compare = async (fixture, range) => {
-  const rendered = await engine.renderOffline(mix(fixture), {
-    start: range.from ?? 0,
-    end: range.to
-  });
-  return largestDifference(
-    rendered,
-    referenceMix(fixture, LIBRARY, { ...range, sampleRate: RATE })
-  );
-};
-
 const CURVES = ['linear', 'log', 's'];
 
-describe('engine against the reference mixer', () => {
-  it('places clips on the nearest frame, inside their file, also from half a frame', async () => {
-    const fixture = project([
-      { audioId: 'sine.wav', start: 0.1, source: { start: 0.3, end: 1.2 } },
-      { audioId: 'noise.wav', start: 0.5, source: { start: 0.25, end: 1 } },
-      { audioId: 'clicks.wav', start: 0.25 + 0.5 / RATE, source: { start: 0.1, end: 1.6 } }
-    ]);
+describe.each(Object.keys(ENGINES))('%s engine against the reference mixer', name => {
+  const { engine, inFades } = ENGINES[name];
 
-    expect(await compare(fixture, { to: 2 })).toBeLessThan(1e-6);
+  /** Renders the fixture and expects it within 1e-6 of the reference, `inFades` inside fades */
+  const compare = async (fixture, range) => {
+    const rendered = await engine.renderOffline(mix(fixture), {
+      start: range.from ?? 0,
+      end: range.to
+    });
+    const reference = { ...range, sampleRate: RATE };
+    const largest = largestDifference(
+      rendered,
+      referenceMix(fixture, LIBRARY, reference),
+      fadeFrames(fixture, LIBRARY, reference)
+    );
+    expect(largest.outside).toBeLessThan(1e-6);
+    expect(largest.inside).toBeLessThan(inFades);
+    return largest;
+  };
+
+  it('places clips on the nearest frame, inside their file, also from half a frame', async () => {
+    await compare(
+      project([
+        { audioId: 'sine.wav', start: 0.1, source: { start: 0.3, end: 1.2 } },
+        { audioId: 'noise.wav', start: 0.5, source: { start: 0.25, end: 1 } },
+        { audioId: 'clicks.wav', start: 0.25 + 0.5 / RATE, source: { start: 0.1, end: 1.6 } }
+      ]),
+      { to: 2 }
+    );
   });
 
   it('applies gain and equal-power pan, on one channel and on two', async () => {
@@ -102,7 +120,7 @@ describe('engine against the reference mixer', () => {
       ])
     );
 
-    expect(await compare(fixture, { to: 1.5 })).toBeLessThan(1e-6);
+    await compare(fixture, { to: 1.5 });
   });
 
   it('fades in and out with every curve', async () => {
@@ -118,7 +136,7 @@ describe('engine against the reference mixer', () => {
       }))
     );
 
-    expect(await compare(fixture, { to: 2.2 })).toBeLessThan(1e-6);
+    await compare(fixture, { to: 2.2 });
   });
 
   for (const curve of CURVES) {
@@ -136,8 +154,8 @@ describe('engine against the reference mixer', () => {
         }
       ]);
 
-      expect(await compare(fixture, { from: 0.65, to: 2.2 })).toBeLessThan(1e-6);
-      expect(await compare(fixture, { from: 1.75, to: 2.2 })).toBeLessThan(1e-6);
+      await compare(fixture, { from: 0.65, to: 2.2 });
+      await compare(fixture, { from: 1.75, to: 2.2 });
     });
   }
 
@@ -146,6 +164,6 @@ describe('engine against the reference mixer', () => {
       { audioId: 'noise.wav', start: 0, source: { start: 0, end: 1 }, muted: true }
     ]);
 
-    expect(await compare(fixture, { to: 1 })).toBe(0);
+    expect(await compare(fixture, { to: 1 })).toEqual({ outside: 0, inside: 0 });
   });
 });
