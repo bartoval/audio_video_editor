@@ -43,6 +43,8 @@ __pycache__/
 *.m4a
 *.ogg
 *.flac
+# The import tests' audio fixtures (made by their make.mjs)
+!studio/tests/fixtures/audio/*
 
 CLAUDE.md
 studio/dsp/build/
