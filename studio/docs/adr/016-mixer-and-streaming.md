@@ -111,7 +111,7 @@ Busy: share of the block's 2.67 ms, mean of 60 s. Every realtime run (headless a
   - **The time heard.** Each block of the master publishes the context frame it starts at, the timeline frame it plays, where it wraps and which play it belongs to. `heardTime()` maps the frame at the speakers through those blocks, so it is exact across a wrap and a seek. Frames are 64-bit (the spike's int32 overflows after 12.4 h). `status` is read under a sequence, never half written.
 - **A starved ring never waits and never clicks:** time goes on; the voice fades out over the 4 ms before its last written frame and back in when data returns; `status` counts the starved frames. The same covers a slow disk, a clip added under the playhead, a source still being rendered and a pool without a free ring.
 - **A sounding clip that moves or changes its source** fades out over 4 ms, changes, and fades in at its new place.
-- **Taps:** a tapped voice's post-EQ signal and the master go to small rings read by the main thread. The spectrum is a small FFT on the main thread over the tap ring: drawing is not bit-critical. The tests capture from the same rings. Meters (LUFS, true peak) come later, as module code.
+- **Taps:** a tapped voice's post-EQ signal and the master go to small rings read by the main thread. The spectrum is a small FFT on the main thread over the tap ring: drawing is not bit-critical. The tests capture from the same rings. The loudness meters (ADR 024) are module code: the master's always, the tapped voice's from the same signal, their readings published under a sequence.
 
 ### 5. DSP rules
 
