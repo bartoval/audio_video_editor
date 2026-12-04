@@ -85,6 +85,14 @@ The rest of this ADR describes Production. Recording and MIDI come later, also i
 - **Master** is always in the transport: two bars and the loudness number. A click opens a popover: integrated, short-term, true peak, loudness range, target (Streaming −14, Broadcast −23).
 - **Buses** in the Mixer, **a clip** in its Inspector's Output. Meters use `--fn-volume`. They read `tap()` (ADR 015); loudness and true peak come with the WASM meters.
 
+### 5b. Mastering
+
+- **The Master chain:** a new Master starts with EQ → Compressor → Limiter (ceiling −1.0 dBTP). Effects can be added before the limiter; the limiter stays last.
+- **Target** (Streaming −14, Broadcast −23, or a number) in Master's Inspector; **Match target** sets the gain into the limiter to reach it: one command, one undo step.
+- **Before/After** (ADR 016) works on Master too, loudness-matched.
+- **Reference:** Master's Inspector picks one library file (several in Advanced). **Ref** in the transport switches to it at the same position, loudness-matched; it bypasses the Master chain and never reaches the export.
+- **Fades and crossfades on the timeline:** handles at a clip's top corners set its fades; on an overlap, dragging the edges sets the crossfade's length and dragging its middle its curve; a double click opens its row in Transitions. Each drag is one command on release.
+
 ### 6. Advanced
 
 A switch in the header, **on by default**. It adds controls where they belong and never moves or removes one:

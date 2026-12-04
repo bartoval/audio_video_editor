@@ -18,10 +18,10 @@ What a user does end to end in a Production project, and whether the design cove
 | | X3 | Fix one moment | ✔ | |
 | | X4 | A shared reverb (send and return) | ✔ | |
 | | X5 | Automation | ✔ | |
-| Mastering | MA1 | The Master chain (EQ, compressor, limiter) | ✖ | |
-| | MA2 | Compare with a reference | ◐ | loading the reference behind Ref |
+| Mastering | MA1 | The Master chain (EQ, compressor, limiter) | ✔ | |
+| | MA2 | Compare with a reference | ✔ | |
 | | MA3 | Level the songs | ✔ | |
-| | MA4 | Transitions between songs | ◐ | crossfade handles on the timeline |
+| | MA4 | Transitions between songs | ✔ | |
 | Delivery | C1 | Export the song or the programme | ✖ | the export dialog |
 | | C2 | Export stems | ✖ | |
 | | C3 | Specs (format, dither, target, markers) | ✖ | |
