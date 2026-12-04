@@ -40,6 +40,8 @@ const MASTER_TAP_BLOCKS = MASTER_TAP_FRAMES / BLOCK;
 /** The module's own data and stack fit in its first 16 MiB (the linker's initial memory) */
 const INITIAL_PAGES = 256;
 const PAGE = 65536;
+/** A wasm32 module addresses 4 GiB at most (the build links it with that maximum) */
+export const MAX_MEMORY = 65536 * PAGE;
 
 const CURVES = { linear: 0, log: 1, s: 2 };
 const BAND_TYPES = { highpass: 0, lowshelf: 1, peaking: 2, notch: 3, highshelf: 4, lowpass: 5 };
@@ -53,13 +55,13 @@ const BAND_TYPES = { highpass: 0, lowshelf: 1, peaking: 2, notch: 3, highshelf: 
 export class StaleModuleError extends Error {}
 
 /**
- * Shared memory for one mixer, up to `maxBytes`
+ * Shared memory for one mixer, up to `maxBytes` (at most MAX_MEMORY)
  * @param {number} maxBytes
  */
 export const createMemory = maxBytes =>
   new WebAssembly.Memory({
     initial: INITIAL_PAGES,
-    maximum: Math.max(INITIAL_PAGES, Math.ceil(maxBytes / PAGE)),
+    maximum: Math.max(INITIAL_PAGES, Math.ceil(Math.min(maxBytes, MAX_MEMORY) / PAGE)),
     shared: true
   });
 

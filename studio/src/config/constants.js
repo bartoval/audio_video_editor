@@ -147,6 +147,7 @@ export const LABEL = {
   PROJECT_MISSING: 'This project is not on this device.',
   PROJECT_OPEN_FAILED: 'This project could not be opened.',
   AUDIO_MISSING: 'This audio file is no longer on this device.',
+  MIXER_MEMORY_FULL: 'This clip does not fit in the memory of the mixer (4 GB for all clips).',
   LIBRARY_PLAY: 'Play',
   LIBRARY_INFO: 'Track info',
   LIBRARY_ADD_TO_TIMELINE: 'Add to timeline',

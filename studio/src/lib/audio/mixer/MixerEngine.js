@@ -1,5 +1,6 @@
 // @ts-check
 
+import { LABEL } from '../../../config/constants';
 import { audioContext, resume } from '../engine/context';
 import { eqOf, toFrames } from '../engine/graph';
 import { loadClipAudio, regionOf } from '../engine/sources';
@@ -8,6 +9,7 @@ import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
 import {
   AUDITION,
   Heap,
+  MAX_MEMORY,
   MixerLink,
   OfflineMixer,
   RECORD,
@@ -90,7 +92,7 @@ export class MixerEngine {
   #edgeFade = 0;
   #playing = false;
   #position = 0;
-  /** @type {{ node: AudioWorkletNode, memory: WebAssembly.Memory, link: MixerLink, heap: Heap } | null} */
+  /** @type {{ node: AudioWorkletNode, memory: WebAssembly.Memory, maxBytes: number, link: MixerLink, heap: Heap } | null} */
   #mixer = null;
   /** @type {Promise<void> | null} */
   #starting = null;
@@ -548,6 +550,8 @@ export class MixerEngine {
     const { heap, memory } = this.#mixer;
     const address = copySource(heap, memory, audio);
     if (address === null) {
+      // At wasm32's maximum already: the clip cannot sound through this mixer (sources in memory)
+      if (this.#mixer.maxBytes >= MAX_MEMORY) throw new Error(LABEL.MIXER_MEMORY_FULL);
       // Past the memory's maximum: silent and reported while it plays; rebuilt larger once stopped
       this.#outgrown = true;
       if (!this.#playing) this.#rebuild();
@@ -613,15 +617,22 @@ export class MixerEngine {
         const current = this.#status.clips[id]?.version ?? 0;
         this.#setClip(id, { state: 'ready', version: current + 1 });
       })
-      .catch(error => {
-        if (this.#voices.get(id) !== voice) return;
-        console.warn('[audio] Could not load a clip:', error);
-        this.#setClip(id, {
-          state: 'error',
-          version: this.#status.clips[id]?.version ?? 0,
-          error: error?.message ?? String(error)
-        });
-      });
+      .catch(error => this.#failed(voice, error));
+  }
+
+  /**
+   * @param {Voice} voice
+   * @param {unknown} error
+   */
+  #failed(voice, error) {
+    const { id } = voice;
+    if (this.#voices.get(id) !== voice) return;
+    console.warn('[audio] Could not load a clip:', error);
+    this.#setClip(id, {
+      state: 'error',
+      version: this.#status.clips[id]?.version ?? 0,
+      error: error instanceof Error ? error.message : String(error)
+    });
   }
 
   #stopAudition() {
@@ -679,6 +690,7 @@ export class MixerEngine {
     this.#mixer = {
       node,
       memory,
+      maxBytes: Math.min(maxBytes, MAX_MEMORY),
       link: new MixerLink(memory, reply.layout),
       heap: new Heap(memory, reply.layout.heap)
     };
@@ -716,7 +728,10 @@ export class MixerEngine {
     this.#starting = this.#start(Math.ceil(need * 1.5) + FIRST_MEMORY / 4);
     await this.#starting;
     this.#placeAll();
-    this.#voices.forEach(voice => voice.audio && this.#upload(voice, voice.audio));
+    this.#voices.forEach(
+      voice =>
+        voice.audio && this.#upload(voice, voice.audio).catch(error => this.#failed(voice, error))
+    );
   }
 
   #startPolling() {

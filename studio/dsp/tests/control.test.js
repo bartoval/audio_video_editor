@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   AUDITION,
+  MAX_MEMORY,
   MixerLink,
   OfflineMixer,
   RECORD,
@@ -254,6 +255,17 @@ describe('Listen and taps', () => {
     expect(master.map(item => item.timeline)).toEqual([256, 384, 512, 640]);
     expect(master.map(item => item.frame)).toEqual([0, 128, 256, 384]);
     expect(master[2].channels[0]).toEqual(Float32Array.from(left.slice(256, 384)));
+  });
+});
+
+describe('memory', () => {
+  it("asks no more than wasm32's 4 GiB, however much audio there is", () => {
+    const memory = createMemory(8 * 2 ** 30);
+
+    expect(memory.grow(0)).toBe(256);
+    expect(() => memory.grow(65536 - 256)).not.toThrow();
+    expect(memory.buffer.byteLength).toBe(MAX_MEMORY);
+    expect(() => memory.grow(1)).toThrow(RangeError);
   });
 });
 
