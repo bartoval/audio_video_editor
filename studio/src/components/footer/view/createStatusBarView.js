@@ -39,6 +39,11 @@ export function createStatusBarView($parent, { showAgent = false } = {}) {
         }
       </div>
       <div class="statusbar-right">
+        <span class="migration-status" data-ref="migration" hidden>
+          ${icon('exclamation-triangle', { attrs: { 'data-ref': 'migration-warning' } })}
+          <progress class="progress progress--sm" data-ref="migration-progress" max="1"></progress>
+          <span data-ref="migration-text"></span>
+        </span>
         <button type="button" class="statusbar-button gpu-status" data-ref="gpu" hidden>
           <span data-ref="gpu-icon"></span>
           <span data-ref="gpu-text"></span>
@@ -55,6 +60,10 @@ export function createStatusBarView($parent, { showAgent = false } = {}) {
   $agentCheckbox = $el.querySelector('[data-ref="agent-toggle"]');
   $agentLabel = $el.querySelector('[data-ref="agent-label"]');
 
+  const $migration = $el.querySelector('[data-ref="migration"]');
+  const $migrationWarning = $el.querySelector('[data-ref="migration-warning"]');
+  const $migrationProgress = $el.querySelector('[data-ref="migration-progress"]');
+  const $migrationText = $el.querySelector('[data-ref="migration-text"]');
   const $storage = $el.querySelector('[data-ref="storage"]');
   const $storageWarning = $el.querySelector('[data-ref="storage-warning"]');
   const $storageText = $el.querySelector('[data-ref="storage-text"]');
@@ -96,6 +105,31 @@ export function createStatusBarView($parent, { showAgent = false } = {}) {
   $agentCheckbox?.addEventListener('change', handleAgentChange);
 
   /** @param {import('../../../services/GpuStatus').GpuStatus | null} gpu */
+  /**
+   * Audio moving to its new storage (ADR 016): how far, while it runs; what was left as it was,
+   * after
+   * @param {import('../../../services/local/MediaMigration').MigrationState} migration
+   */
+  const renderMigration = ({ done, total, failed, diskFull, running }) => {
+    const problem = diskFull || failed.length > 0;
+    $migration.hidden = !(running && total > 0) && !problem;
+    $migrationWarning.hidden = !problem;
+    $migrationProgress.hidden = !running;
+    $migrationProgress.value = total ? done / total : 0;
+    if (diskFull) {
+      $migrationText.textContent = LABEL.MIGRATION_DISK_FULL;
+      $migration.dataset.tooltip = LABEL.MIGRATION_DISK_FULL_HINT;
+    } else if (!running && failed.length) {
+      $migrationText.textContent = LABEL.MIGRATION_FAILED(failed.length);
+      $migration.dataset.tooltip = failed
+        .map(({ name, message }) => `${name}: ${message}`)
+        .join('\n');
+    } else {
+      $migrationText.textContent = LABEL.MIGRATION_PROGRESS(done, total);
+      delete $migration.dataset.tooltip;
+    }
+  };
+
   const renderGpu = gpu => {
     $gpu.hidden = !gpu;
     if (!gpu) return;
@@ -159,6 +193,10 @@ export function createStatusBarView($parent, { showAgent = false } = {}) {
 
       if (state.gpu !== undefined) {
         renderGpu(state.gpu);
+      }
+
+      if (state.migration !== undefined) {
+        renderMigration(state.migration);
       }
     },
 

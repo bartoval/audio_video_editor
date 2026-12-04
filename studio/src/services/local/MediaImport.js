@@ -32,8 +32,8 @@ let queue = Promise.resolve();
  * @param {string} options.uuid
  * @param {string} options.id
  * @param {boolean} options.keepOriginal
- * @param {(step: string) => void} [options.onStep] - after each step; a SimulatedCrash thrown
- *   there stops the worker at once (tests)
+ * @param {(step: string) => void} [options.onStep] - after each step (tests); what it throws
+ *   stops the worker there, and a SimulatedCrash is then left uncleaned, as a closed tab
  * @returns {Promise<ConformedFiles>}
  */
 export function writeMedia(options) {
@@ -82,11 +82,10 @@ function job({ file, uuid, id, keepOriginal, onStep }) {
           onStep?.(data.step);
           current.postMessage({ type: 'continue', job });
         } catch (error) {
+          // A test's stop, or a failure it makes there: the worker goes, mid-step
           stop();
-          if (error instanceof SimulatedCrash) {
-            current.terminate();
-            worker = null;
-          }
+          current.terminate();
+          worker = null;
           reject(error);
         }
         return;

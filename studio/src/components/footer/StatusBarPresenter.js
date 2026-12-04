@@ -1,5 +1,5 @@
 /** StatusBar presenter - orchestrates view and manages state from services/stores */
-import { Storage } from '../../services/local';
+import { MediaMigration, Storage } from '../../services/local';
 import * as AgentBridge from '../../services/agentBridge';
 import { gpuStatus } from '../../services/GpuStatus';
 import { createStatusBarView } from './view';
@@ -12,6 +12,7 @@ const SHOW_AGENT = import.meta.env.VITE_AGENT === 'true';
 export default class StatusBarPresenter {
   #view = null;
   #unsubscribeAgent = null;
+  #unsubscribeMigration = null;
   #storageTimer = null;
   // After space was freed, the footer and its open details show the new sizes
   #storage = new StoragePresenter({ onChange: () => this.#showStorageDetails() });
@@ -46,6 +47,11 @@ export default class StatusBarPresenter {
       this.#unsubscribeAgent = AgentBridge.onStatus(agent => this.#view.setState({ agent }));
     }
 
+    // Audio moving to its new storage (ADR 016), started with the app
+    this.#unsubscribeMigration = MediaMigration.subscribe(migration =>
+      this.#view?.setState({ migration })
+    );
+
     // What the GPU does here does not change while the page is open: asked once
     gpuStatus().then(gpu => this.#view?.setState({ gpu }));
 
@@ -64,6 +70,7 @@ export default class StatusBarPresenter {
 
   destroy() {
     this.#unsubscribeAgent?.();
+    this.#unsubscribeMigration?.();
     clearInterval(this.#storageTimer);
     window.removeEventListener('focus', this.#refreshStorage);
     this.#view?.destroy();

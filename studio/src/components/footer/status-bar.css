@@ -42,8 +42,20 @@
 }
 
 .storage-status > .icon,
-.storage-status.is-low .icon {
+.storage-status.is-low .icon,
+.migration-status > .icon {
   color: var(--warning-default);
+}
+
+/* Audio moving to its new storage: a small bar and how far it got */
+.migration-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.migration-status > .progress {
+  width: calc(var(--space-8) * 2);
 }
 
 /* Storage and GPU: quiet text that opens its details */

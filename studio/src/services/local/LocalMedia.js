@@ -147,9 +147,12 @@ export async function remove(uuid, id) {
  * @returns {Promise<{ folders: number, peaks: number }>}
  */
 export async function removeOrphans() {
-  const media = await db().getAll(STORES.LOCAL_MEDIA);
-  const known = new Set(media.map(record => record.key));
-  const folders = await MediaFiles.removeOrphans((uuid, id) => known.has(keyFor(uuid, id)));
+  const records = await db().getAll(STORES.LOCAL_MEDIA);
+  const known = new Set(records.map(record => record.key));
+  // A folder belongs to a record that names its files: an audio still in its blob owns none, so a
+  // move of it that stopped halfway leaves an orphan
+  const owners = new Set(records.filter(record => record.media).map(record => record.key));
+  const folders = await MediaFiles.removeOrphans((uuid, id) => owners.has(keyFor(uuid, id)));
   let peaks = 0;
   for (const record of await db().getAll(STORES.WAVEFORM_PEAKS)) {
     if (known.has(record.key)) continue;
