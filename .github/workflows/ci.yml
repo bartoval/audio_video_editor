@@ -109,6 +109,11 @@ jobs:
         working-directory: studio
         run: npm run test:integration
 
+      # The built app, served by vite preview: the mixer's worklet must load from the bundle
+      - name: Smoke test the build
+        working-directory: studio
+        run: npm run test:smoke
+
   # The mixer's .wasm is committed (ADR 016): built again here, it must be the same bytes
   mixer-module:
     name: Mixer Module (WASM)

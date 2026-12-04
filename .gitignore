@@ -27,6 +27,7 @@ studio/coverage/
 studio/.visual/
 studio/.stems/
 studio/.vitest/
+studio/.smoke/
 server/server
 __pycache__/
 

@@ -19,6 +19,7 @@
     "test:coverage": "vitest run --coverage",
     "test:integration": "vitest run --config vitest.browser.config.js",
     "test:stems": "vitest run --config vitest.stems.config.js",
+    "test:smoke": "vite build && playwright test -c playwright.smoke.config.mjs",
     "test:all": "npm test && npm run test:integration",
     "typecheck": "tsc --noEmit",
     "typecheck:watch": "tsc --noEmit --watch",
