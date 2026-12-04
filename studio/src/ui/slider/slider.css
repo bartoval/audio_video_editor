@@ -118,3 +118,71 @@
   transform: scale(0.8);
   box-shadow: none;
 }
+
+/* Fader (createFader): a mixer's cap on a scale, filled from the neutral value. The cap's
+ * centre travels between --_inset from each end; the scale and the fill follow it. */
+.slider--fader {
+  --_inset: 6px;
+  --_span: calc(100% - 2 * var(--_inset));
+  --_at: calc(var(--_inset) + var(--slider-value, 0) * var(--_span));
+  --_from: calc(var(--_inset) + var(--slider-origin, 0) * var(--_span));
+  --_ticks: repeating-linear-gradient(
+    to right,
+    var(--border-strong) 0 1px,
+    transparent 1px calc((100% - 1px) / var(--slider-ticks, 10))
+  );
+
+  height: 28px;
+  background:
+    linear-gradient(
+        to right,
+        transparent calc(var(--_from) - 1px),
+        var(--text-faint) calc(var(--_from) - 1px) calc(var(--_from) + 1px),
+        transparent calc(var(--_from) + 1px)
+      )
+      0 0 / 100% 100% no-repeat,
+    var(--_ticks) var(--_inset) 0 / calc(var(--_span) + 1px) 5px no-repeat,
+    var(--_ticks) var(--_inset) 100% / calc(var(--_span) + 1px) 5px no-repeat;
+}
+
+.slider--fader::-webkit-slider-runnable-track {
+  background:
+    linear-gradient(
+      to right,
+      transparent min(var(--_at), var(--_from)),
+      var(--accent-default) min(var(--_at), var(--_from)) max(var(--_at), var(--_from)),
+      transparent max(var(--_at), var(--_from))
+    ),
+    var(--surface-groove);
+}
+
+.slider--fader::-moz-range-track {
+  background:
+    linear-gradient(
+      to right,
+      transparent min(var(--_at), var(--_from)),
+      var(--accent-default) min(var(--_at), var(--_from)) max(var(--_at), var(--_from)),
+      transparent max(var(--_at), var(--_from))
+    ),
+    var(--surface-groove);
+}
+
+/* The cap: taller than wide, with the line a fader's cap has across it */
+.slider--fader::-webkit-slider-thumb {
+  width: 12px;
+  height: 22px;
+  margin-top: -9px;
+  background:
+    linear-gradient(to right, transparent 5px, var(--surface-knob) 5px 7px, transparent 7px),
+    var(--accent-raised);
+  border-radius: calc(var(--radius-1) / 2);
+}
+
+.slider--fader::-moz-range-thumb {
+  width: 12px;
+  height: 22px;
+  background:
+    linear-gradient(to right, transparent 5px, var(--surface-knob) 5px 7px, transparent 7px),
+    var(--accent-raised);
+  border-radius: calc(var(--radius-1) / 2);
+}

@@ -1,5 +1,5 @@
 import { View } from '../../../../lib';
-import { createTabs, createWaveform, icon, setIcon, startDrag } from '../../../../ui';
+import { createFader, createTabs, createWaveform, icon, setIcon, startDrag } from '../../../../ui';
 import { LABEL } from '../../../../config/constants';
 
 /** Seconds as the fade fields show them */
@@ -106,6 +106,9 @@ export default class InspectorView extends View {
   #$changedDots = [];
   #$waveformContainer = null;
   #waveform = null;
+  /** The sliders drawn as faders, filled from their neutral value */
+  /** @type {ReturnType<typeof createFader>[]} */
+  #faders = [];
   /** Before | After: the clip as applied, or with the changes */
   /** @type {ReturnType<typeof createTabs> | null} */
   #hear = null;
@@ -268,6 +271,13 @@ export default class InspectorView extends View {
       onSelect: id => this.#onHear(id)
     });
     this.#$panel.querySelector('[data-ref="hear"]').replaceWith(this.#hear.el);
+    // Pitch and pan fill from the centre, speed from 100%, volume from silence
+    this.#faders = [
+      createFader(this.#$pitchInput, { origin: 0, ticks: 12 }),
+      createFader(this.#$speedInput, { origin: 100, ticks: 6 }),
+      createFader(this.#$gainInput, { ticks: 10 }),
+      createFader(this.#$panInput, { origin: 0, ticks: 8 })
+    ];
     this.#$waveformContainer = this.#$panel.querySelector('[data-ref="waveformContainer"]');
 
     this.#waveform = createWaveform({
@@ -320,6 +330,8 @@ export default class InspectorView extends View {
     this.#waveform = null;
     this.#hear?.destroy();
     this.#hear = null;
+    this.#faders.forEach(fader => fader.destroy());
+    this.#faders = [];
     this.#$panel?.remove();
     super.onDestroy();
   }
@@ -412,6 +424,7 @@ export default class InspectorView extends View {
 
     this.#$panInput.value = pan;
     this.#$panValue.textContent = this.#formatPan(pan / 100);
+    this.#faders.forEach(fader => fader.sync());
 
     this.#$fadeIn.value = formatSeconds(fades?.fadeIn ?? 0);
     this.#$fadeOut.value = formatSeconds(fades?.fadeOut ?? 0);
