@@ -89,12 +89,17 @@ const FIXTURE = project([
   { audioId: 'sine.wav', start: 0, source: { start: 0.25, end: 5 }, pan: 0.4, fadeOut: 0.5 }
 ]);
 
-/** One channel of a recording laid end to end, with the timeline frame of its first sample */
+/**
+ * A recording's channels, each block where its frame says: a block the audio thread skipped
+ * leaves silence in its place instead of moving everything after it
+ */
 const flatten = recording => {
-  const length = recording.blocks.reduce((sum, block) => sum + 128, 0);
+  const first = recording.blocks[0]?.frame ?? 0;
+  const last = recording.blocks.at(-1)?.frame ?? first;
+  const length = last - first + 128;
   const channels = [new Float32Array(length), new Float32Array(length)];
-  recording.blocks.forEach((block, index) => {
-    block.channels.forEach((data, channel) => channels[channel]?.set(data, index * 128));
+  recording.blocks.forEach(block => {
+    block.channels.forEach((data, channel) => channels[channel]?.set(data, block.frame - first));
   });
   return channels;
 };

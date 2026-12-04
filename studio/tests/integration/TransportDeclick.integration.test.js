@@ -27,12 +27,14 @@ const stepsIn = recording => {
   const slope = LEVEL * 2 * Math.sin((Math.PI * HZ) / RATE);
   const steps = [];
   let previous = 0;
-  recording.blocks.forEach((block, blockIndex) => {
+  const first = recording.blocks[0]?.frame ?? 0;
+  recording.blocks.forEach(block => {
     const left = block.channels[0] ?? new Float32Array(128);
     left.forEach((value, index) => {
       const step = Math.abs(value - previous);
       if (step > slope * 1.5) {
-        const frame = recording.timelineFrame + blockIndex * 128 + index;
+        // Where its frame says, should the audio thread have skipped a block
+        const frame = recording.timelineFrame + block.frame - first + index;
         steps.push({ at: frame / RATE, stepDb: 20 * Math.log10(step), overSlope: step / slope });
       }
       previous = value;
