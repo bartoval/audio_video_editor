@@ -77,3 +77,35 @@ Not run with the mixer: worst 40 (it would hold 11 GB: the decoded audio, the mi
 - **Export** 7 to 10 times faster: 33× real time for 20 clips with EQ, 92× for the spread project.
 - **Play to sound** 24–44 ms: the mixer starts at its next block, with no scheduling lookahead.
 - **Memory** is higher in this stage, as the ADR expects: every source is copied into the mixer's memory, and the export copies it again. Loading takes longer for the same reason. Streaming (stage 3) removes both copies.
+
+## Streaming through the rings (ADR 016, stage 3, 2026-12-04)
+
+`TMPDIR=~/.cache npm run bench:audio -- --engine mixer --profiles worst,spread,hour --eq on`. The mixer holds no decoded audio: a reader worker reads the conformed files from OPFS into its rings as it plays. The page writes those files first (at most 20 distinct ones, shared by the clips beyond); before the play they are dropped from the system's page cache, so they are read from the disk (NVMe, btrfs). Export is not run: it goes through the module in stage 4. Same machine and browser.
+
+| Profile | Clips | Length | Browser memory, loaded | While playing (min to max, every 10 s) | Rings in use | Mixer memory | Starved frames | Play to sound | Late seconds | Audio behind |
+|---|---|---|---|---|---|---|---|---|---|---|
+| worst | 20 | 240 s | 0.48 GB | 0.47 to 0.48 GB | 20 of 32 | 39 MiB | 0 | 44 ms | 0 of 59 | 8 ms |
+| worst | 80 | 240 s | 0.50 GB | 0.54 to 0.56 GB | 80 of 80 | 87 MiB | 0 | 48 ms | 0 of 59 | 7 ms |
+| worst | 320 | 240 s | 0.50 GB | 0.82 to 0.88 GB | 320 of 320 | 327 MiB | 0 | 48 ms | 0 of 59 | 6 ms |
+| spread | 40 | 176 s | 0.48 GB | 0.45 to 0.49 GB | 8 of 32 | 39 MiB | 0 | 45 ms | 0 of 59 | −3 ms |
+| hour | 1 | 3600 s | 0.44 GB | 0.44 to 0.47 GB over 5 minutes | 1 of 32 | 39 MiB | 0 | 48 ms | 0 of 299 | −1 ms |
+
+All with the EQ. The hour is one stereo source played from its tenth minute for 300 s: decoded whole it would be 1.38 GB.
+
+- **Memory follows polyphony, not length:** about 1 MiB of ring per voice sounding, 20 voices or 320; the spread project, 40 clips with at most 8 at once, uses 8 rings. Worst 20 took 2.46 GB with the native engine and 4.97 GB with the mixer of stage 2a; it now takes 0.48 GB. Worst 320 (29.5 GB decoded) now runs in 0.88 GB.
+- **Flat while playing:** the hour-long source stays within 0.44–0.47 GB over five minutes.
+- **No starved frame, no late second** in any run, read from disk.
+- **Opening** waits for nothing: a clip is ready once its file is found (`describe`). Opening 20 clips of 4-minute MP3s (`docs/bench/import.md`): the native engine 3.42 s (it reads the conformed copies whole), the mixer 0.01 s; from play to the first frame heard 38 ms and 132 ms (the mixer starts once each voice has 0.5 s in its ring, read from the files on the first play).
+
+### The rings' parameters
+
+Measured with the test hook that stalls the reader (`tests/integration/Rings.integration.test.js`, Chromium and Firefox the same):
+
+| Reader stalled while one stereo clip plays | Starved frames |
+|---|---|
+| 200 ms, 500 ms, 1 s, 1.5 s | 0 |
+| 2 s | 15454 (0.32 s) |
+| 2.5 s | 39518 (0.82 s) |
+| 3 s | 33886 in Chromium, 33374 in Firefox; it fades out and back in, no step steeper than the signal's own (1.0×, 1.014× in Firefox) |
+
+A stereo ring holds 2.73 s; with 0.25 s kept behind the playhead and the reader refilling below 1.37 s ahead (half the ring), a stall of up to about 1.7 s is absorbed. A new request has its first frames in about 1 ms (median 0.6–1.0 ms, worst 1.7 ms, page idle or busy), so 0.5 s of priming and a horizon of 1 s leave a wide margin: no run above starved at normal load. A larger ring would absorb longer stalls at 1 MiB per voice more.

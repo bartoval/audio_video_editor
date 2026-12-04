@@ -21,11 +21,11 @@ The time is decoding, resampling, writing both files, checking the original (rea
 
 ## Opening a project of 20 clips of 4-minute MP3s
 
-Until every clip is ready in the engine, each in a fresh page.
+Imported first; then, each in a fresh page, until every clip is ready in the engine, and from play to the first frame heard.
 
-| Audio kept | Open |
-|---|---|
-| as before this stage: blobs, decoded by the browser | 2.4 s |
-| conformed copies, read (after the move: 39 s for the 20) | 3.4 s |
+| Engine | Ready | Play to the first frame heard |
+|---|---|---|
+| native: the conformed copies read whole | 3.42 s | 38 ms |
+| mixer: read through its rings as it plays (stage 3) | 0.01 s | 132 ms |
 
-Opening no longer decodes, but it is not faster yet: it reads 1.84 GB of conformed copies and lays out their channels on the main thread, where the browser decoded 113 MB of MP3 on several threads. Until stage 3, every engine holds whole sources in memory either way; the reader worker and rings of stage 3 read only what plays.
+Stage 2b opened the same project in 2.4 s from blobs decoded by the browser, 3.4 s from the conformed copies. The mixer finds each file and reads nothing until it plays; its first play waits for 0.5 s of each voice in its ring.

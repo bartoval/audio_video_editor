@@ -4,7 +4,8 @@
  * - A loop over a click track is exact to the sample over 100 wraps: a short loop, played from a
  *   window filled once, and one longer than a ring, on a fresh ring each wrap.
  * - A reader stalled for 200 ms is absorbed; stalled for 3 s it starves the mixer, which fades
- *   out and back in: no step steeper than the signal's own slope (as C3 measures clicks).
+ *   out and back in: no step steeper than the signal's own slope (as C3 measures clicks). Which
+ *   stalls in between are absorbed says what the low-water mark buys.
  * - How long a new request takes to be served by each way of reading (read-only sync access
  *   handles, getFile and a slice read with FileReaderSync, or its arrayBuffer), with the page
  *   idle and busy: the reader's choice must not wait for the page. Numbers in
@@ -196,6 +197,32 @@ describe(`rings, in ${browser}`, () => {
       };
     }
   );
+
+  it('absorbs every stall shorter than what its rings keep ahead', { timeout: 60000 }, async () => {
+    const engine = createEngine({ loader, mixer: true });
+    const fixture = project({ audioId: 'sine.wav', start: 0, source: { start: 0, end: 30 } });
+    engine.setMix(mix(fixture));
+    await ready(engine);
+    engine.play(0);
+    await wait(600);
+
+    // A sliding stereo ring is refilled below 1.37 s ahead (half of it) and holds 2.48 s at most
+    const starved = {};
+    let before = 0;
+    for (const stall of [500, 1000, 1500, 2000, 2500]) {
+      engine.stallReader(stall);
+      await wait(stall + 800);
+      const now = engine.ringStatus().starvedFrames;
+      starved[`${stall} ms`] = now - before;
+      before = now;
+    }
+    engine.pause(0);
+
+    expect(starved['500 ms']).toBe(0);
+    expect(starved['1000 ms']).toBe(0);
+    expect(starved['2500 ms']).toBeGreaterThan(0);
+    measures['starved frames by stall'] = starved;
+  });
 
   it('serves a new request within a few milliseconds', { timeout: 60000 }, async () => {
     /** A turn of the event loop, without a timer's delay */
