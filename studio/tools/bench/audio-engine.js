@@ -273,7 +273,7 @@ window.loadBench = async ({
     // Every source decodes its own copy, as distinct library files would
     loader = { loadFromCache: async id => decode(wavs[id.split(':')[1]]) };
   }
-  const engine = createEngine({ loader, mixer: kind === 'mixer' });
+  const engine = createEngine({ loader, native: kind === 'native' });
   run = { engine, project, length, probe };
 
   const start = performance.now();
@@ -338,11 +338,14 @@ window.playBench = async ({ playSeconds, from = 0 }) => {
   };
 };
 
-/** Export: the whole project, offline */
+/** Export: the whole project, offline, its pieces taken as the export's writer takes them */
 window.exportBench = async () => {
   const { engine, project, length } = run;
   const start = performance.now();
-  await engine.renderOffline(mix(project), { end: length });
+  let frames = 0;
+  for await (const [left] of engine.renderPieces(mix(project), { end: length })) {
+    frames += left.length;
+  }
 
-  return { exportMs: performance.now() - start };
+  return { exportMs: performance.now() - start, exportFrames: frames };
 };

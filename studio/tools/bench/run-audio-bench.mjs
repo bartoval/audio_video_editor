@@ -12,8 +12,8 @@
  * cost from the fixed cost of a clip's nodes. Through the native engine, or the WASM mixer with
  * --engine mixer (ADR 016): it reads conformed files the page writes to OPFS first (up to 1.9 GB
  * for 4-minute sources: the browser's profile must be on a disk, see TMPDIR below). Before its
- * play those files are dropped from the system's page cache, so they are read from the disk. Its
- * export is not run (through the module from stage 4 on).
+ * play and its export those files are dropped from the system's page cache, so they are read
+ * from the disk. Its export runs the module in a worker, reading them through rings.
  *
  * Each run loads, plays (60 s) and exports; prints a Markdown table for
  * docs/bench/audio-engine.md. Manual, not in CI.
@@ -205,13 +205,19 @@ for (const run of runs) {
       .evaluate(options => window.playBench(options), { playSeconds, from: run.from })
       .finally(() => clearInterval(sampler));
     const rings = await page.evaluate(() => window.ringsBench());
-    // The mixer's export still loads whole files: through the module from stage 4 on
-    const exported = mixer ? { exportMs: null } : await page.evaluate(() => window.exportBench());
+    // The browser's memory through the export too: flat when it hands the mix on in pieces
+    if (mixer) dropCache(profile);
+    const exportSamples = [];
+    const exportSampler = setInterval(() => exportSamples.push(browserMemory(mark)), 2000);
+    const exported = await page
+      .evaluate(() => window.exportBench())
+      .finally(() => clearInterval(exportSampler));
     const result = {
       ...loaded,
       browserMemoryBytes: memory,
       diskBytes,
       playMemoryBytes: samples.filter(Boolean),
+      exportMemoryBytes: exportSamples.filter(Boolean),
       rings: rings && { ...rings, used: ringsUsed },
       ...played,
       ...exported
@@ -233,13 +239,13 @@ console.log(
 console.log(`Browser: ${browserVersion}; ${values.engine} engine; ${playSeconds} s of playback\n`);
 const mib = bytes => `${Math.round(bytes / 2 ** 20)} MiB`;
 console.log(
-  '| Profile | EQ | Clips | Length | Decoded audio | Browser memory | While playing | Rings | Starved frames | Load | Play to sound | Late seconds | Audio behind | Export (× real time) |'
+  '| Profile | EQ | Clips | Length | Decoded audio | Browser memory | While playing | Rings | Starved frames | Load | Play to sound | Late seconds | Audio behind | Export (× real time) | While exporting |'
 );
-console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
 for (const { run, result, skipped } of rows) {
   if (skipped) {
     console.log(
-      `| ${run.load.profile} | ${run.load.eq ? 'yes' : 'no'} | ${run.clips} | | ${skipped} ||||||||||`
+      `| ${run.load.profile} | ${run.load.eq ? 'yes' : 'no'} | ${run.clips} | | ${skipped} |||||||||||`
     );
     continue;
   }
@@ -249,11 +255,11 @@ for (const { run, result, skipped } of rows) {
   const rings = result.rings
     ? `${result.rings.used} of ${result.rings.rings} in use, ${mib(result.rings.memoryBytes)} of mixer memory`
     : '';
-  const exported =
-    result.exportMs == null
-      ? 'not run'
-      : `${s(result.exportMs)} (${(result.length / (result.exportMs / 1000)).toFixed(1)}×)`;
+  const exported = `${s(result.exportMs)} (${(result.length / (result.exportMs / 1000)).toFixed(1)}×)`;
+  const exporting = result.exportMemoryBytes.length
+    ? `${gb(Math.min(...result.exportMemoryBytes))} to ${gb(Math.max(...result.exportMemoryBytes))}`
+    : 'n/a';
   console.log(
-    `| ${result.profile} | ${result.eq ? 'yes' : 'no'} | ${result.clips} | ${Math.round(result.length)} s | ${gb(result.decodedBytes)} | ${gb(result.browserMemoryBytes)} | ${playing} | ${rings} | ${result.rings ? result.rings.starvedFrames : ''} | ${s(result.loadMs)} | ${ms(result.firstSoundMs)} | ${result.lateSeconds} of ${result.measuredSeconds} | ${ms(result.behindMs)} | ${exported} |`
+    `| ${result.profile} | ${result.eq ? 'yes' : 'no'} | ${result.clips} | ${Math.round(result.length)} s | ${gb(result.decodedBytes)} | ${gb(result.browserMemoryBytes)} | ${playing} | ${rings} | ${result.rings ? result.rings.starvedFrames : ''} | ${s(result.loadMs)} | ${ms(result.firstSoundMs)} | ${result.lateSeconds} of ${result.measuredSeconds} | ${ms(result.behindMs)} | ${exported} | ${exporting} |`
   );
 }

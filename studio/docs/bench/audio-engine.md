@@ -109,3 +109,20 @@ Measured with the test hook that stalls the reader (`tests/integration/Rings.int
 | 3 s | 33886 in Chromium, 33374 in Firefox; it fades out and back in, no step steeper than the signal's own (1.0×, 1.014× in Firefox) |
 
 A stereo ring holds 2.73 s; with 0.25 s kept behind the playhead and the reader refilling below 1.37 s ahead (half the ring), a stall of up to about 1.7 s is absorbed. A new request has its first frames in about 1 ms (median 0.6–1.0 ms, worst 1.7 ms, page idle or busy), so 0.5 s of priming and a horizon of 1 s leave a wide margin: no run above starved at normal load. A larger ring would absorb longer stalls at 1 MiB per voice more.
+
+## Export through the mixer (ADR 016, stage 4a, 2026-12-04)
+
+`TMPDIR=~/.cache npm run bench:audio -- --engine mixer --profiles worst,spread,hour --eq on`. The export is the module in a worker, reading the conformed files through rings (ADR 016, section 7), its pieces taken as the WAV writer takes them; the files dropped from the page cache first, so read from disk. Browser memory sampled every 2 s of the export. Same machine and browser.
+
+| Profile | Clips | Length | Export | × real time | Browser memory while exporting | Before: stage 2a, from memory |
+|---|---|---|---|---|---|---|
+| worst | 20 | 240 s | 5.7 s | 41.9× | 0.52 GB | 33.0×, 4.97 GB |
+| worst | 80 | 240 s | 19.9 s | 12.0× | 0.68–0.76 GB | not run (past 4 GiB) |
+| worst | 320 | 240 s | 72.7 s | 3.3× | 1.25–1.47 GB | not run |
+| spread | 40 | 176 s | 1.4 s | 122.9× | under 2 s, not sampled | 92.4×, 2.10 GB |
+| hour (1 stereo source) | 1 | 3600 s | 6.6 s | 549.5× | 0.52–0.53 GB, flat | not run (1.4 GB decoded) |
+
+All with the EQ. The playback mixer is still open during the export, with its own rings (39 to 327 MiB).
+
+- **Memory follows the clips at once, not the length:** an hour exports in the memory of a 4-minute project; worst 320 takes a ring per clip (336 MiB in the worker), not the 29.5 GB its audio decodes to.
+- **Speed:** 20 clips with EQ at 42× real time; the spike's in-memory module gave 74.5× at 20, 18.3× at 80 and 4.8× at 320 (`studio/dsp/RESULTS.md`). The difference grows with the clips: each reads its own file through its ring (320 clips copy 29 GB from the files over the export), where the spike read memory already in place.
