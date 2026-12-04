@@ -1,7 +1,13 @@
 // @ts-check
 
 import { createEngine } from '../lib/audio/engine';
+import MasterClock from '../lib/MasterClock';
 import BufferLoader from './local/BufferLoader';
 
 /** The app's audio engine, reading clips' audio from this device */
-export default createEngine({ loader: new BufferLoader() });
+const audioEngine = createEngine({ loader: new BufferLoader() });
+
+// The clock follows what is heard (ADR 015): the picture moves with the sound
+MasterClock.followHeardTime(() => audioEngine.heardTime());
+
+export default audioEngine;

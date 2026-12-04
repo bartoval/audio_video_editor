@@ -1,8 +1,9 @@
 /**
- * Audio/video sync baseline (ADR 015): a video with a white flash and an audio clip with a beep at
- * the same timeline times, started as PlaybackCommands starts them (the video first, then the
- * engine on the next turn). The beep is found in the engine's master and placed in wall-clock time
- * with `getOutputTimestamp()`; the flash's frame time comes from `requestVideoFrameCallback`.
+ * Audio/video sync (ADR 015): a video with a white flash and an audio clip with a beep at the same
+ * timeline times, played through the app's own transport (PlaybackController, MasterClock and its
+ * frame loop, the app's audio engine reading the clip from this device). The beep is found in the
+ * engine's master and placed in wall-clock time with `getOutputTimestamp()`; the flash's frame
+ * time comes from `requestVideoFrameCallback`.
  * Positive: the sound comes after the picture. Measured at the start, after a seek and after a
  * minute; numbers in .visual/measures/av-sync.json. EBU R37: audio up to 40 ms early, 60 ms late.
  *
@@ -15,7 +16,14 @@ import { BufferTarget, CanvasSource, Output, Quality, WebMOutputFormat } from 'm
 import { createClip } from '../../src/project';
 import { PROJECT_VERSION } from '../../src/project/model';
 import { mix } from '../../src/project/mix';
-import { createEngine, PROJECT_RATE } from '../../src/lib/audio/engine';
+import { PROJECT_RATE } from '../../src/lib/audio/engine';
+import { audioBufferToWavBlob } from '../../src/lib/audio/utils/AudioBufferSerializer';
+import IndexedDB, { STORES } from '../../src/services/local/IndexedDB';
+import * as LocalMedia from '../../src/services/local/LocalMedia';
+import * as Workspace from '../../src/services/workspace';
+import { MasterClock } from '../../src/lib';
+import audioEngine from '../../src/services/audioEngine';
+import PlaybackController from '../../src/services/PlaybackController';
 
 const RATE = PROJECT_RATE;
 const FPS = 25;
@@ -50,7 +58,7 @@ MARKS.forEach(mark => {
     data[Math.round(mark * RATE) + i] = 0.5 * Math.sin((2 * Math.PI * 1000 * i) / RATE);
   }
 });
-const engine = createEngine({ loader: { loadFromCache: async () => beeps } });
+const engine = audioEngine;
 
 describe('audio/video sync', () => {
   it('measures the beep against the flash at the start, after a seek and after a minute', async () => {
@@ -60,6 +68,27 @@ describe('audio/video sync', () => {
     video.src = URL.createObjectURL(await makeVideo());
     document.body.append(video);
     await new Promise(resolve => (video.oncanplay = resolve));
+
+    // The beeps as a library file of this device, the video registered as VideoPresenter does
+    Workspace.init('av-sync');
+    await IndexedDB.init();
+    await IndexedDB.getInstance().clear(STORES.LOCAL_MEDIA);
+    await LocalMedia.store('av-sync', 'beeps.wav', audioBufferToWavBlob(beeps), {
+      filename: 'beeps.wav'
+    });
+    MasterClock.registerVideo(video);
+    PlaybackController.registerVideo({
+      hasVideo: () => true,
+      isPlaying: () => !video.paused,
+      play: () => video.play(),
+      stop: time => {
+        video.pause();
+        video.currentTime = time;
+      },
+      setCurrentTime: time => (video.currentTime = time)
+    });
+    PlaybackController.init(SECONDS);
+    PlaybackController.startLoop();
 
     engine.setMix(
       mix({
@@ -116,32 +145,28 @@ describe('audio/video sync', () => {
       });
     };
 
-    /** Start both as PlaybackCommands does: the video, then the engine on the next turn */
+    /** Through the app's transport */
     const play = from => {
-      video.currentTime = from;
-      video.play();
-      setTimeout(() => engine.play(from), 0);
+      PlaybackController.moveFromPlayer(from);
+      PlaybackController.play();
     };
-    const pause = at => {
-      video.pause();
-      engine.pause(at);
-    };
+    const pause = () => PlaybackController.pause();
 
     // At the start
     play(0);
     await listen(2);
-    pause(2);
+    pause();
 
     // After a seek
     play(10.5);
     await listen(1.5);
-    pause(12);
+    pause();
 
     // After a minute of playback
     play(0);
     await wait(58000);
     await listen(5);
-    pause(63);
+    pause();
 
     const offsets = MARKS.filter(mark => heard.has(mark) && shown.has(mark)).map(mark => ({
       mark,

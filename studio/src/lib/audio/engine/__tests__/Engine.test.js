@@ -347,6 +347,28 @@ describe('AudioEngine', () => {
     });
   });
 
+  describe('heard time', () => {
+    it('is the timeline time at the speakers, from the first frame the play makes heard', async () => {
+      const wall = vi.spyOn(performance, 'now').mockReturnValue(5000);
+      await engineWith(clip('a'));
+      expect(engine.heardTime()).toBeNull();
+
+      engine.play(2);
+      // The output is at 10.03 s, read 10 ms ago: the first frame (10.08 s) is not heard yet
+      fake.context.getOutputTimestamp = () => ({ contextTime: 10.03, performanceTime: 4990 });
+      expect(engine.heardTime()).toBeNull();
+
+      // 0.5 s later at the output: the timeline is 0.5 s past where it started, minus the 80 ms
+      fake.context.getOutputTimestamp = () => ({ contextTime: 10.53, performanceTime: 4990 });
+      expect(engine.heardTime()).toBeCloseTo(2 + 0.53 + 0.01 - 0.08, 9);
+
+      engine.pause(2.46);
+      expect(engine.heardTime()).toBeNull();
+      wall.mockRestore();
+      delete fake.context.getOutputTimestamp;
+    });
+  });
+
   describe('playback load', () => {
     it('says when the audio clock falls behind the wall clock, and by how much', async () => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });

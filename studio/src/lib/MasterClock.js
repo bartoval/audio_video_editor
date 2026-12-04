@@ -8,8 +8,9 @@ const { SYNC_CHECK_INTERVAL } = TIMING;
 
 /**
  * MasterClock - the one owner of playback time, playing state and length (ADR 008).
- * Synchronizes video element and AudioContext; subscribers (playbackStore) hear every
- * change, ticks included.
+ * While it plays, its time is the time being heard, when it follows one (ADR 015: the audio clock
+ * as master): it holds until the first sound is heard, and the video starts with it. It keeps the
+ * video element in step; subscribers (playbackStore) hear every change, ticks included.
  */
 class MasterClock {
   /** @type {number} */
@@ -26,10 +27,9 @@ class MasterClock {
   #lastTimestamp = -1;
   /** @type {HTMLVideoElement | null} */
   #videoElement = null;
-  /** @type {AudioContext | null} */
-  #audioContext = null;
-  /** @type {number} */
-  #audioContextStartTime = 0;
+  /** The timeline time being heard, null before the first sound of a play: the audio engine's */
+  /** @type {(() => number | null) | null} */
+  #heardTime = null;
   /** @type {Set<(time: number, isPlaying: boolean, duration: number) => void>} */
   #subscribers = new Set();
   /** @type {ReturnType<typeof setInterval> | null} */
@@ -86,11 +86,12 @@ class MasterClock {
   }
 
   /**
-   * Register AudioContext for sync
-   * @param {AudioContext} ctx
+   * Follow the time being heard: while playing, the clock is the sound's
+   * @param {(() => number | null) | null} heardTime - timeline seconds at the speakers, null until
+   *   a play's first sound is heard
    */
-  registerAudioContext(ctx) {
-    this.#audioContext = ctx;
+  followHeardTime(heardTime) {
+    this.#heardTime = heardTime;
   }
 
   /**
@@ -134,10 +135,6 @@ class MasterClock {
       this.#videoElement.currentTime = this.#time;
     }
 
-    if (this.#audioContext) {
-      this.#audioContextStartTime = this.#audioContext.currentTime - this.#time;
-    }
-
     this.#notifySubscribers();
   }
 
@@ -149,11 +146,6 @@ class MasterClock {
 
     this.#isPlaying = true;
     this.#lastTimestamp = -1;
-
-    if (this.#audioContext) {
-      this.#audioContextStartTime = this.#audioContext.currentTime - this.#time;
-    }
-
     this.#startSyncMonitor();
     this.#notifySubscribers();
   }
@@ -195,7 +187,19 @@ class MasterClock {
     const dt = (now - this.#lastTimestamp) / 1000;
     this.#lastTimestamp = now;
 
-    this.#time += dt;
+    if (this.#heardTime) {
+      const heard = this.#heardTime();
+
+      // Nothing is heard yet: nothing moves
+      if (heard === null) {
+        return dt;
+      }
+
+      this.#time = heard;
+      this.#startVideo();
+    } else {
+      this.#time += dt;
+    }
 
     if (this.#time >= this.#duration && this.#duration > 0) {
       this.#time = this.#duration;
@@ -222,12 +226,6 @@ class MasterClock {
       status.videoDrift = Math.abs(this.#videoElement.currentTime - this.#time) * 1000;
     }
 
-    if (this.#audioContext) {
-      const audioTime = this.#audioContext.currentTime - this.#audioContextStartTime;
-      status.audioTime = audioTime;
-      status.audioDrift = Math.abs(audioTime - this.#time) * 1000;
-    }
-
     return status;
   }
 
@@ -236,7 +234,7 @@ class MasterClock {
     this.#stopSyncMonitor();
     this.#subscribers.clear();
     this.#videoElement = null;
-    this.#audioContext = null;
+    this.#heardTime = null;
     this.#time = 0;
     this.#duration = 0;
     this.#isPlaying = false;
@@ -258,20 +256,19 @@ class MasterClock {
       }
     }
 
-    if (this.#audioContext && this.#audioContext.state === 'running') {
-      const audioTime = this.#audioContext.currentTime - this.#audioContextStartTime;
-      const audioDrift = Math.abs(audioTime - this.#time) * 1000;
-
-      if (audioDrift > this.#syncThresholdMs) {
-        drifts.push({ source: 'audio', drift: audioDrift });
-        this.#audioContextStartTime = this.#audioContext.currentTime - this.#time;
-      }
-    }
-
     if (drifts.length > 0) {
       console.warn('[MasterClock] Sync correction:', drifts);
     }
   };
+
+  /** The video starts with the first sound heard, where the clock is */
+  #startVideo() {
+    const video = this.#videoElement;
+
+    if (video?.paused && video.currentSrc) {
+      video.play().catch(error => console.warn('[MasterClock] Video did not start:', error));
+    }
+  }
 
   #startSyncMonitor() {
     if (this.#syncCheckTimer) {

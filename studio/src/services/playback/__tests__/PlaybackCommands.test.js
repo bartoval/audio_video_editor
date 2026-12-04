@@ -101,17 +101,10 @@ describe('PlaybackCommands', () => {
       expect(result).toBe(true);
     });
 
-    it('calls video.play() when video is registered and not playing', () => {
+    it('leaves the video to start with the first sound heard (MasterClock)', () => {
       PlaybackCommands.registerVideo(mockVideo);
       PlaybackCommands.play();
-
-      expect(mockVideo.play).toHaveBeenCalled();
-    });
-
-    it('does not call video.play() when video is already playing', () => {
-      mockVideo.isPlaying.mockReturnValue(true);
-      PlaybackCommands.registerVideo(mockVideo);
-      PlaybackCommands.play();
+      vi.runAllTimers();
 
       expect(mockVideo.play).not.toHaveBeenCalled();
     });
@@ -433,7 +426,8 @@ describe('PlaybackCommands', () => {
       // Second call that crosses the boundary
       PlaybackCommands.updateFrame(85);
 
-      expect(mockVideo.setCurrentTime).toHaveBeenCalledWith(10);
+      // Paused at the loop's start: it starts again with the first sound heard
+      expect(mockVideo.stop).toHaveBeenCalledWith(10);
       expect(mockNavigator.moveTo).toHaveBeenCalledWith(10);
     });
 
@@ -466,7 +460,6 @@ describe('PlaybackCommands', () => {
       PlaybackCommands.play();
       vi.runAllTimers();
 
-      expect(mockVideo.play).toHaveBeenCalled();
       expect(audioEngine.play).toHaveBeenCalled();
 
       PlaybackCommands.pause();

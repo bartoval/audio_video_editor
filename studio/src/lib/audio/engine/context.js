@@ -1,7 +1,5 @@
 // @ts-check
 
-import MasterClock from '../../MasterClock';
-
 /** The project's sample rate: playback, decoding and the export all run at it (ADR 015) */
 export const PROJECT_RATE = 48000;
 
@@ -16,7 +14,6 @@ let context = null;
 export function audioContext() {
   if (!context || context.state === 'closed') {
     context = new AudioContext({ sampleRate: PROJECT_RATE });
-    MasterClock.registerAudioContext(context);
   }
 
   return context;

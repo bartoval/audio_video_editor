@@ -6,7 +6,6 @@ const flushRAF = () => new Promise(resolve => requestAnimationFrame(resolve));
 
 describe('MasterClock', () => {
   let mockVideoElement;
-  let mockAudioContext;
   let consoleWarnSpy;
   let consoleErrorSpy;
 
@@ -19,16 +18,10 @@ describe('MasterClock', () => {
       currentTime: 0,
       paused: false,
       readyState: 4, // HAVE_ENOUGH_DATA
+      currentSrc: 'blob:video',
+      play: vi.fn(async () => {}),
       addEventListener: vi.fn(),
       removeEventListener: vi.fn()
-    };
-
-    // Mock AudioContext
-    mockAudioContext = {
-      currentTime: 0,
-      state: 'running',
-      resume: vi.fn(),
-      suspend: vi.fn()
     };
 
     // Spy on console methods
@@ -84,21 +77,43 @@ describe('MasterClock', () => {
       expect(mockVideoElement.currentTime).toBe(10);
     });
 
-    it('registers AudioContext', () => {
-      MasterClock.registerAudioContext(mockAudioContext);
+  });
 
-      // Verify it's registered by checking sync status
-      const status = MasterClock.getSyncStatus();
-      expect(status.audioTime).toBeDefined();
+  describe('following the time heard', () => {
+    let heard;
+
+    beforeEach(() => {
+      MasterClock.init(100);
+      MasterClock.registerVideo({ ...mockVideoElement, paused: true });
+      heard = null;
+      MasterClock.followHeardTime(() => heard);
+      MasterClock.seekTo(10);
+      MasterClock.play();
+      MasterClock.tick(1000);
     });
 
-    it('handles multiple registrations', () => {
-      MasterClock.registerVideo(mockVideoElement);
-      MasterClock.registerAudioContext(mockAudioContext);
+    it('holds still until the first sound is heard', () => {
+      MasterClock.tick(1500);
 
-      const status = MasterClock.getSyncStatus();
-      expect(status.videoTime).toBeDefined();
-      expect(status.audioTime).toBeDefined();
+      expect(MasterClock.getTime()).toBe(10);
+    });
+
+    it('is the time heard once there is one, not the frames counted', () => {
+      heard = 10.25;
+      MasterClock.tick(1100);
+
+      expect(MasterClock.getTime()).toBe(10.25);
+    });
+
+    it('starts the video with the first sound heard', () => {
+      const video = { ...mockVideoElement, paused: true };
+      MasterClock.registerVideo(video);
+      MasterClock.tick(1050);
+      expect(video.play).not.toHaveBeenCalled();
+
+      heard = 10;
+      MasterClock.tick(1100);
+      expect(video.play).toHaveBeenCalled();
     });
   });
 
@@ -154,16 +169,6 @@ describe('MasterClock', () => {
 
       MasterClock.seekTo(30);
       expect(mockVideoElement.currentTime).toBe(30);
-    });
-
-    it('syncs AudioContext on seek', () => {
-      mockAudioContext.currentTime = 10;
-      MasterClock.registerAudioContext(mockAudioContext);
-
-      MasterClock.seekTo(5);
-
-      const status = MasterClock.getSyncStatus();
-      expect(status.audioTime).toBe(5);
     });
 
     it('notifies subscribers on seek', () => {
@@ -412,16 +417,6 @@ describe('MasterClock', () => {
       expect(status.videoDrift).toBeCloseTo(100, 0); // 0.1s * 1000ms
     });
 
-    it('includes audio status when registered', () => {
-      mockAudioContext.currentTime = 50;
-      MasterClock.registerAudioContext(mockAudioContext);
-
-      const status = MasterClock.getSyncStatus();
-
-      expect(status.audioTime).toBeDefined();
-      expect(status.audioDrift).toBeDefined();
-    });
-
     it('tracks subscriber count', () => {
       const status1 = MasterClock.getSyncStatus();
       const initialCount = status1.subscriberCount;
@@ -442,7 +437,6 @@ describe('MasterClock', () => {
     beforeEach(() => {
       MasterClock.init(100);
       MasterClock.registerVideo(mockVideoElement);
-      MasterClock.registerAudioContext(mockAudioContext);
       MasterClock.seekTo(50);
       MasterClock.play();
     });
@@ -480,7 +474,6 @@ describe('MasterClock', () => {
 
       const status = MasterClock.getSyncStatus();
       expect(status.videoTime).toBeUndefined();
-      expect(status.audioTime).toBeUndefined();
     });
   });
 
@@ -539,18 +532,6 @@ describe('MasterClock', () => {
       mockVideoElement.paused = true;
       mockVideoElement.currentTime = 50;
       MasterClock.registerVideo(mockVideoElement);
-
-      MasterClock.play();
-
-      // Should not crash or throw
-      expect(MasterClock.isPlaying()).toBe(true);
-    });
-
-    it('handles suspended AudioContext', () => {
-      MasterClock.init(100);
-
-      mockAudioContext.state = 'suspended';
-      MasterClock.registerAudioContext(mockAudioContext);
 
       MasterClock.play();
 

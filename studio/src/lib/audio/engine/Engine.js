@@ -206,6 +206,26 @@ export class AudioEngine {
     this.#position = time;
   }
 
+  /**
+   * The timeline time being heard now: the frame at the speakers (`getOutputTimestamp()`, which
+   * counts the output's latency), back on the timeline. Null while it does not play, and until
+   * the play's first frame is heard: the picture should not move before the sound does.
+   * @returns {number | null} timeline seconds
+   */
+  heardTime() {
+    if (!this.#playing) return null;
+
+    const { sampleRate } = audioContext();
+    const { contextTime, performanceTime } = audioContext().getOutputTimestamp();
+    if (contextTime === undefined || performanceTime === undefined) return null;
+
+    // The output's time when it was read, moved on to now
+    const heard = contextTime + (performance.now() - performanceTime) / 1000;
+    const time = heard - this.#originFrame / sampleRate;
+
+    return time < this.#position ? null : time;
+  }
+
   /** @param {number} time - timeline seconds */
   seek(time) {
     this.pause(time);

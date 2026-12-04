@@ -27,13 +27,7 @@ class PlaybackCommands {
   // Core Playback
 
   play() {
-    // Play video if available
-    if (this.#video?.hasVideo?.()) {
-      if (!this.#video.isPlaying()) {
-        this.#video.play();
-      }
-    }
-
+    // The video starts with the first sound heard (MasterClock), not before it
     if (!MasterClock.isPlaying()) {
       setTimeout(() => {
         audioEngine.play();
@@ -166,8 +160,9 @@ class PlaybackCommands {
 
       MasterClock.seekTo(start);
 
+      // Paused there: it starts again with the first sound heard (MasterClock)
       if (this.#video) {
-        this.#video.setCurrentTime(start);
+        this.#video.stop(start);
       }
 
       if (this.#navigator) {
