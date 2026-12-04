@@ -173,7 +173,12 @@ void place_fades(Voice &voice) {
   voice.out_start = fade_out > 0 ? first_frame_at(duration - fade_out) : INT64_MAX;
 }
 
-// StereoPannerNode's equal-power law, for one or two channels
+// A source's channels: 1 to MAX_CHANNELS
+int32_t clamp_channels(int32_t channels) {
+  return channels < 1 ? 1 : (channels > MAX_CHANNELS ? MAX_CHANNELS : channels);
+}
+
+// StereoPannerNode's equal-power law: one channel, or two (more are down-mixed to two first)
 void place_pan(Voice &voice, double pan) {
   if (voice.channels == 1) {
     double x = (pan + 1) / 2 * dmath::HALF_PI;
@@ -354,6 +359,37 @@ void read_frames(Voice &voice, int64_t rel, int first, int ready, bool fades) {
   }
 }
 
+// Web Audio's speaker down-mix to stereo (its specification), for sources of more than two
+// channels: quad and 5.1 by their coefficients (5.1's LFE left out), any other count keeps its
+// first two channels, as the browser does
+v2d down_mix(const float *sample, int32_t channels) {
+  double left = sample[0], right = sample[1];
+  if (channels == 4) return v2d{0.5 * (left + sample[2]), 0.5 * (right + sample[3])};
+  if (channels == 6) {
+    double center = sample[2];
+    return v2d{left + dmath::SQRT1_2 * (center + sample[4]),
+               right + dmath::SQRT1_2 * (center + sample[5])};
+  }
+  return v2d{left, right};
+}
+
+// read_frames for more than two channels: each frame down-mixed to stereo first
+void read_frames_down_mixed(Voice &voice, int64_t rel, int first, int ready, bool fades) {
+  const float *data = voice.data;
+  uint64_t mask = voice.ring_mask;
+  int64_t offset = voice.offset;
+  for (int i = first; i < ready; i++) {
+    int64_t frame = rel + i;
+    int64_t at = mask ? static_cast<int64_t>(static_cast<uint64_t>(frame) & mask) : offset + frame;
+    double gain = advance(voice.gain);
+    if (fades && (frame < voice.in_end || frame >= voice.out_start))
+      gain = gain * fade_at(voice, frame);
+    double presence = advance(voice.presence);
+    if (presence != 1) gain = gain * presence;
+    input[i] = down_mix(data + at * voice.channels, voice.channels) * splat(gain);
+  }
+}
+
 // Run a set's filters over block indices [first, end) of `buffer`
 void filter(EqSet &set, v2d *buffer, int first, int end) {
   for (int k = 0; k < set.count; k++) {
@@ -399,7 +435,8 @@ void render_voice(Voice &voice, int64_t rel, int a, int b, bool fades, bool tapp
   bool any_input = ready > first;
 
   if (voice.channels == 2) read_frames<2>(voice, rel, first, ready, fades);
-  else read_frames<1>(voice, rel, first, ready, fades);
+  else if (voice.channels == 1) read_frames<1>(voice, rel, first, ready, fades);
+  else read_frames_down_mixed(voice, rel, first, ready, fades);
   for (int i = ready; i < b; i++) input[i] = splat(0);
 
   // The EQ, crossfaded from the previous one while a change settles
@@ -514,7 +551,7 @@ void apply_voice(Voice &voice, const Record &record, bool is_audition) {
     case VOICE_SOURCE: {
       bool was_ready = voice.ready;
       voice.data = reinterpret_cast<const float *>(static_cast<uintptr_t>(v[0]));
-      voice.channels = static_cast<int32_t>(v[1]);
+      voice.channels = clamp_channels(static_cast<int32_t>(v[1]));
       voice.frames = static_cast<int64_t>(v[2]);
       uint32_t ring = static_cast<uint32_t>(v[3]);
       voice.ring_mask = ring ? ring - 1 : 0;

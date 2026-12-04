@@ -1,16 +1,17 @@
 // What the mixer and JavaScript share in memory (ADR 016): the command records, the queue, the
 // status and the taps. JavaScript reads the layout from the module's exports and checks
-// ABI_VERSION when it starts the mixer; a change here bumps it (src/lib/audio/mixer/abi.js).
+// ABI_VERSION when it starts the mixer; a change here bumps it (src/lib/audio/mixer/module.js).
 #pragma once
 
 #include <stdint.h>
 
 namespace mixer {
 
-constexpr int32_t ABI_VERSION = 1;
+constexpr int32_t ABI_VERSION = 2;
 
 constexpr int BLOCK = 128;
 constexpr int MAX_VOICES = 1024;
+constexpr int32_t MAX_CHANNELS = 8;  // a source's; more than two are down-mixed (Web Audio's rules)
 constexpr int MAX_BANDS = 8;
 constexpr int MAX_SECTIONS = MAX_BANDS * 4;  // a 48 dB cut is four filters
 constexpr uint32_t QUEUE_RECORDS = 4096;
@@ -24,7 +25,7 @@ enum RecordType : uint32_t {
   COMMIT = 1,         // v0: the group's sequence number
   PLAN = 2,           // v0: address of staged records, v1: their count (applied in this group)
   EDGE = 3,           // v0: edge fade, seconds
-  VOICE_SOURCE = 10,  // v0: address, v1: channels, v2: frames in memory, v3: ring frames (0: memory),
+  VOICE_SOURCE = 10,  // v0: address, v1: channels (1 to 8), v2: frames in memory, v3: ring frames (0: memory),
                       // v4: address of the ring's written count, v5: 1 when its audio is there
   VOICE_PLACE = 11,   // v0: timeline start s, v1: first frame in its audio, v2: frames it plays,
                       // v3: duration s (its fades), v4: 1 muted, v5: its place in the sum (clip-id rank)

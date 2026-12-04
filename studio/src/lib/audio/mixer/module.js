@@ -6,7 +6,7 @@
  * layout mirrors dsp/src/abi.h; ABI_VERSION must equal the module's.
  */
 
-export const ABI_VERSION = 1;
+export const ABI_VERSION = 2;
 export const BLOCK = 128;
 
 export const RECORD = Object.freeze({
@@ -248,6 +248,17 @@ export class Heap {
 /** @param {number} value */
 const align = value => (value + 15) & ~15;
 
+/** A source's most channels: the mixer down-mixes them to stereo as Web Audio does */
+export const MAX_CHANNELS = 8;
+
+/**
+ * The channels the mixer reads of an audio: all of them up to MAX_CHANNELS; past that the first
+ * two, which is all Web Audio's down-mix keeps of a count it has no rule for
+ * @param {{ numberOfChannels: number }} audio
+ */
+export const sourceChannels = ({ numberOfChannels }) =>
+  numberOfChannels <= MAX_CHANNELS ? numberOfChannels : 2;
+
 /**
  * Copy an AudioBuffer-like source into the heap, interleaved: the address, or null without memory
  * @param {Heap} heap
@@ -255,7 +266,7 @@ const align = value => (value + 15) & ~15;
  * @param {{ length: number, numberOfChannels: number, getChannelData: (c: number) => Float32Array }} audio
  */
 export function copySource(heap, memory, audio) {
-  const channels = Math.min(2, audio.numberOfChannels);
+  const channels = sourceChannels(audio);
   const address = heap.alloc(audio.length * channels * 4);
   if (address === null) return null;
   const view = new Float32Array(memory.buffer, address, audio.length * channels);

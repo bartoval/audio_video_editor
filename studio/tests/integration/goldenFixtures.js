@@ -41,6 +41,22 @@ export const LIBRARY = {
   // A one-sample click every 0.25 s: placement errors show as moved clicks
   'clicks.wav': makeAudio(2, 2, (channel, index) =>
     index % (RATE / 4) === 0 ? (channel ? -0.9 : 0.9) : 0
+  ),
+  // More than two channels, down-mixed to stereo by Web Audio's rules: a tone per channel, so each
+  // coefficient shows (5.1's LFE at 60 Hz is left out; three channels keep their first two)
+  ...Object.fromEntries(
+    [
+      ['quad.wav', [200, 300, 500, 700]],
+      ['six.wav', [200, 300, 400, 60, 500, 700]],
+      ['three.wav', [200, 300, 400]]
+    ].map(([name, tones]) => [
+      name,
+      makeAudio(
+        tones.length,
+        2,
+        (channel, index) => 0.2 * Math.sin((2 * Math.PI * tones[channel] * index) / RATE)
+      )
+    ])
   )
 };
 
@@ -115,5 +131,10 @@ export const FIXTURES = {
   eq: project([
     { audioId: 'noise.wav', start: 0, source: { start: 0, end: 1.5 }, eq },
     { audioId: 'clicks.wav', start: 0.1, source: { start: 0, end: 1.5 }, eq, pan: 0.25 }
+  ]),
+  channels: project([
+    { audioId: 'six.wav', start: 0, source: { start: 0, end: 1 }, gain: 0.8, pan: 0.3 },
+    { audioId: 'quad.wav', start: 0.5, source: { start: 0, end: 1 }, pan: -0.5 },
+    { audioId: 'three.wav', start: 1, source: { start: 0, end: 1 } }
   ])
 };

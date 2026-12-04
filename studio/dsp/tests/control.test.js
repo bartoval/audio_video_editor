@@ -19,6 +19,7 @@ import {
   createMemory,
   listenRecord,
   record,
+  sourceChannels,
   sourceRecord,
   voiceRecords
 } from '../../src/lib/audio/mixer/module.js';
@@ -266,6 +267,59 @@ describe('Listen and taps', () => {
     expect(master.map(item => item.timeline)).toEqual([256, 384, 512, 640]);
     expect(master.map(item => item.frame)).toEqual([0, 128, 256, 384]);
     expect(master[2].channels[0]).toEqual(Float32Array.from(left.slice(256, 384)));
+  });
+});
+
+describe('channels', () => {
+  /** One frame of each channel, held: what a voice of them plays, left and right */
+  const heard = values => {
+    mixer.reset();
+    context = 0;
+    const frames = 256;
+    const address = mixer.heap.alloc(frames * values.length * 4);
+    const view = new Float32Array(mixer.memory.buffer, address, frames * values.length);
+    for (let i = 0; i < frames; i++)
+      values.forEach((value, c) => (view[i * values.length + c] = value));
+    mixer.apply([
+      ...voiceRecords(0, {
+        start: 0,
+        offset: 0,
+        length: frames,
+        duration: frames / RATE,
+        muted: false,
+        order: 0,
+        gain: 1,
+        pan: 0,
+        fades: { in: 0, out: 0, inCurve: 'linear', outCurve: 'linear' },
+        eq: null,
+        solo: null
+      }),
+      sourceRecord(0, address, sourceChannels({ numberOfChannels: values.length }), frames, true),
+      record(RECORD.PLAY, -1, [0], 0)
+    ]);
+    const [left, right] = blocks(1);
+    return [left[64], right[64]];
+  };
+
+  it("down-mixes more than two channels to stereo as Web Audio's speaker rules do", () => {
+    // Quad: L, R, SL, SR
+    expect(heard([0.1, 0.2, 0.3, 0.4])).toEqual(
+      [0.5 * (0.1 + 0.3), 0.5 * (0.2 + 0.4)].map(Math.fround)
+    );
+    // 5.1: L, R, C, LFE, SL, SR; the LFE left out
+    const [l, r, c, lfe, sl, sr] = [0.1, 0.2, 0.3, 0.9, 0.4, 0.5].map(Math.fround);
+    expect(lfe).toBeGreaterThan(0);
+    expect(heard([l, r, c, lfe, sl, sr])).toEqual(
+      [l + Math.SQRT1_2 * (c + sl), r + Math.SQRT1_2 * (c + sr)].map(Math.fround)
+    );
+    // No rule for three: its first two
+    expect(heard([0.1, 0.2, 0.7])).toEqual([0.1, 0.2].map(Math.fround));
+  });
+
+  it('reads at most eight channels of a source; past that its first two', () => {
+    expect(
+      [1, 2, 6, 8, 9, 16].map(numberOfChannels => sourceChannels({ numberOfChannels }))
+    ).toEqual([1, 2, 6, 8, 2, 2]);
   });
 });
 

@@ -18,6 +18,7 @@ import {
   createMemory,
   listenRecord,
   record,
+  sourceChannels,
   sourceRecord,
   voiceRecords
 } from './module';
@@ -267,7 +268,7 @@ export class MixerEngine {
         if (address === null) throw new Error('The export has no memory left for its audio');
         records.push(
           ...voiceRecords(index, this.#placement(clip, audio, ids.indexOf(id), null)),
-          sourceRecord(index, address, Math.min(2, audio.numberOfChannels), audio.length, true)
+          sourceRecord(index, address, sourceChannels(audio), audio.length, true)
         );
       });
       mixer.apply(records);
@@ -563,7 +564,7 @@ export class MixerEngine {
     const order = [...this.#voices.keys()].sort().indexOf(voice.id);
     this.#send([
       ...this.#records(voice, order),
-      sourceRecord(voice.slot, address, Math.min(2, audio.numberOfChannels), audio.length, true)
+      sourceRecord(voice.slot, address, sourceChannels(audio), audio.length, true)
     ]);
     return true;
   }
