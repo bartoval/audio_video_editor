@@ -1,0 +1,88 @@
+# ADR 017 — Music sections, layout and Advanced
+
+## Status
+
+Proposed (2026-12-04). Builds on ADR 014 (rows are not tracks), ADR 015 (buses, sends, `tap()`) and ADR 016 (clip effects). Prototypes: the "Music mode", "Advanced" and "Montage" artboards of the design canvas (private to the owner): https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU
+
+## Context
+
+Studio does not record or produce from scratch: it works on finished songs and their stems. That is two kinds of work. **One song made of parts** (stems, cut pieces) is mixed like in a professional DAW. **Several songs** are put in order, joined and levelled, like a mastering montage or a DJ mix. Classic DAWs cover the first (one project = one song); mastering tools (Studio One's Project page, WaveLab's Montage) cover the second.
+
+The current screens have known problems: the transport squeezes the Inspector in Music mode and sits elsewhere in Video mode; three Delete buttons are visible at once; "Project" and "Workspace" name the same thing; two warnings stay in the status bar; rows leave large gaps.
+
+The goal is a professional DAW that does not look like one from the 2000s: every capability, fewer controls on screen at once.
+
+## Decision
+
+### 1. Two sections, one shell
+
+- **Song**: one song, its parts and stems, the Mixer.
+- **Montage**: several songs as clips, the transitions between them, their loudness.
+- Opening a song clip (double click, or **Open song** in the Inspector) enters its Song section; the breadcrumb `Project / Montage › Song` goes back. A song can also be opened alone, without a montage, and used in one later.
+- How a montage clip holds a song (a clip whose audio is a song) is a project-model change with its own ADR. Open there: whether two clips of the same song share it or copy it, and what is chosen when a project is created.
+
+### 2. The shell
+
+```
+┌ header: breadcrumb · Search commands ⌘K · Advanced ◯ · Export ──────────────┐
+├ Library | Inspector ─┬ transport: ▶ time · tempo · master meter · drawer ────┤
+│ edits the selected   ├────────────────────────────────────────────────────────┤
+│ object (clip or bus) │ timeline (rows are positions, ADR 014)                 │
+│                      ├────────────────────────────────────────────────────────┤
+│ [Cancel] [Apply]     │ drawer: Mixer (Song) · Transitions & loudness (Montage)│
+├ status bar (neutral) ┴────────────────────────────────────────────────────────┤
+```
+
+- **The transport is always on top of the timeline**, in Music and in Video (there between the video and the timeline).
+- **The Inspector edits the selected object**: a clip, or a bus picked in the Mixer.
+- **One place per command:** a bus's fader, mute and solo are in the Mixer; its effects (a free list) and sends are in its Inspector; everything about a clip is in the clip's Inspector.
+- **The command palette** (⌘K) reaches every command by name, with its shortcut.
+
+### 3. Song: the Mixer
+
+- A drawer under the timeline, closed by default, opened from the transport. One strip per bus, then Master.
+- Stems placed from one separation get one bus each (Vocals, Drums, Bass, Other); pieces cut from a stem stay in its bus. Any clip's output is its **To:** field in the Inspector, Master by default.
+- Buses, outputs and sends are those of ADR 015's mix. The limiter lives on Master.
+
+### 4. Montage: transitions and loudness
+
+- The drawer holds **Transitions** (for each pair of songs that touch: cut, crossfade with length and curve, or gap) and **Loudness per song** (integrated, against a target).
+- **Match all to −14** sets each song clip's volume, in one transaction: visible in its Inspector, undone in one step. No hidden correction.
+- A song clip's Inspector shows tempo and key, volume and fades, effects (ADR 016) and its loudness.
+
+### 5. Meters
+
+- **Master** is always in the transport: two bars and the loudness number. A click opens a popover: integrated, short-term, true peak, loudness range, target (Streaming −14, Broadcast −23).
+- **Buses** in the Mixer, **a clip** in its Inspector's Output. Meters use `--fn-volume`. They read `tap()` (ADR 015); loudness and true peak come with the WASM meters.
+
+### 6. Advanced
+
+A switch in the header, **on by default**. It adds controls where they belong and never moves or removes one:
+
+| Area | Advanced adds |
+|---|---|
+| Transport | snap, Mono, **Ref** (a reference track, loudness-matched as in ADR 016), short-term / integrated / true peak |
+| Timeline | the automation lane of the parameter being automated |
+| Mixer | insert slots, sends, pan and width, dB scale and peak, phase invert, return buses |
+| Montage | tempo, key and loudness on clips, true peak, bass swap, tempo ramps, exact gaps, track markers |
+| Status bar | CPU, sample rate, latency |
+
+### 7. Fixes
+
+- The status bar is neutral; the GPU and free-space warnings show when they matter (starting stems, space running low).
+- One word, **Project**; "Workspace" goes.
+- Delete lives only in each object's menu (project, library item, clip), never as three buttons at once.
+- Music rows are 60 px.
+
+## Consequences
+
+- Session state gains the open section, the open drawer and Advanced (`uiStore`).
+- The Inspector becomes "the selected object's panel": its presenter picks a clip or a bus view.
+- The project gains buses, outputs and sends (ADR 015 already reserves them) and, with its own ADR, songs inside a montage.
+
+## Alternatives considered
+
+- **Tracks with their own state:** rows would change clips that have nothing in common (ADR 014); buses group by choice instead.
+- **The Mixer as a side-panel tab:** too narrow for more than three strips and it hides the Inspector.
+- **Two layouts, simple and advanced:** two ways to do one thing, and things that move when the switch changes.
+- **One kind of section for everything:** a montage of songs and the parts of one song would mix in one timeline, which is what made the first layout confusing.

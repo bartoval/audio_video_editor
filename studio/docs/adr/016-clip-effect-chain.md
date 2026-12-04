@@ -1,0 +1,82 @@
+# ADR 016 — Clip effect chain, Before/After and ranges
+
+## Status
+
+Proposed (2026-12-04). Extends ADR 014 (clip EQ) and ADR 015 (mix, previews, automation). Prototype: the "Inspector" artboard of the design canvas (private to the owner): https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU
+
+## Context
+
+Studio edits existing sources. Level B, a single source or stem, needs dynamics (gate, compressor, de-esser), the EQ that exists, a fair way to compare a change with what was there, and an effect on part of a clip. ADR 014 set the path for every next clip effect: a field, a chain in `lib/audio`, a command, a section of the Inspector.
+
+## Decision
+
+### 1. The Inspector reads in signal order
+
+The engine wires a clip as source → fades → gain → inserts → pan → bus (ADR 015). The Inspector follows that order, top to bottom:
+
+```
+Header    clip name · source region          [ Before | After ]   Match loudness ◯
+Strip     Edits go to: [ Whole clip | Range ]   ▶ waveform with the range band
+Clip      Pitch · Speed · Volume (gain into the chain) · Fades
+Effects   Gate · EQ ⇄ Compressor · De-esser   (one open at a time, each with its switch)
+Output    Pan · level meter · To: <bus>
+Footer    "3 changes · whole clip"                 [ Cancel ] [ Apply changes ]
+```
+
+- Modes are tabs (Before/After, Whole clip/Range, Place), options are switches (bypass, Match loudness), actions are buttons (Play, Cancel, Apply).
+- Every effect row is always there; a closed row shows a one-line summary (`4:1 · −3.6 dB`). Opening one closes the other, so selecting never moves anything else.
+- A field that differs from the committed clip carries a dot; the footer counts them.
+
+### 2. Fixed slots, one order choice
+
+A clip has four slots, in this order: **Gate → EQ ⇄ Compressor → De-esser**. The compressor's `place` puts it before or after the EQ. A free insert list belongs to buses (ADR 017), not to a source.
+
+```js
+clip.gate       // null | { on, threshold, depth, attack, release }
+clip.eq         // ADR 014
+clip.compressor // null | { on, threshold, ratio, attack, release, knee, makeup, place: 'afterEq' | 'beforeEq' }
+clip.deesser    // null | { on, frequency, amount }
+```
+
+- One command per slot, like `clip.setEq`: `clip.setGate`, `clip.setCompressor`, `clip.setDeesser` (`null` removes it; undo restores it). Each has its JSON Schema; the agent uses them as they are (ADR 009).
+- `mix(project)` maps the slots that are set and on to `inserts`, in slot order (ADR 015).
+- No limiter on a clip: it belongs to the Master bus (ADR 017).
+- Gate, compressor and de-esser ship with our WASM DSP (ADR 015 §7), not with `DynamicsCompressorNode`: a saved project must not change sound when the DSP changes.
+
+### 3. Before/After, loudness-matched
+
+- **Before** is the clip as committed; **After** is the Inspector's draft. Turning an effect off is a draft change like any other, so the same toggle compares wet and dry. With no draft the toggle is disabled.
+- **Match loudness** (on by default): the integrated loudness (BS.1770) of both versions is measured over the part that plays (the whole clip when that part is under 3 s), and the louder one is turned down, never the quieter up, so nothing clips. The header says by how much ("After −0.9 dB to match").
+- Both versions play together, in sync; switching swaps their gains with a 20 ms crossfade, at the same playhead. Measuring renders the clip alone offline (the audition graph) in a worker.
+
+```
+User        Inspector              Engine                     Worker
+ │ edit ───►│ setPreview(clip, draft)►│ (After = mix + override)  │
+ │          │ compare(clip,{match})──►│─ render Before, After ────►│
+ │          │                         │◄─ LUFS Before, LUFS After ─│
+ │          │◄─ status: −0.9 dB ──────│ louder one turned down     │
+ │ Before ─►│ hear('before') ────────►│ 20 ms crossfade, same time │
+```
+
+`compare` and `hear` are proposed names for the engine interface; previews stay overrides on the mix (ADR 015 §3).
+
+### 4. An effect on part of a clip: a range that writes automation
+
+- The range is the time selection (session state, `uiStore`), drawn on the timeline or on the Inspector's strip.
+- With **Range** chosen, an edit writes points on that parameter instead of its value: the value outside, the new value inside, short ramps at the edges (20 ms for numbers; switching an effect on or off is a 30 ms dry/wet crossfade). The points are in clip seconds, so they move with the clip (the automation shape of ADR 015: a number or `{ points: [[time, value], ...] }`).
+- One command, one undo step: `clip.setInRange { clipId, range: { start, end }, fields }`.
+- A value with range points carries a range mark in iris (the selection's colour); the strip shows its bands.
+- Spectral repair later is the same idea with a frequency extent on the range.
+
+## Consequences
+
+- The Inspector grows by sections that are always present; nothing appears or disappears.
+- The engine needs: two synced voices per compared clip, a loudness measure (`tap()` kind or offline render), automation points on insert parameters, dry/wet crossfades.
+- The agent can try a change (preview) and compare it before committing, through the same calls.
+
+## Alternatives considered
+
+- **A free insert list per clip:** more flexible, but one more thing to manage per source, a harder schema for the agent ("insert at index 3"), and the layout changes as effects come and go.
+- **Splitting the clip for a range:** the compressor's envelope and the filters' state restart at each cut (clicks, pumping), clips multiply and moving them together needs groups.
+- **A separate dry/wet compare:** two meanings of "compare"; bypass as a draft change keeps one.
+- **Dynamics on native nodes now:** sooner, but they sound different per browser and would change saved projects later.
