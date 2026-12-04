@@ -6,12 +6,15 @@
  * - a playing clip's spectrum (drawn behind the EQ): the mixer reads it from its tap ring;
  * - clips stretched or pitched: rendered by the worker, stored, then played through rings as the
  *   export renders them;
- * - loudness (ADR 024): the master's meter and a clip's, live, and measured offline.
+ * - loudness (ADR 024): the master's meter and a clip's, live, and measured offline;
+ * - dynamics (ADR 024): gate, compressor and de-esser played as the export renders them, their
+ *   reductions read, and switched while playing without a click.
  */
 import { beforeAll, describe, it, expect, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { createClip } from '../../src/project';
 import { createEq } from '../../src/project/eq';
+import { createCompressor, createDeesser, createGate } from '../../src/project/dynamics';
 import { PROJECT_VERSION } from '../../src/project/model';
 import { mix } from '../../src/project/mix';
 import { createEngine, PROJECT_RATE } from '../../src/lib/audio/engine';
@@ -301,5 +304,140 @@ describe('loudness', () => {
     expect(before.clip.seconds).toBeGreaterThan(1);
     expect(after.seconds).toBeLessThan(0.5);
     expect(clipAfter.seconds).toBeLessThan(0.5);
+  });
+});
+
+describe('dynamics', () => {
+  const EQ = {
+    ...createEq(),
+    bands: [{ type: 'peaking', frequency: 1000, gain: 3, q: 1, on: true }]
+  };
+  const SLOTS = {
+    gate: { ...createGate(), threshold: -20, depth: -30, hold: 10 },
+    compressor: { ...createCompressor(), threshold: -24, ratio: 4, makeup: 3 },
+    deesser: { ...createDeesser(), frequency: 3000, amount: 8 }
+  };
+
+  it('plays gate, compressor and de-esser live as the export renders them, bit for bit', async () => {
+    const fixture = project([
+      { audioId: 'noise.wav', start: 0, source: { start: 0, end: 2 }, eq: EQ, ...SLOTS },
+      {
+        audioId: 'tone.wav',
+        start: 0.3,
+        source: { start: 0, end: 2 },
+        gain: 0.6,
+        eq: EQ,
+        compressor: { ...SLOTS.compressor, place: 'beforeEq' }
+      }
+    ]);
+    const rendered = await engine.renderOffline(mix(fixture), { end: 1.5 });
+    engine.setMix(mix(fixture));
+    await ready(engine, ['c0', 'c1']);
+    const starved = engine.ringStatus()?.starvedFrames ?? 0;
+
+    const capture = engine.tap('master', 'capture');
+    await capture.start();
+    engine.play(0);
+    await wait(900);
+    engine.pause(0);
+    const recording = await capture.stop();
+
+    const played = recording.blocks.filter(block => block.timeline !== null);
+    const expected = [rendered.getChannelData(0), rendered.getChannelData(1)];
+    let compared = 0;
+    for (const block of played.slice(0, -4)) {
+      for (let channel = 0; channel < 2; channel++) {
+        expect(block.channels[channel]).toEqual(
+          expected[channel].subarray(block.timeline, block.timeline + 128)
+        );
+      }
+      compared++;
+    }
+    expect(compared).toBeGreaterThan(200);
+    expect(engine.ringStatus().starvedFrames).toBe(starved);
+  });
+
+  it("reads what a playing clip's dynamics take away, slot by slot", async () => {
+    // The noise peaks at -10.5 dB: the gate (opening at -8 dB) stays shut at its depth, 6 dB
+    // down; the compressor after it reduces, and the de-esser hears the noise's high band
+    const slots = {
+      gate: { ...SLOTS.gate, threshold: -8, depth: -6 },
+      compressor: { ...SLOTS.compressor, threshold: -30 },
+      deesser: SLOTS.deesser
+    };
+    engine.setMix(
+      mix(project([{ audioId: 'noise.wav', start: 0, source: { start: 0, end: 3 }, ...slots }]))
+    );
+    await ready(engine, ['c0']);
+    const tap = engine.tap('c0', 'reduction');
+    expect(tap.read()).toBeNull(); // the clip is tapped from now on
+
+    engine.play(0);
+    const reads = [];
+    for (let read = 0; read < 12; read++) {
+      await wait(50);
+      reads.push(tap.read());
+    }
+    engine.pause(0);
+    const playing = reads.slice(4);
+
+    expect(playing.every(read => read.gate === -6)).toBe(true);
+    expect(Math.max(...playing.map(read => read.compressor))).toBeLessThan(-1);
+    expect(Math.max(...playing.map(read => read.deesser))).toBeLessThan(0);
+    expect(Math.min(...playing.map(read => read.deesser))).toBeGreaterThanOrEqual(-8);
+  });
+
+  it('switches each slot on and off, and moves the compressor, while playing: no click', async () => {
+    const LEVEL = 0.5;
+    const HZ = 1000;
+    const steps = [
+      {},
+      { gate: { ...SLOTS.gate, threshold: -60, depth: -40 } },
+      { compressor: { ...SLOTS.compressor, threshold: -30, ratio: 8, makeup: 6 } },
+      { deesser: { ...SLOTS.deesser, frequency: 2000 } },
+      {
+        compressor: { ...SLOTS.compressor, threshold: -30, ratio: 8, makeup: 6, place: 'beforeEq' }
+      },
+      { compressor: { ...SLOTS.compressor, threshold: -30, ratio: 8, makeup: 6 } },
+      { compressor: { ...SLOTS.compressor, threshold: -30, ratio: 8, makeup: 12 } },
+      { deesser: null },
+      { compressor: null },
+      { gate: null }
+    ];
+    let slots = {};
+    const projectOf = () =>
+      project([{ audioId: 'tone.wav', start: 0, source: { start: 0, end: 3 }, eq: EQ, ...slots }]);
+    engine.setMix(mix(projectOf()));
+    await ready(engine, ['c0']);
+
+    const capture = engine.tap('master', 'capture');
+    await capture.start();
+    engine.play(0);
+    await wait(150);
+    for (const step of steps) {
+      slots = { ...slots, ...step };
+      engine.setMix(mix(projectOf()));
+      await wait(120);
+    }
+    const recording = await capture.stop();
+    engine.pause(0);
+    await wait(100);
+    // As the edge-click test measures: a step between two samples steeper than the tone's own
+    // slope (with the makeup's 12 dB and the EQ's 3 on it) is a click
+    const slope = LEVEL * 2 * Math.sin((Math.PI * HZ) / RATE) * 10 ** (15 / 20);
+    const clicks = [];
+    let previous = null;
+    recording.blocks
+      .filter(block => block.timeline !== null)
+      .forEach(block => {
+        block.channels[0].forEach((value, index) => {
+          if (previous !== null && Math.abs(value - previous) > slope * 1.5) {
+            clicks.push({ at: (block.timeline + index) / RATE, step: Math.abs(value - previous) });
+          }
+          previous = value;
+        });
+      });
+    expect(recording.blocks.filter(block => block.timeline !== null).length).toBeGreaterThan(400);
+    expect(clicks).toEqual([]);
   });
 });

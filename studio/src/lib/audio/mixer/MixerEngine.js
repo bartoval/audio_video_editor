@@ -4,13 +4,14 @@ import AudioProcessor from '../AudioProcessor';
 import { AudioError } from '../errors/AudioError';
 import { PROJECT_RATE, audioContext, resume, toFrames } from '../engine/context';
 import { regionOf } from '../engine/sources';
-import { eqOf } from '../../../project/mix';
+import { eqOf, insertOf } from '../../../project/mix';
 import { mediaBands } from '../engine/media';
 import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
 import { renderId } from '../renderId';
 import {
   AUDITION,
   BLOCK,
+  DYNAMICS_RECORDS,
   Heap,
   MASTER_TAP_FRAMES,
   METER,
@@ -43,6 +44,7 @@ import WORKLET_URL from './mixer-worklet.js?worker&url';
  * @typedef {import('../engine/types').EngineStatus} EngineStatus
  * @typedef {import('../engine/types').Loudness} Loudness
  * @typedef {import('../engine/types').LoudnessTap} LoudnessTap
+ * @typedef {import('../engine/types').ReductionTap} ReductionTap
  * @typedef {import('../engine/types').Recording} Recording
  * @typedef {import('../../../ui/waveform/Waveform').WaveformSource} WaveformSource
  */
@@ -64,6 +66,8 @@ import WORKLET_URL from './mixer-worklet.js?worker&url';
  * @property {EqBand | null} solo
  * @property {unknown} sentEq - the EQ the mixer has, to send only a change
  * @property {EqBand | null} sentSolo
+ * @property {Record<DynamicsSlot, unknown>} sentDynamics - its dynamics slots as the mixer has
+ *   them (null: off), to send only a change
  *
  * @typedef {Object} RingOptions - frames; the reader's and the mixer's (ADR 016, section 3)
  * @property {number} [samples] - of a ring: its frames are that over the source's channels
@@ -76,6 +80,15 @@ import WORKLET_URL from './mixer-worklet.js?worker&url';
  */
 
 const MODULE_URL = new URL('./mixer.wasm', import.meta.url);
+
+/** @typedef {'gate' | 'compressor' | 'deesser'} DynamicsSlot */
+/** @type {DynamicsSlot[]} */
+const DYNAMICS_SLOTS = ['gate', 'compressor', 'deesser'];
+/** The record types of a voice's dynamics */
+/** @type {Set<number>} */
+const DYNAMICS_TYPES = new Set(Object.values(DYNAMICS_RECORDS).flat());
+/** A voice's dynamics as a fresh mixer has them: all off */
+const NO_DYNAMICS = () => ({ gate: null, compressor: null, deesser: null });
 
 /** How long a play waits for the audio of its first second, s (ADR 016) */
 const START_LIMIT = 2;
@@ -580,11 +593,14 @@ export class MixerEngine {
 
   /**
    * @param {string | HTMLMediaElement} target
-   * @param {'spectrum' | 'bands' | 'capture' | 'loudness'} kind
+   * @param {'spectrum' | 'bands' | 'capture' | 'loudness' | 'reduction'} kind
    * @returns {any}
    */
   tap(target, kind) {
     if (kind === 'loudness' && typeof target === 'string') return this.#loudness(target);
+    if (kind === 'reduction' && typeof target === 'string' && target !== 'master') {
+      return this.#reduction(target);
+    }
     if (target === 'master') {
       if (kind !== 'capture') throw new Error(`The master has no ${kind} tap`);
       return this.#capture();
@@ -647,6 +663,36 @@ export class MixerEngine {
     };
   }
 
+  /**
+   * What a clip's dynamics take away (ADR 024), read at display rate: the most gain each slot
+   * removed since the last read, dB (0 or below; 0 for a slot that is off). The mixer taps one
+   * clip at a time, for this, the spectrum and the clip's loudness alike.
+   * @param {string} clipId
+   * @returns {ReductionTap}
+   */
+  #reduction(clipId) {
+    let since = 0;
+    return {
+      read: () => {
+        const voice = this.#voices.get(clipId);
+        if (!voice) return null;
+        if (this.#tapped !== clipId) {
+          this.#tapped = clipId;
+          this.#send([record(RECORD.TAP, voice.slot)]);
+          // What was written before is another clip's
+          since = this.#mixer?.link.reductions(Infinity).next ?? 0;
+          return null;
+        }
+        const mixer = this.#mixer;
+        if (!mixer) return null;
+        const { most, next } = mixer.link.reductions(since);
+        since = next;
+        const [gate, compressor, deesser] = most.map(value => (value ? -value : 0));
+        return { gate, compressor, deesser };
+      }
+    };
+  }
+
   /** Which clips' audio is ready, read-only */
   status = {
     get: () => this.#status,
@@ -687,7 +733,10 @@ export class MixerEngine {
       pan: clip.pan,
       fades: clip.fades,
       eq: eqOf(clip),
-      solo
+      solo,
+      gate: insertOf(clip, 'gate'),
+      compressor: insertOf(clip, 'compressor'),
+      deesser: insertOf(clip, 'deesser')
     };
   }
 
@@ -709,7 +758,8 @@ export class MixerEngine {
       file: null,
       solo: null,
       sentEq: null,
-      sentSolo: null
+      sentSolo: null,
+      sentDynamics: NO_DYNAMICS()
     };
     this.#voices.set(id, voice);
     this.#load(voice);
@@ -726,7 +776,8 @@ export class MixerEngine {
   }
 
   /**
-   * A voice's records, its EQ and Listen only when they changed (a new EQ crossfades)
+   * A voice's records, its EQ, Listen and dynamics slots only when they changed (a new EQ
+   * crossfades, a slot switching on or off too)
    * @param {Voice} voice
    * @param {number} order
    */
@@ -736,11 +787,19 @@ export class MixerEngine {
     const eq = eqOf(clip);
     const changedEq = eq !== voice.sentEq;
     const changedSolo = voice.solo !== voice.sentSolo;
+    /** @type {Set<number>} */
+    const changedSlots = new Set(
+      DYNAMICS_SLOTS.filter(slot => insertOf(clip, slot) !== voice.sentDynamics[slot]).flatMap(
+        slot => DYNAMICS_RECORDS[slot]
+      )
+    );
     voice.sentEq = eq;
     voice.sentSolo = voice.solo;
+    DYNAMICS_SLOTS.forEach(slot => (voice.sentDynamics[slot] = insertOf(clip, slot)));
     return all.filter(item => {
       if (item.type === RECORD.VOICE_EQ || item.type === RECORD.VOICE_BAND) return changedEq;
       if (item.type === RECORD.VOICE_LISTEN) return changedSolo;
+      if (DYNAMICS_TYPES.has(item.type)) return changedSlots.has(item.type);
       return true;
     });
   }
@@ -1099,6 +1158,7 @@ export class MixerEngine {
     this.#voices.forEach(voice => {
       voice.sentEq = null;
       voice.sentSolo = null;
+      voice.sentDynamics = NO_DYNAMICS();
     });
     this.#starting = this.#start(
       Math.ceil(count * this.#rings.samples * 4 * 1.5) + FIRST_MEMORY / 4,
