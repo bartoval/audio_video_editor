@@ -83,7 +83,9 @@ describe('moving audio kept as before to its files', () => {
 
     const state = await MediaMigration.migrate();
 
-    expect(state).toMatchObject({ failed: [], diskFull: false, running: false });
+    // Only this test's audio: other tests leave records that are not audio, which stay as they are
+    expect(state.failed.filter(({ id }) => ids.includes(id))).toEqual([]);
+    expect(state).toMatchObject({ diskFull: false, running: false });
     expect(state.done).toBe(state.total);
     for (const [index, id] of ids.entries()) {
       const record = await LocalMedia.audioRecord(UUID, id);
@@ -169,7 +171,9 @@ describe('moving audio kept as before to its files', () => {
       }
     });
 
-    expect(state.failed).toEqual([{ id: broken, name: broken, message: 'Unreadable' }]);
+    expect(state.failed.filter(({ id }) => [broken, fine].includes(id))).toEqual([
+      { id: broken, name: broken, message: 'Unreadable' }
+    ]);
     expect((await LocalMedia.audioRecord(UUID, broken)).blob).toBeInstanceOf(Blob);
     expect((await LocalMedia.audioRecord(UUID, fine)).media).toBeTruthy();
     expect(await LocalMedia.removeOrphans()).toEqual({ folders: 0, peaks: 0 });

@@ -6,7 +6,7 @@
  * - a playing clip's spectrum (drawn behind the EQ): the mixer reads it from its tap ring;
  * - clips stretched or pitched: rendered by the worker, then mixed as any other clip.
  */
-import { beforeAll, describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { createClip } from '../../src/project';
 import { PROJECT_VERSION } from '../../src/project/model';
@@ -176,5 +176,25 @@ describe.each(Object.keys(ENGINES))('%s engine', name => {
     }
     expect(loudest).toBeGreaterThan(0.1);
     expect(largest).toBeLessThan(1e-6);
+  });
+});
+
+describe('the mixer engine', () => {
+  it('says its capture fell behind, rather than give back frames written over', async () => {
+    const engine = ENGINES.mixer;
+    engine.setMix(mix(project([{ audioId: 'tone.wav', start: 0, source: { start: 0, end: 3 } }])));
+    await ready(engine, ['c0']);
+    // The capture's reads never come, as on a page busy elsewhere, while the mixer plays a second
+    vi.useFakeTimers({ toFake: ['setInterval'] });
+    try {
+      const capture = engine.tap('master', 'capture');
+      await capture.start();
+      engine.play(0);
+      await wait(1000);
+      engine.pause(0);
+      await expect(capture.stop()).rejects.toThrow('The capture fell behind the mixer');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

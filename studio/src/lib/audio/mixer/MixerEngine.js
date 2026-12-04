@@ -9,6 +9,7 @@ import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
 import {
   AUDITION,
   Heap,
+  MASTER_TAP_FRAMES,
   MAX_MEMORY,
   MixerLink,
   OfflineMixer,
@@ -796,12 +797,18 @@ export class MixerEngine {
     // The play under way when it stopped, as AudioEngine reports it: its last block's mapping
     let offset = 0;
     let from = 0;
+    let lost = 0;
     /** @type {ReturnType<typeof setInterval> | undefined} */
     let timer;
     const take = () => {
       const link = this.#mixer?.link;
       if (!link) return;
       const to = link.masterWritten();
+      // The ring holds the last MASTER_TAP_FRAMES: older ones are written over, not to be read
+      if (to - from > MASTER_TAP_FRAMES) {
+        lost += to - from - MASTER_TAP_FRAMES;
+        from = to - MASTER_TAP_FRAMES;
+      }
       link.masterBlocks(from, to).forEach(item => {
         blocks.push({ frame: item.frame, channels: item.channels });
         if (item.timeline !== null) offset = item.timeline - item.frame;
@@ -819,6 +826,7 @@ export class MixerEngine {
       stop: async () => {
         clearInterval(timer);
         take();
+        if (lost) throw new Error(`The capture fell behind the mixer: ${lost} frames lost`);
         return {
           blocks,
           timelineFrame: (blocks[0]?.frame ?? 0) + offset,

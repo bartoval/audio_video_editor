@@ -137,10 +137,13 @@ const conformed = async (blob, resampler) => {
   return { ...result, left };
 };
 
-/** The lag of `b` against `a` with the highest correlation, within ±range frames */
-const bestLag = (a, b, range = 3000) => {
+/**
+ * The lag of `b` against `a` with the highest correlation, within ±range frames (light enough
+ * not to hold up the other test files, which share this page's thread)
+ */
+const bestLag = (a, b, range = 2000) => {
   const start = 9600;
-  const length = 32768;
+  const length = 8192;
   let best = { lag: 0, score: -Infinity };
   for (let lag = -range; lag <= range; lag++) {
     let score = 0;
