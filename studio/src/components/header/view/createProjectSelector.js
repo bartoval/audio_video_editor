@@ -1,7 +1,6 @@
 /** Project selector factory - the project, New project and the project's menu (Delete) */
 import { createElement } from '../../../lib';
 import { LABEL } from '../../../config/constants';
-import { WORKSPACE } from '../../../config/ui';
 import { createMenu, icon } from '../../../ui';
 
 export function createProjectSelector($parent) {
@@ -41,25 +40,12 @@ export function createProjectSelector($parent) {
     handlers.onAdd?.();
   };
 
-  // Delete lives in the project's menu, not beside it (ADR 018); the presenter asks before deleting
+  // Delete lives in the project's menu, not beside it (ADR 018); the presenter asks before
+  // deleting, and after the last project the app asks for a first one
   const menu = createMenu({
     anchor: $menuBtn,
     label: LABEL.PROJECT_OPTIONS,
-    items: () => {
-      // The default project cannot be deleted
-      const isDefault = currentUuid === WORKSPACE.DEFAULT_UUID;
-
-      return [
-        {
-          id: 'delete',
-          label: LABEL.DELETE_PROJECT,
-          icon: 'trash',
-          danger: true,
-          disabled: isDefault,
-          tooltip: isDefault ? LABEL.DELETE_PROJECT_DEFAULT : undefined
-        }
-      ];
-    },
+    items: () => [{ id: 'delete', label: LABEL.DELETE_PROJECT, icon: 'trash', danger: true }],
     onSelect: () => handlers.onDelete?.(currentUuid)
   });
 

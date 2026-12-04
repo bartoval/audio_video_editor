@@ -47,10 +47,6 @@ export const PLAYBACK = {
   SYNC_THRESHOLD_MS: 50 // Audio-video sync tolerance
 };
 
-export const WORKSPACE = {
-  DEFAULT_UUID: '0'
-};
-
 export const SELECTOR = {
   STUDIO: '.studio'
 };

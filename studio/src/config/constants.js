@@ -119,7 +119,6 @@ export const LABEL = {
   DELETE: 'Delete',
   DELETE_PROJECT: 'Delete project',
   PROJECT_OPTIONS: 'Project options',
-  DELETE_PROJECT_DEFAULT: 'The default project cannot be deleted',
   DELETE_PROJECT_PROMPT: 'Delete "{title}"?',
   DELETE_PROJECT_WARNING: 'This action cannot be undone.',
   PROJECT_UNAVAILABLE: 'Project unavailable',

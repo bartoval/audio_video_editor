@@ -1,12 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createProjectSelector } from '../view/createProjectSelector';
 import { LABEL } from '../../../config/constants';
-import { WORKSPACE } from '../../../config/ui';
 
 describe('createProjectSelector', () => {
   let selector;
   const projects = [
-    { uuid: WORKSPACE.DEFAULT_UUID, title: 'Default', hasLocalState: true },
+    { uuid: 'mix', title: 'Mix', hasLocalState: true },
     { uuid: 'song', title: 'Song', hasLocalState: true }
   ];
 
@@ -44,13 +43,12 @@ describe('createProjectSelector', () => {
     expect(onDelete).toHaveBeenCalledWith('song');
   });
 
-  it('does not delete the default project', () => {
-    const { $parent, onDelete } = open(WORKSPACE.DEFAULT_UUID);
-    const $delete = openMenu($parent);
+  it('deletes any project, the only one too', () => {
+    const { $parent, onDelete } = open('mix');
+    selector.setState({ projects: [projects[0]] });
 
-    expect($delete.disabled).toBe(true);
-    expect($delete.dataset.tooltip).toBe(LABEL.DELETE_PROJECT_DEFAULT);
-    $delete.click();
-    expect(onDelete).not.toHaveBeenCalled();
+    openMenu($parent).click();
+
+    expect(onDelete).toHaveBeenCalledWith('mix');
   });
 });

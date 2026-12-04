@@ -9,7 +9,6 @@ import { icon } from '../icon/Icon';
  * @property {string} [icon]
  * @property {boolean} [danger] - destructive: red on hover
  * @property {boolean} [disabled]
- * @property {string} [tooltip] - why a disabled action is off
  *
  * @typedef {MenuAction | { type: 'divider' }} MenuItem
  *
@@ -70,7 +69,6 @@ export function createMenu({ anchor, label, items, onSelect }) {
         $item.setAttribute('role', 'menuitem');
         $item.dataset.id = item.id;
         $item.disabled = Boolean(item.disabled);
-        if (item.tooltip) $item.dataset.tooltip = item.tooltip;
         $item.innerHTML = item.icon ? icon(item.icon) : '';
         const $label = document.createElement('span');
         $label.textContent = item.label;
