@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { bandResponse, bandSections, createEqChain, eqResponse } from '../eq';
 import { createEq } from '../../../project/eq';
 
@@ -93,12 +93,14 @@ const fakeContext = (level = bin => -bin) => {
     connect(target) {
       this.to.push(target);
     },
-    disconnect() {
-      this.to = [];
+    disconnect(target) {
+      this.to = target ? this.to.filter(node => node !== target) : [];
     }
   });
   const param = () => ({ value: 0, setTargetAtTime() {} });
+  const analysers = [];
   return {
+    analysers,
     sampleRate: 48000,
     currentTime: 0,
     createGain: () => node('gain'),
@@ -109,16 +111,20 @@ const fakeContext = (level = bin => -bin) => {
       gain: param(),
       Q: param()
     }),
-    createAnalyser: () => ({
-      ...node('analyser'),
-      fftSize: 0,
-      get frequencyBinCount() {
-        return this.fftSize / 2;
-      },
-      getFloatFrequencyData(levels) {
-        levels.forEach((_, i) => (levels[i] = level(i)));
-      }
-    })
+    createAnalyser: () => {
+      const analyser = {
+        ...node('analyser'),
+        fftSize: 0,
+        get frequencyBinCount() {
+          return this.fftSize / 2;
+        },
+        getFloatFrequencyData(levels) {
+          levels.forEach((_, i) => (levels[i] = level(i)));
+        }
+      };
+      analysers.push(analyser);
+      return analyser;
+    }
   };
 };
 
@@ -156,6 +162,31 @@ describe('EQ chain', () => {
 
     chain.listen(null);
     expect(path(chain)).toEqual(['lowshelf', 'peaking', 'peaking', 'highshelf']);
+  });
+
+  it('makes an analyser only while the spectrum is read, and lets it go a second after', () => {
+    vi.useFakeTimers();
+    const context = fakeContext();
+    const chain = createEqChain(context);
+    chain.set(createEq());
+    expect(context.analysers).toHaveLength(0);
+
+    chain.spectrum([1000]);
+    chain.spectrum([1000]);
+    expect(context.analysers).toHaveLength(1);
+    expect(chain.output.to).toContain(context.analysers[0]);
+
+    vi.advanceTimersByTime(999);
+    chain.spectrum([1000]);
+    vi.advanceTimersByTime(999);
+    expect(chain.output.to).toContain(context.analysers[0]);
+
+    vi.advanceTimersByTime(1);
+    expect(chain.output.to).not.toContain(context.analysers[0]);
+
+    chain.spectrum([1000]);
+    expect(context.analysers).toHaveLength(2);
+    vi.useRealTimers();
   });
 
   it('reads the level around each frequency, a sixth of an octave wide', () => {

@@ -80,6 +80,8 @@ const setParam = (param, value, context, smooth) => {
 
 /** Spectrum resolution: 4096 samples, 2048 bins, about 12 Hz each at 48 kHz */
 const FFT_SIZE = 4096;
+/** An analyser not read for this long is let go: it costs the audio thread while it runs, ms */
+const IDLE_ANALYSER_MS = 1000;
 /** The spectrum at a frequency is the mean power of the bins within a sixth of an octave */
 const SMOOTH_STEP = 2 ** (1 / 12);
 
@@ -104,12 +106,35 @@ const SMOOTH_STEP = 2 ** (1 / 12);
 export function createEqChain(context) {
   const input = context.createGain();
   const output = context.createGain();
-  // Reads what leaves the EQ; it takes no part in what is heard
-  const analyser = context.createAnalyser();
-  analyser.fftSize = FFT_SIZE;
-  output.connect(analyser);
+  /**
+   * Reads what leaves the EQ, only while someone reads the spectrum; it takes no part in what
+   * is heard
+   * @type {AnalyserNode | null}
+   */
+  let analyser = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let idle;
   /** @type {Float32Array<ArrayBuffer> | null} */
   let bins = null;
+
+  const dropAnalyser = () => {
+    clearTimeout(idle);
+    if (!analyser) return;
+    output.disconnect(analyser);
+    analyser = null;
+  };
+
+  /** The analyser, made on the first read; let go once nobody reads it for a while */
+  const reading = () => {
+    if (!analyser) {
+      analyser = context.createAnalyser();
+      analyser.fftSize = FFT_SIZE;
+      output.connect(analyser);
+    }
+    clearTimeout(idle);
+    idle = setTimeout(dropAnalyser, IDLE_ANALYSER_MS);
+    return analyser;
+  };
   /** @type {BiquadFilterNode[]} */
   let filters = [];
   /** Types of the filters in the chain, in order: null before the first set() */
@@ -173,8 +198,9 @@ export function createEqChain(context) {
       wire();
     },
     spectrum(frequencies) {
-      const levels = (bins ??= new Float32Array(analyser.frequencyBinCount));
-      analyser.getFloatFrequencyData(levels);
+      const reader = reading();
+      const levels = (bins ??= new Float32Array(reader.frequencyBinCount));
+      reader.getFloatFrequencyData(levels);
       const perBin = context.sampleRate / FFT_SIZE;
       const last = levels.length - 1;
 
@@ -192,8 +218,8 @@ export function createEqChain(context) {
       input.disconnect();
       filters.forEach(filter => filter.disconnect());
       solo?.disconnect();
+      dropAnalyser();
       output.disconnect();
-      analyser.disconnect();
     }
   };
 }
