@@ -1,8 +1,7 @@
-/** Project selector factory - the project, New project and Delete */
+/** Project selector factory - the project, New project and the project's menu (Delete) */
 import { createElement } from '../../../lib';
 import { LABEL } from '../../../config/constants';
-import { WORKSPACE } from '../../../config/ui';
-import { icon } from '../../../ui';
+import { createMenu, icon } from '../../../ui';
 
 export function createProjectSelector($parent) {
   let handlers = {};
@@ -16,8 +15,8 @@ export function createProjectSelector($parent) {
       <button class="button" data-tooltip="${LABEL.NEW_PROJECT}" data-action="add">
         ${icon('plus')}${LABEL.NEW_PROJECT}
       </button>
-      <button class="button button--danger-quiet" data-tooltip="${LABEL.DELETE_PROJECT}" data-action="delete">
-        ${icon('trash')}${LABEL.DELETE}
+      <button class="button button--icon" data-tooltip="${LABEL.PROJECT_OPTIONS}" aria-label="${LABEL.PROJECT_OPTIONS}" aria-haspopup="menu" data-action="menu">
+        ${icon('three-dots')}
       </button>
     `
   });
@@ -26,7 +25,7 @@ export function createProjectSelector($parent) {
 
   const $select = $el.querySelector('[data-ref="select"]');
   const $addBtn = $el.querySelector('[data-action="add"]');
-  const $deleteBtn = $el.querySelector('[data-action="delete"]');
+  const $menuBtn = $el.querySelector('[data-action="menu"]');
 
   const handleSelectChange = event => {
     const uuid = event.target.value;
@@ -41,15 +40,17 @@ export function createProjectSelector($parent) {
     handlers.onAdd?.();
   };
 
-  // The presenter asks before deleting: a confirm dialog
-  const handleDeleteClick = event => {
-    event.preventDefault();
-    handlers.onDelete?.(currentUuid);
-  };
+  // Delete lives in the project's menu, not beside it (ADR 018); the presenter asks before
+  // deleting, and after the last project the app asks for a first one
+  const menu = createMenu({
+    anchor: $menuBtn,
+    label: LABEL.PROJECT_OPTIONS,
+    items: () => [{ id: 'delete', label: LABEL.DELETE_PROJECT, icon: 'trash', danger: true }],
+    onSelect: () => handlers.onDelete?.(currentUuid)
+  });
 
   $select.addEventListener('change', handleSelectChange);
   $addBtn.addEventListener('click', handleAddClick);
-  $deleteBtn.addEventListener('click', handleDeleteClick);
 
   return {
     el: $el,
@@ -83,16 +84,13 @@ export function createProjectSelector($parent) {
       }
 
       $addBtn.disabled = disabled;
-      // The default project cannot be deleted
-      const isDefault = currentUuid === WORKSPACE.DEFAULT_UUID;
-      $deleteBtn.disabled = disabled || isDefault;
-      $deleteBtn.dataset.tooltip = isDefault ? LABEL.DELETE_PROJECT_DEFAULT : LABEL.DELETE_PROJECT;
+      $menuBtn.disabled = disabled;
     },
 
     destroy() {
       $select.removeEventListener('change', handleSelectChange);
       $addBtn.removeEventListener('click', handleAddClick);
-      $deleteBtn.removeEventListener('click', handleDeleteClick);
+      menu.destroy();
       $el.remove();
     }
   };

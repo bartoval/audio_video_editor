@@ -114,7 +114,7 @@ A switch in the header, **on by default**. It adds controls where they belong an
 
 - The status bar is neutral; the GPU and free-space warnings show when they matter (starting stems, space running low).
 - One word, **Project**; "Workspace" goes.
-- Delete lives only in each object's menu (project, library item, clip), never as three buttons at once.
+- Delete lives in each object's menu (project, library item), never as three buttons at once. A clip keeps the Delete tool and the Del key until clips get a menu.
 - Music rows are 60 px.
 
 ## Consequences

@@ -272,8 +272,7 @@
   color: var(--text-default);
 }
 
-.library-item-inner .audio-menu,
-.library-item-inner .audio-delete {
+.library-item-inner .audio-menu {
   width: 28px;
   height: 28px;
   padding: 0;
@@ -286,11 +285,6 @@
 .library-item-inner .audio-menu:hover {
   background: var(--surface-hover);
   color: var(--text-default);
-}
-
-.library-item-inner .audio-delete:hover {
-  background: rgba(var(--danger-rgb-value), 0.14);
-  color: var(--danger-default);
 }
 
 /* Drag handle: visible on hover only */

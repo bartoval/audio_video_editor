@@ -1,12 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createProjectSelector } from '../view/createProjectSelector';
 import { LABEL } from '../../../config/constants';
-import { WORKSPACE } from '../../../config/ui';
 
 describe('createProjectSelector', () => {
   let selector;
   const projects = [
-    { uuid: WORKSPACE.DEFAULT_UUID, title: 'Default', hasLocalState: true },
+    { uuid: 'mix', title: 'Mix', hasLocalState: true },
     { uuid: 'song', title: 'Song', hasLocalState: true }
   ];
 
@@ -25,23 +24,31 @@ describe('createProjectSelector', () => {
     document.body.innerHTML = '';
   });
 
-  it('offers New project and Delete for the open project', () => {
+  const openMenu = $parent => {
+    $parent.querySelector('[data-action="menu"]').click();
+    return document.querySelector('[role="menuitem"][data-id="delete"]');
+  };
+
+  it('offers New project, and Delete only in the project menu', () => {
     const { $parent, onDelete } = open('song');
-    const $delete = $parent.querySelector('[data-action="delete"]');
 
     expect($parent.querySelector('[data-action="add"]').textContent).toContain(LABEL.NEW_PROJECT);
-    expect($delete.textContent).toContain(LABEL.DELETE);
+    expect($parent.textContent).not.toContain(LABEL.DELETE);
+
+    const $delete = openMenu($parent);
+    expect($delete.textContent).toContain(LABEL.DELETE_PROJECT);
     expect($delete.disabled).toBe(false);
 
     $delete.click();
     expect(onDelete).toHaveBeenCalledWith('song');
   });
 
-  it('does not delete the default project', () => {
-    const { $parent } = open(WORKSPACE.DEFAULT_UUID);
-    const $delete = $parent.querySelector('[data-action="delete"]');
+  it('deletes any project, the only one too', () => {
+    const { $parent, onDelete } = open('mix');
+    selector.setState({ projects: [projects[0]] });
 
-    expect($delete.disabled).toBe(true);
-    expect($delete.dataset.tooltip).toBe(LABEL.DELETE_PROJECT_DEFAULT);
+    openMenu($parent).click();
+
+    expect(onDelete).toHaveBeenCalledWith('mix');
   });
 });

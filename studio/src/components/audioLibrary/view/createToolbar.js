@@ -23,9 +23,6 @@ export function createToolbar($parent) {
           <button class="button button--primary library-add-to-timeline" disabled data-tooltip="${LABEL.LIBRARY_ADD_TO_TIMELINE}">
             ${icon('plus-circle')}${LABEL.LIBRARY_TIMELINE}
           </button>
-          <button class="button button--danger-quiet library-delete-selected" disabled data-tooltip="${LABEL.LIBRARY_DELETE}">
-            ${icon('trash')}${LABEL.LIBRARY_DELETE}
-          </button>
         </div>
       </div>
       <div class="split split--gap-sm">
@@ -46,7 +43,6 @@ export function createToolbar($parent) {
     parent: $parent
   });
 
-  const $deleteBtn = $el.querySelector('.library-delete-selected');
   const $addBtn = $el.querySelector('.library-add-to-timeline');
   const $sortDirBtn = $el.querySelector('.library-sort-dir');
 
@@ -56,7 +52,6 @@ export function createToolbar($parent) {
   $el
     .querySelector('.library-import-folder')
     .addEventListener('click', () => handlers.onImportFolder?.());
-  $deleteBtn.addEventListener('click', () => handlers.onDeleteSelected?.());
   $addBtn.addEventListener('click', () => handlers.onAddToTimeline?.());
   $el
     .querySelector('.library-search')
@@ -73,12 +68,7 @@ export function createToolbar($parent) {
     },
 
     updateState({ selectedCount }) {
-      $deleteBtn.disabled = selectedCount === 0;
       $addBtn.disabled = selectedCount === 0;
-
-      const deleteLabel =
-        selectedCount > 0 ? `${LABEL.LIBRARY_DELETE} (${selectedCount})` : LABEL.LIBRARY_DELETE;
-      $deleteBtn.innerHTML = `${icon('trash')}${deleteLabel}`;
 
       $addBtn.innerHTML =
         selectedCount > 0
