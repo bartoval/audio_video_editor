@@ -39,8 +39,9 @@ Busy: share of the block's 2.67 ms, mean of 60 s. Every realtime run (headless a
   - The encoder's delay and padding are dropped as the container declares them: an MP3's LAME tag, an MP4's edit list (one edit), an Ogg Opus stream's granules and pre-skip. Never a guessed trim.
   - Fallback: `decodeAudioData` on the main thread, in an `OfflineAudioContext` at the file's own rate (no resampling by the browser), for a codec the browser's WebCodecs lacks, for any file whose trims are missing or not understood (an MP3 without a LAME tag, an MP4 without an edit list, an Opus stream not starting at granule 0, anything unknown), and for Vorbis and raw AAC, whose trims differ by browser: each browser keeps the alignment its saved projects have (projects never leave the browser that made them, ADR 010). That is the one case where a whole file is in memory; it is noted on the import.
 - **The original file is kept** as imported, in OPFS too. Stems and stretch/pitch renders are written conformed directly.
-- **Data safety:** the file is written first, then its record. A blob stored in IndexedDB is deleted only after its OPFS copy is verified (length and hash). Files without a record are cleaned at start.
-- **Reads never take an exclusive lock:** the reader, the export, the audition and a second tab read the same files, through `getFile()` and `slice()`, or read-only sync access handles where the browser has them; which one is decided by measuring in stage 3. Exclusive access is only for the import's writing.
+- **Data safety:** the file is written first, then its record. Files without a record are cleaned at start.
+- **No compatibility with old data before the first release.** There are no users and no saved projects to keep: development data is wiped when a format changes. The mixer engine reads only conformed files; audio kept as blobs in IndexedDB is neither read nor migrated. `migrateProject` stays, for the project's own format.
+- **Reads never take an exclusive lock:** the reader, the export, the audition and a second tab read the same files (how, per browser: section 3). Exclusive access is only for the import's writing.
 - **Resampler: r8brain-free-src**, in a second module used only at import.
   - Its license suits AGPL-3.0, checked: MIT, plus the notice of Takuya Ooura's FFT (`fft4g`, its default FFT), which allows any use without fee. Both notices are kept.
   - It is adopted only if it passes C4 at −120 dB (THD+N and images, up to 20 kHz, with the `Resampling` test). Otherwise we write our own polyphase windowed sinc.
@@ -54,18 +55,43 @@ Busy: share of the block's 2.67 ms, mean of 60 s. Every realtime run (headless a
 ### 3. Rings
 
 - **A ring is a window on a source file, addressed by source frame**, not a stream in play order. Moving a playing clip in time invalidates nothing.
-- **A jump inside the source** (a loop's wrap, a seek) takes a fresh ring from the pool, primed before the jump; the old one is released at the jump. Loops stay sample-exact, without a gap.
-- **Agreement on what a ring holds.** Each ring has a header in shared memory: the source, the first source frame of its window, a generation, and how many frames from that first one are written.
-  - The mixer assigns a ring to a voice: it writes the source, the first frame and a new generation, then publishes the generation (release store).
-  - The reader sees the new generation, fills the window from its first frame, and publishes the frames written (release store).
-  - A voice reads source frame f only if the generation is the one it was given and f lies between the first frame and the frames written. Otherwise the ring is starved (section 4).
-- **The reader follows two playheads**, the timeline's and the audition's, both published by the mixer.
-- **The pool** is sized on the voices sounding together plus those about to: upcoming clips and upcoming loop passes.
-- **Three parameters, measured in stage 3**, from these starting values:
-  - the ring's size: 2^17 frames, 2.7 s, 1 MiB in stereo;
-  - how much is primed before a play starts: 0.5 s per voice;
-  - the low-water mark that makes the reader refill a ring: 1.5 s;
-  - how often the reader wakes: every 10 ms, or at once when a playhead jumps.
+- **The mixer is the only brain.** It alone knows clips, loops and the timeline, and asks for what it will play. The reader knows files by source index (told by `postMessage` when a file is first used, off the audio path) and fills what the rings' headers ask for.
+- **A ring's header** (64 bytes in shared memory) is the whole agreement:
+  - the request: source, first frame, end (exclusive), written by the mixer under a sequence that is odd while it changes; its even value is the request's generation, and only grows;
+  - `consumed`: how far the mixer has read a sliding window;
+  - `written`: the frames written from the first one and the generation they were written for, in one atomic 64-bit store. A voice reads a frame only if that generation is its request's and the frame is written; a read that ends after its request changed is dropped by the reader.
+- **Two kinds of window.**
+  - *Fixed*, when the window fits the ring: filled once, read any number of times, and shared by every voice that asks for the same one (a clip and its audition, a short loop).
+  - *Sliding*, when it is longer: the reader never writes past `consumed` plus the ring's frames. The mixer keeps 0.25 s behind the playhead, so a pause and resume or a small step back reuse the ring.
+- **The window a voice asks for:** its clip's whole region when it fits a ring; else the part a loop plays, when that fits; else a sliding one from the frame it needs to the region's end.
+- **A jump inside the source** (a loop's wrap, a seek, a moved clip) takes a fresh ring: a voice holds its current ring and its next one. The old one is released at the jump, and its request's new generation makes late writes harmless.
+- **Rings are assigned ahead.** At the end of each block the mixer plans what plays within a horizon of 1 s: clips about to start, the pass after an armed loop's wrap. While stopped, rings are primed where the playhead stands, so a play starts within a block.
+- **A ring holds 2^18 samples (1 MiB), interleaved at its source's channels;** its frames are the largest power of two that fits:
+
+  | Channels | Frames | Seconds |
+  |---|---|---|
+  | 1 | 262144 | 5.46 |
+  | 2 | 131072 | 2.73 |
+  | 3, 4 | 65536 | 1.37 |
+  | 5 to 8 | 32768 | 0.68 |
+
+  In a ring too small for them, the priming and what is kept behind take a half and a quarter of it.
+- **The pool** starts at 32 rings and grows by 16 or more when `status` says voices wanted one: in place when the memory has room, else the mixer is rebuilt with more while stopped. Until then those voices are silent, and fade in.
+- **The reader** is a worker. It takes one read per ring at a time, the rings with the least ahead first.
+  - It wakes at once on a request (the mixer notifies a word the reader waits on with `Atomics.waitAsync`) and every 10 ms, to refill the sliding rings.
+  - It reads without an exclusive lock, by the way measured fastest that does not wait for the page: read-only sync access handles in Chromium; `getFile()` and a slice read with `FileReaderSync` in Firefox, whose `slice().arrayBuffer()` is served only when the page's thread is free (0 of 30 requests while the page was busy). `slice().arrayBuffer()` is the fallback.
+  - A new request has its first frames in about 1 ms (median 0.6 to 1.0 ms, worst 1.7 ms, the page idle or busy).
+- **Parameters**, measured with a hook that stalls the reader (`docs/bench/audio-engine.md`):
+
+  | Parameter | Value |
+  |---|---|
+  | Ring | 2^18 samples, 1 MiB |
+  | Primed before a play starts | 0.5 s per voice, or its whole window when shorter |
+  | Low-water mark of a sliding ring | 1.5 s, at most half the ring |
+  | Kept behind the playhead | 0.25 s |
+  | Horizon | 1 s |
+  | Read at a time | 16384 frames |
+  | Reader's wake | 10 ms, and at once on a request |
 
 ### 4. Control
 
@@ -78,11 +104,12 @@ Busy: share of the block's 2.67 ms, mean of 60 s. Every realtime run (headless a
 - **Changes while playing are ramped inside the mixer:** 5 ms linear for gain and pan, a 10 ms crossfade between the old and the new filter for the EQ. Events are sample-accurate (blocks are split).
 - **Previews:** they stay composed in `Engine.js` (mix + overrides); the mixer gets resolved parameters. Listen is a voice flag. Audition is a second transport in the mixer, outside the timeline's.
 - **Transport:**
-  - The mixer starts a play itself, at the first block where the rings of the voices sounding in its first second are primed.
-  - A start has a time limit (2 s to begin with): a source that never becomes ready (a missing or broken file) does not hold the transport. Past the limit the play starts with that voice silent, and `status` reports it.
-  - Loops wrap on the sample.
-  - The mixer publishes the playhead as a 64-bit frame (the spike's int32 overflows after 12.4 h), with the context frame it maps to, for `heardTime()`.
-- **A starved ring:** time goes on; that voice fades out over 4 ms and back in when data returns; `status` reports it.
+  - The mixer starts a play itself, at the first block where the rings of the voices sounding at its start are primed.
+  - A start has a time limit of 2 s: a source that never becomes ready (a missing or broken file) does not hold the transport. Past the limit the play starts with that voice silent, and `status` reports it.
+  - **Loops** are the mixer's: a loop record, sent through `setLoop(range)`, an addition to ADR 015's interface (the native engine answers that it does not loop, and the app pauses and plays as before). The wrap is on the sample, inside a block: the mix fades out over the loop's last 4 ms and in over its first 4 ms. A true crossfade of the two ends is a later option.
+  - **The time heard.** Each block of the master publishes the context frame it starts at, the timeline frame it plays, where it wraps and which play it belongs to. `heardTime()` maps the frame at the speakers through those blocks, so it is exact across a wrap and a seek. Frames are 64-bit (the spike's int32 overflows after 12.4 h). `status` is read under a sequence, never half written.
+- **A starved ring never waits and never clicks:** time goes on; the voice fades out over the 4 ms before its last written frame and back in when data returns; `status` counts the starved frames. The same covers a slow disk, a clip added under the playhead, a source still being rendered and a pool without a free ring.
+- **A sounding clip that moves or changes its source** fades out over 4 ms, changes, and fades in at its new place.
 - **Taps:** a tapped voice's post-EQ signal and the master go to small rings read by the main thread. The spectrum is a small FFT on the main thread over the tap ring: drawing is not bit-critical. The tests capture from the same rings. Meters (LUFS, true peak) come later, as module code.
 
 ### 5. DSP rules
@@ -126,7 +153,7 @@ Each stage is usable on its own; the native engine stays until the last.
   - Decoded audio is copied into the module's memory, so it takes twice today's RAM: for developers only.
   - Checks: the reference mixer (on the formulas) within 1e-6; a realtime capture bit-identical to the module's offline render; the same bytes in Chromium and Firefox.
 - **2b. Conformed media, OPFS storage and the resampler**, independent of 2a. The license check is done; the C4 check is part of this stage.
-- **3. Reader worker and rings: streaming.** Memory and underruns are measured with the benchmark, also on a slow disk if we can.
+- **3. Reader worker and rings: streaming.** Done: the mixer engine reads every source through rings; memory and starved frames are in `docs/bench/audio-engine.md`. Its export still decodes whole files.
 - **4. Export through the module.** The mixer becomes the default and the native graph is removed.
 
 Until stage 4 there are two golden sets side by side, the native engine's and the module's, and a check between the two: within 1e-6 where no fade is under way, within 1e-3 inside fades (formula against sampled curves). Before stage 4:
