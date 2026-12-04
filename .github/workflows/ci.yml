@@ -105,18 +105,21 @@ jobs:
         working-directory: studio
         run: npx playwright install --with-deps chromium firefox
 
-      # Firefox's AudioContext runs only with a sound server: a null sink stands for the speakers
-      # (the rings' tests play in real time, ADR 016)
-      - name: Start a sound server with a null sink
+      # Firefox's AudioContext runs only with a sound server (the rings' tests play in real time,
+      # ADR 016): one with a null sink, on a socket of its own that only Firefox is given, so
+      # Chromium keeps the fake output its tests were made with
+      - name: Start a sound server for Firefox
         run: |
           sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
-          pulseaudio --start --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=ci_null
-          pactl set-default-sink ci_null
-          pactl info
+          pulseaudio -n -D --exit-idle-time=-1 \
+            --load="module-null-sink sink_name=ci_null" \
+            --load="module-native-protocol-unix socket=/tmp/firefox-pulse"
+          PULSE_SERVER=unix:/tmp/firefox-pulse pactl info
 
       - name: Run integration tests
         working-directory: studio
+        env:
+          FIREFOX_PULSE_SERVER: unix:/tmp/firefox-pulse
         run: npm run test:integration
 
       # The built app, served by vite preview: the mixer's worklet must load from the bundle

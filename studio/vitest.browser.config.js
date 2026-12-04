@@ -25,7 +25,12 @@ export default defineConfig({
         // the import itself and the reader's rings (ADR 016)
         {
           browser: 'firefox',
-          provider: playwright(),
+          // CI gives Firefox a sound server of its own: without one its AudioContext never runs
+          provider: playwright({
+            launchOptions: process.env.FIREFOX_PULSE_SERVER
+              ? { env: { ...process.env, PULSE_SERVER: process.env.FIREFOX_PULSE_SERVER } }
+              : {}
+          }),
           include: [
             'tests/integration/ModuleGoldens.integration.test.js',
             'tests/integration/ImportDecode.integration.test.js',
