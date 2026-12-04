@@ -158,6 +158,9 @@ describe('moving audio kept as before to its files', () => {
       expect((await LocalMedia.audioRecord(UUID, id)).blob).toBeInstanceOf(Blob);
       expect(await new BufferLoader().loadFromCache(id)).not.toBeNull();
     }
+    // What could not be removed at once (a file still open) goes at the next start
+    await LocalMedia.removeOrphans();
+    expect(await recordsHaveFiles()).toBe(true);
     expect(await LocalMedia.removeOrphans()).toEqual({ folders: 0, peaks: 0 });
   }, 30000);
 
@@ -176,6 +179,8 @@ describe('moving audio kept as before to its files', () => {
     ]);
     expect((await LocalMedia.audioRecord(UUID, broken)).blob).toBeInstanceOf(Blob);
     expect((await LocalMedia.audioRecord(UUID, fine)).media).toBeTruthy();
+    await LocalMedia.removeOrphans();
+    expect(await recordsHaveFiles()).toBe(true);
     expect(await LocalMedia.removeOrphans()).toEqual({ folders: 0, peaks: 0 });
   }, 30000);
 });
