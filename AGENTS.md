@@ -29,12 +29,12 @@ Run every check before calling a change done; CI runs them all.
 
 `npm run test:integration`
 
-- Needs Playwright's Chromium and Firefox (`npx playwright install chromium firefox`; Firefox runs only the mixer module's goldens). With another Chromium revision installed: `CHROMIUM_PATH=<chrome-headless-shell> npm run test:integration`.
-- `VITE_ENGINE=mixer npm run test:integration`: the tests that use the app's engine (A/V sync, export) run on the WASM mixer.
+- Needs Playwright's Chromium and Firefox (`npx playwright install chromium firefox`; Firefox runs the mixer module's goldens, the import and the rings; in CI it gets a sound server of its own, without which its AudioContext never runs). With another Chromium revision installed: `CHROMIUM_PATH=<chrome-headless-shell> npm run test:integration`.
+- The app's engine is the WASM mixer. `VITE_ENGINE=native npm run test:integration`: the tests that use it (A/V sync, export) run on the native engine, until stage 4b of ADR 016 removes it.
 
 ### Smoke (built app)
 
-`npm run test:smoke`: builds, serves the build with `vite preview` and plays a clip through the WASM mixer. Catches what only the build can break (bundled workers and worklets).
+`npm run test:smoke`: builds, serves the build with `vite preview`, plays a clip through the WASM mixer and exports it. Catches what only the build can break (bundled workers and worklets).
 
 ### Visual
 

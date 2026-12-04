@@ -30,7 +30,7 @@ Busy: share of the block's 2.67 ms, mean of 60 s. Every realtime run (headless a
 - **Native stays** for the context, the output and the library player's media element.
 - **ADR 015's interface does not change** for callers: `setMix`, transport, `setPreview`, `listen`, `audition`, `tap`, `status`, `source`, `renderOffline`, `decode`.
 - **The module exports an ABI version**, checked when the engine starts. On a mismatch (a stale cached `.wasm` next to new JS, through the service worker) the engine refuses to start and the app reloads its files.
-- **Cross-origin isolation (COOP/COEP) becomes a hard requirement:** after stage 4 there is no engine without `SharedArrayBuffer`. A page that is not isolated says so plainly instead of playing.
+- **Cross-origin isolation (COOP/COEP) becomes a hard requirement:** the mixer has no engine without `SharedArrayBuffer`. A page that is not isolated says so plainly (an error that stays on screen) and does not play.
 
 ### 2. Media
 
@@ -134,7 +134,14 @@ Busy: share of the block's 2.67 ms, mean of 60 s. Every realtime run (headless a
 
 ### 7. Export
 
-The same module, in a Worker with its own memory, reads the conformed files directly: no rings, no `OfflineAudioContext`. It runs on one thread: 18× real time at 80 clips with EQ already beats the target, so there is no parallel export.
+The same module, in a Worker with its own memory (`export.worker.js`): no `OfflineAudioContext`, no decoded audio. It runs on one thread: there is no parallel export.
+
+- **It reads the files through the same rings as playback,** filled by a reader in the same worker before the blocks that need them. Stopped at the range's start, the mixer asks for the rings of what plays there; once they are filled (the pool grown when it wanted more), the play starts with its first block. Then the rings are topped up every 8 blocks, far less than what a ring keeps ahead. Rather than windows of memory per clip: one reading scheme, the one stage 3 tests, so the export is what playback gives, bit for bit, and its memory follows the clips playing at once, not the length.
+- **Offline nothing starves:** a block runs only once its frames are there. Should one starve all the same, the export fails rather than write a fade-out.
+- **The mix is handed on in pieces** of a second, each when the writer asks for the next: the WAV writer and the MP4 muxer (mediabunny) take them as they come, so the whole mix is never in memory. `renderOffline` gathers the same pieces into one buffer (tests, short renders).
+- **Exactly the range:** a tail still ringing at its end fades out over 4 ms (section 5). An MP4's sound is the picture's length, to the frame: the range ends where the video's last frame does, not where the timeline does.
+- **Stopping it** (the preview closed while it runs) ends the worker; a stopped or failed export leaves no file.
+- Speed and memory: `docs/bench/audio-engine.md`.
 
 ## Not decided yet
 
@@ -153,13 +160,13 @@ Each stage is usable on its own; the native engine stays until the last.
   - Decoded audio is copied into the module's memory, so it takes twice today's RAM: for developers only.
   - Checks: the reference mixer (on the formulas) within 1e-6; a realtime capture bit-identical to the module's offline render; the same bytes in Chromium and Firefox.
 - **2b. Conformed media, OPFS storage and the resampler**, independent of 2a. The license check is done; the C4 check is part of this stage.
-- **3. Reader worker and rings: streaming.** Done: the mixer engine reads every source through rings; memory and starved frames are in `docs/bench/audio-engine.md`. Its export still decodes whole files.
-- **4. Export through the module.** The mixer becomes the default and the native graph is removed.
+- **3. Reader worker and rings: streaming.** Done: the mixer engine reads every source through rings; memory and starved frames are in `docs/bench/audio-engine.md`.
+- **4a. Export through the module, and the mixer as the default engine.** Done (section 7). The native engine stays, selected by `localStorage['studio.engine'] = 'native'`; its `setLoop` returns false.
+- **4b. The native graph removed**, when the owner says so.
 
-Until stage 4 there are two golden sets side by side, the native engine's and the module's, and a check between the two: within 1e-6 where no fade is under way, within 1e-3 inside fades (formula against sampled curves). Before stage 4:
+Until stage 4b there are two golden sets side by side, the native engine's and the module's, and a check between the two: within 1e-6 where no fade is under way, within 1e-3 inside fades (formula against sampled curves).
 
-- a listening pass;
-- WebKit measured (macOS or a container: Playwright's WebKit does not run on this Fedora machine).
+Before the first release (the project is local, with no users yet): a listening pass, and WebKit measured (macOS or a container: Playwright's WebKit does not run on this Fedora machine).
 
 ## Consequences
 
