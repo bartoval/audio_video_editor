@@ -36,8 +36,9 @@ import {
 export const RATE = 48000;
 
 /**
- * @param {Buffer} bytes - mixer.wasm
- * @param {object} [options] - frames, small so that windows slide and wrap within a few blocks
+ * @param {Buffer | WebAssembly.Module} bytes - mixer.wasm
+ * @param {object} [options] - frames, small so that windows slide and wrap within a few blocks;
+ *   latency: blocks a read takes
  */
 export function createRig(
   bytes,
@@ -57,11 +58,12 @@ export function createRig(
   const { memory } = mixer;
   const at = mixer.instance.layout.rings;
   const link = new MixerLink(memory, mixer.instance.layout);
-  const filler = createRingFiller(memory, at, { lowWater, chunk });
+  const referenceLink = new MixerLink(reference.memory, reference.instance.layout);
+  let filler = createRingFiller(memory, at, { lowWater, chunk });
   /** @type {Array<{ channels: number, frames: number, data: Float32Array, address: number }>} */
-  const sources = [];
+  let sources = [];
   /** @type {Array<{ job: import('../../src/lib/audio/mixer/rings.js').RingJob, due: number }>} */
-  const reads = [];
+  let reads = [];
   /** @type {number[]} */
   const generations = [];
   /** @type {number[]} */
@@ -70,7 +72,7 @@ export function createRig(
   let context = 0;
   /** @type {{ from: number } | null} a play the reference waits to start */
   let playing = null;
-  /** @type {{ slot: number, frame: number } | null} */
+  /** @type {{ slot: number, frame: number, changed?: boolean } | null} */
   let auditioning = null;
   let passClean = true;
   let auditionClean = true;
@@ -83,8 +85,11 @@ export function createRig(
     new Float32Array(memory.buffer, address, count * ringSamples).fill(NaN);
     mixer.apply([poolRecord(address, count, ringSamples)]);
   };
-  mixer.apply([paramsRecord({ priming, horizon, margin })]);
-  if (rings) addRings(rings);
+  const setUp = () => {
+    mixer.apply([paramsRecord({ priming, horizon, margin })]);
+    if (rings) addRings(rings);
+  };
+  setUp();
 
   /** NaN where the mixer may not read: a ring asked for anew, and what a sliding one consumed */
   const poison = () => {
@@ -143,8 +148,15 @@ export function createRig(
     }
   };
 
-  /** A record for both instances */
+  /**
+   * A record for both instances. One for a voice whose audition has not started yet: the
+   * reference copies the voice when the audition starts, the ring instance when it is asked
+   * for, so that audition is not compared.
+   */
   const both = (/** @type {any[]} */ records) => {
+    if (auditioning && records.some(item => item.index === auditioning?.slot)) {
+      auditioning.changed = true;
+    }
     mixer.apply(records);
     reference.apply(records);
   };
@@ -156,6 +168,26 @@ export function createRig(
     reader,
     stats,
     addRings,
+
+    /**
+     * Both mixers as new, on the same memory: the rings' generations go on from where they were
+     * @param {() => number} [nextLatency]
+     */
+    reset(nextLatency = latency) {
+      mixer.reset();
+      reference.reset();
+      latency = nextLatency;
+      filler = createRingFiller(memory, at, { lowWater, chunk });
+      sources = [];
+      reads = [];
+      reader.paused = false;
+      playing = null;
+      auditioning = null;
+      passClean = auditionClean = true;
+      auditionHeard = false;
+      setUp();
+      last = link.status();
+    },
 
     /**
      * A source of interleaved frames: read through rings by one instance, whole in the memory
@@ -210,6 +242,7 @@ export function createRig(
         solo: null
       });
       const held = source === null ? null : sources[source];
+      if (auditioning?.slot === slot) auditioning.changed = true;
       mixer.apply([...placed, ringSourceRecord(slot, source)]);
       reference.apply([
         ...placed,
@@ -283,8 +316,8 @@ export function createRig(
         (status.audition === AUDITION.AUDITIONING || status.audition === AUDITION.ENDED);
       if (auditionStarted && auditioning) {
         reference.apply([record(RECORD.AUDITION_PLAY, auditioning.slot, [0], auditioning.frame)]);
+        auditionClean = !auditioning.changed;
         auditioning = null;
-        auditionClean = true;
       }
       if (status.underruns !== last.underruns) {
         passClean = false;
@@ -295,10 +328,14 @@ export function createRig(
       const referenceLeft = Float32Array.from(refL);
       const referenceRight = Float32Array.from(refR);
 
-      // Heard in this block: the timeline while it moved, the audition while it played
-      auditionHeard = auditionStarted || status.audition === AUDITION.AUDITIONING || auditionHeard;
-      const clean = (info.timeline === null || passClean) && (!auditionHeard || auditionClean);
-      if (status.audition !== AUDITION.AUDITIONING) auditionHeard = false;
+      // Heard in this block: the timeline while it moved, the audition while it played in either
+      // (a starved one may ring out a block apart from the reference's)
+      const auditionNow =
+        status.audition === AUDITION.AUDITIONING ||
+        referenceLink.status().audition === AUDITION.AUDITIONING;
+      const heard = auditionStarted || auditionNow || auditionHeard;
+      const clean = (info.timeline === null || passClean) && (!heard || auditionClean);
+      auditionHeard = auditionNow;
 
       last = status;
       block++;
@@ -325,9 +362,13 @@ export function createRig(
               !Object.is(result.left[i], result.referenceLeft[i]) ||
               !Object.is(result.right[i], result.referenceRight[i])
             ) {
+              const other = referenceLink.status();
+              const brief = ({ transport, audition, sounding, timelineFrame, auditionFrame }) =>
+                JSON.stringify({ transport, audition, sounding, timelineFrame, auditionFrame });
               throw new Error(
                 `Block ${block - 1}, frame ${i}: ${result.left[i]}/${result.right[i]} through rings, ` +
-                  `${result.referenceLeft[i]}/${result.referenceRight[i]} from memory`
+                  `${result.referenceLeft[i]}/${result.referenceRight[i]} from memory; ` +
+                  `rings ${brief(result.status)}, memory ${brief(other)}`
               );
             }
           }
