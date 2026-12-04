@@ -32,6 +32,7 @@ const float *process(int64_t context_frame);
 Queue *queue();
 Status *status();
 Taps *taps();
+Rings *rings();
 
 // The fade gain of a curve at progress t (0..1), as project/fades.js defines it
 double fade_gain(int32_t curve, double t);

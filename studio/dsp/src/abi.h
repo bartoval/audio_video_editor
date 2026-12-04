@@ -7,7 +7,7 @@
 
 namespace mixer {
 
-constexpr int32_t ABI_VERSION = 2;
+constexpr int32_t ABI_VERSION = 3;
 
 constexpr int BLOCK = 128;
 constexpr int MAX_VOICES = 1024;
@@ -18,6 +18,8 @@ constexpr uint32_t QUEUE_RECORDS = 4096;
 constexpr uint32_t VOICE_TAP_FRAMES = 1u << 13;
 constexpr uint32_t MASTER_TAP_FRAMES = 1u << 15;
 constexpr uint32_t MASTER_TAP_BLOCKS = MASTER_TAP_FRAMES / BLOCK;
+constexpr int32_t MAX_SOURCES = 4096;  // files read through rings
+constexpr int32_t MAX_RINGS = 4096;
 
 // Record types. A group of records ends with COMMIT and applies at once; its frame (the
 // COMMIT's) is the timeline frame to apply it at while playing, -1 for the next block
@@ -25,8 +27,14 @@ enum RecordType : uint32_t {
   COMMIT = 1,         // v0: the group's sequence number
   PLAN = 2,           // v0: address of staged records, v1: their count (applied in this group)
   EDGE = 3,           // v0: edge fade, seconds
-  VOICE_SOURCE = 10,  // v0: address, v1: channels (1 to 8), v2: frames in memory, v3: ring frames (0: memory),
-                      // v4: address of the ring's written count, v5: 1 when its audio is there
+  SOURCE = 4,         // index: a source read through rings; v0: its channels (0: gone), v1: its frames
+  POOL = 5,           // rings added to the pool: v0: address of their samples, v1: how many,
+                      // v2: samples of each (the same for every ring)
+  PARAMS = 6,         // frames: v0: primed before a play starts, v1: how far ahead rings are assigned,
+                      // v2: kept behind the playhead in a sliding ring
+  VOICE_SOURCE = 10,  // v0: address (a source in memory), v1: its channels (1 to 8), v2: its frames,
+                      // v3: source index + 1 when it is read through rings (0: in memory),
+                      // v5: 1 when its audio is there
   VOICE_PLACE = 11,   // v0: timeline start s, v1: first frame in its audio, v2: frames it plays,
                       // v3: duration s (its fades), v4: 1 muted, v5: its place in the sum (clip-id rank)
   VOICE_MIX = 12,     // v0: gain, v1: pan
@@ -39,7 +47,8 @@ enum RecordType : uint32_t {
   PLAY = 20,          // frame: timeline frame to play from, v0: frames to wait for its audio
   PAUSE = 21,         // frame: timeline frame to stand at
   AUDITION_PLAY = 22, // index: the voice, frame: frames into it
-  AUDITION_STOP = 23
+  AUDITION_STOP = 23,
+  LOOP = 24           // v0: 1 on; frame: its first timeline frame, v1: its end (exclusive)
 };
 
 struct Record {
@@ -60,20 +69,36 @@ struct Queue {
 };
 
 enum Transport : int32_t { STOPPED = 0, WAITING = 1, PLAYING = 2, STOPPING = 3 };
-enum AuditionState : int32_t { IDLE = 0, AUDITIONING = 1, ENDED = 2 };
+// PRIMING: an audition waiting for its audio, as a play does
+enum AuditionState : int32_t { IDLE = 0, AUDITIONING = 1, ENDED = 2, PRIMING = 3 };
 
-// Published after every block
+// Published after every block. `sequence` is odd while the mixer writes it: a reader takes the
+// values only between two equal, even readings of it
 struct Status {
   int64_t timeline_frame;  // the next block's timeline frame
   int64_t context_frame;   // the context frame the next block plays at
   int64_t audition_frame;  // frames into the auditioned voice
+  int32_t sequence;
   int32_t transport;
   int32_t audition;
   int32_t applied;         // sequence of the last group applied
-  int32_t silenced;        // voices silent in this play: their audio was not there
-  int32_t underruns;       // ring frames read before they were written
+  int32_t silenced;        // voices not there when this play started: their audio was not primed
+  int32_t underruns;       // frames a voice played faded or silent because its audio was not there
   int32_t blocks;          // blocks processed
   int32_t sounding;        // timeline voices sounding or ringing
+  int32_t starts;          // plays started
+  int32_t rings;           // rings in the pool
+  int32_t rings_free;
+  int32_t rings_wanted;    // requests the pool could not serve at the last block
+};
+
+// One block of the master: where it was heard from. A loop's wrap inside it splits it: frames
+// before `split` count from `timeline`, the others from `after`
+struct BlockInfo {
+  int64_t context;   // its context frame
+  int64_t timeline;  // its first timeline frame, INT64_MIN while stopped
+  int64_t after;
+  int32_t split;     // BLOCK without a wrap
   int32_t reserved;
 };
 
@@ -84,10 +109,40 @@ struct Taps {
   int32_t voice;
   uint32_t master_written;
   uint32_t reserved;
-  int64_t master_context[MASTER_TAP_BLOCKS];   // each block of the master ring: its context frame
-  int64_t master_timeline[MASTER_TAP_BLOCKS];  // and its timeline frame, INT64_MIN while stopped
+  BlockInfo block[MASTER_TAP_BLOCKS];  // each block of the master ring
   float voice_ring[2 * VOICE_TAP_FRAMES];
   float master_ring[2 * MASTER_TAP_FRAMES];
+};
+
+// A ring: a window on a source's frames, [first, end), filled by the reader (ADR 016, section 3).
+// The mixer alone writes a request: `request` goes odd, the fields change, `request` goes to the
+// next even value, the request's generation. The reader writes samples, then publishes in one
+// store how many frames from `first` it has written, tagged with the generation it wrote them
+// for: a count of another generation is not this window's.
+// A window that fits the ring is filled once. A longer one slides forward: the mixer publishes
+// `consumed`, the frames from `first` it no longer reads, and the reader never writes past
+// consumed + frames.
+struct RingHeader {
+  int32_t request;   // seqlock and generation (even); only grows
+  int32_t source;    // -1: the ring is free
+  int64_t first;
+  int64_t end;
+  int64_t consumed;
+  int64_t written;   // (generation & 0xFFFFFF) << 40 | frames written from `first`
+  uint32_t data;     // address of its samples, interleaved in the source's channels
+  int32_t frames;    // its frames at the source's channels: samples / channels, a power of two
+  int32_t channels;
+  int32_t reserved[3];
+};
+static_assert(sizeof(RingHeader) == 64, "a ring header is 64 bytes");
+
+// The pool. `wake` changes, and its waiters are notified, when a request is made
+struct Rings {
+  int32_t count;
+  int32_t samples;   // of each ring
+  int32_t wake;
+  int32_t reserved[13];
+  RingHeader ring[MAX_RINGS];
 };
 
 }  // namespace mixer

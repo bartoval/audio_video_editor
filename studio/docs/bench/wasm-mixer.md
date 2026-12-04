@@ -51,7 +51,7 @@ Busy: time in `process()` over the block's 2.67 ms, measured with `Date.now()` (
 | WASM, producer, headed | worst | yes | 80 | 0 of 58 | 6 ms | 6.5% | 7.9% | 0 | 6.7 |
 | WASM, producer, headed | worst | yes | 320 | 0 of 58 | 5 ms | 23.9% | 26.8% | 0 | 21.2 |
 
-Every run, headless and headed, with and without EQ, audio in memory or from the producer: 0 late seconds, 0 underruns. All rows: `node tools/bench/mixer/run-mixer-bench.mjs` (headed runs play at −34 dB: 320 clips summed would be loud).
+Every run, headless and headed, with and without EQ, audio in memory or from the producer: 0 late seconds, 0 underruns. All rows came from the spike's own benchmark page (headed runs played at −34 dB: 320 clips summed would be loud); it drove the spike's stand-in rings and went with them in stage 3, whose benchmark runs through the app's engine (`audio-engine.md`).
 
 ## Shared memory
 

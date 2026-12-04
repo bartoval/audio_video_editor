@@ -41,6 +41,8 @@ EXPORT(mx_status) uintptr_t mx_status() { return reinterpret_cast<uintptr_t>(mix
 
 EXPORT(mx_taps) uintptr_t mx_taps() { return reinterpret_cast<uintptr_t>(mixer::taps()); }
 
+EXPORT(mx_rings) uintptr_t mx_rings() { return reinterpret_cast<uintptr_t>(mixer::rings()); }
+
 // A group of records at `records`, applied now: offline renders and tests, on the thread that
 // runs the module
 EXPORT(mx_apply) void mx_apply(uintptr_t records, uint32_t count) {

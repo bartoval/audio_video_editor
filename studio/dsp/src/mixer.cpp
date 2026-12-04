@@ -33,11 +33,16 @@ struct Ramp {
 struct Voice {
   bool used, ready, muted, silenced;
   uint32_t order;
-  const float *data;
+  const float *data;       // a source in memory
   int32_t channels;
   int64_t frames;          // memory source: frames in `data`
-  uint32_t ring_mask;      // 0: memory source
-  const int32_t *ring_count;
+  int32_t source_ref;      // a source read through rings: its index + 1; 0: in memory
+  int32_t ring_ref;        // the ring it reads, its index + 1; 0: none
+  int32_t next_ref;        // the ring it reads after a jump: a loop's wrap, a change of place
+  int32_t level;           // of declick_frames: below it, its audio is not there; -1: not set yet
+  bool deferring;          // a change that jumps waits for its fade-out
+  bool has_place, has_source;
+  Record deferred_place, deferred_source;
   int64_t start;           // timeline frame of its first frame
   int64_t offset;          // its first frame in `data`
   int64_t length;          // frames it plays
@@ -85,14 +90,54 @@ int32_t declick_left = 0;    // a start inside the timeline fades in
 int32_t stop_left = 0;       // a stop fades out from stop_level
 double stop_level = 1;
 int32_t audition_state = IDLE;
+int64_t audition_wait = 0;   // frames an audition may still wait for its audio
 int32_t tap_voice = -1;
 int32_t silenced_count = 0;
 int32_t underrun_count = 0;
 int32_t block_count = 0;
+int32_t start_count = 0;
+int64_t cursor = 0;          // the timeline frame records apply at
+
+// The loop: the transport wraps from loop_end to loop_start on the sample, faded out before
+// and in after (loop_level, of declick_frames). Armed: this pass will wrap.
+bool loop_on = false, loop_armed = false;
+int64_t loop_start = 0, loop_end = 0;
+int32_t loop_level = 192;
+
+// A ring as the mixer keeps it: its window, and who reads it
+struct PoolRing {
+  int32_t refs;
+  int32_t source;      // index
+  int32_t channels;
+  int32_t frames;      // the window's capacity
+  uint64_t mask;
+  int64_t first, end;
+  int64_t consumed;    // as published
+  bool fixed;          // the window fits: filled once, read any number of times
+  const float *data;
+  int32_t generation;
+};
+
+struct Source {
+  int32_t channels;
+  int64_t frames;
+};
+
+PoolRing pool[MAX_RINGS];
+int32_t free_rings[MAX_RINGS];
+int32_t free_count = 0;
+int32_t ring_samples = 0;
+int32_t rings_wanted = 0;
+bool wake_reader = false;
+Source sources[MAX_SOURCES];
+int64_t priming_frames = 24000;  // 0.5 s
+int64_t horizon_frames = 48000;  // 1 s
+int64_t margin_frames = 12000;   // 0.25 s
 
 Queue command_queue;
 Status published;
 Taps tap_rings;
+Rings shared_rings;
 
 v2d input[BLOCK], previous[BLOCK];
 double timeline_l[BLOCK], timeline_r[BLOCK], master_l[BLOCK], master_r[BLOCK];
@@ -294,11 +339,17 @@ void clear(EqSet &set) {
   }
 }
 
-// The voice is heard in the play under way
+// The voice is heard in the play under way: sounding, or under the playhead and about to
 inline bool sounding(const Voice &voice, bool is_audition) {
   if (is_audition) return audition_state == AUDITIONING;
-  return (transport == PLAYING || transport == STOPPING) &&
-         (voice.run == SOUNDING || voice.run == RINGING);
+  if (transport != PLAYING && transport != STOPPING) return false;
+  if (voice.run == SOUNDING || voice.run == RINGING) return true;
+  return voice.run == NOT_YET && cursor >= voice.start && cursor < voice.start + voice.length;
+}
+
+// Its presence is above zero, or on its way
+inline bool audible(const Voice &voice) {
+  return voice.presence.value != 0 || voice.presence.left != 0;
 }
 
 // A new EQ: crossfaded from the old one while the voice is heard, at once otherwise
@@ -319,6 +370,7 @@ void redesign(Voice &voice, bool is_audition) {
 // A voice ready to start a play: no state from before, its values reached
 void restart(Voice &voice) {
   voice.run = NOT_YET;
+  voice.level = -1;
   clear(voice.eq[0]);
   clear(voice.eq[1]);
   voice.xfade_left = 0;
@@ -338,24 +390,309 @@ inline double fade_at(const Voice &voice, int64_t frame) {
   return 1;
 }
 
+// --- Rings (ADR 016, section 3) ---
+
+inline int32_t pow2_floor(int32_t value) {
+  int32_t power = 1;
+  while (power <= value / 2) power *= 2;
+  return power;
+}
+
+// A ring's frames for a source of these channels
+inline int32_t ring_frames(int32_t channels) {
+  return ring_samples >= channels ? pow2_floor(ring_samples / channels) : 0;
+}
+
+// The request as the reader sees it: odd while it changes, then its new generation
+void publish_request(int32_t index) {
+  RingHeader &header = shared_rings.ring[index];
+  PoolRing &ring = pool[index];
+  int32_t sequence = header.request;
+  __atomic_store_n(&header.request, sequence + 1, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&header.source, ring.refs > 0 ? ring.source : -1, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&header.first, ring.first, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&header.end, ring.end, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&header.frames, ring.frames, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&header.channels, ring.channels, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&header.consumed, static_cast<int64_t>(0), __ATOMIC_SEQ_CST);
+  ring.generation = sequence + 2;
+  __atomic_store_n(&header.request, sequence + 2, __ATOMIC_SEQ_CST);
+  wake_reader = true;
+}
+
+// Frames written from the window's first, for the ring's request and no other
+inline int64_t written_of(int32_t index) {
+  uint64_t word = static_cast<uint64_t>(
+      __atomic_load_n(&shared_rings.ring[index].written, __ATOMIC_SEQ_CST));
+  if (((word >> 40) & 0xFFFFFF) != (static_cast<uint32_t>(pool[index].generation) & 0xFFFFFF)) {
+    return 0;
+  }
+  return static_cast<int64_t>(word & ((static_cast<uint64_t>(1) << 40) - 1));
+}
+
+// A ring on source frames [first, end): one already holding that whole window, else a free one;
+// its index + 1, 0 when the pool has none
+int32_t request_ring(int32_t source, int64_t first, int64_t end) {
+  int32_t channels = clamp_channels(sources[source].channels);
+  int32_t frames = ring_frames(channels);
+  if (end > sources[source].frames) end = sources[source].frames;
+  if (end <= first || frames == 0) return 0;
+  bool fixed = end - first <= frames;
+  int32_t count = shared_rings.count;
+  if (fixed) {
+    for (int32_t i = 0; i < count; i++) {
+      PoolRing &ring = pool[i];
+      if (ring.refs > 0 && ring.fixed && ring.source == source && ring.first == first &&
+          ring.end == end) {
+        ring.refs++;
+        return i + 1;
+      }
+    }
+  }
+  if (free_count == 0) {
+    rings_wanted++;
+    return 0;
+  }
+  int32_t index = free_rings[--free_count];
+  PoolRing &ring = pool[index];
+  ring.refs = 1;
+  ring.source = source;
+  ring.channels = channels;
+  ring.frames = frames;
+  ring.mask = static_cast<uint64_t>(frames) - 1;
+  ring.first = first;
+  ring.end = end;
+  ring.consumed = 0;
+  ring.fixed = fixed;
+  publish_request(index);
+  return index + 1;
+}
+
+void release_ring(int32_t &ref) {
+  if (!ref) return;
+  int32_t index = ref - 1;
+  ref = 0;
+  PoolRing &ring = pool[index];
+  if (--ring.refs > 0) return;
+  publish_request(index);
+  free_rings[free_count++] = index;
+}
+
+// The ring holds source frame `frame`, or will without another request: a fixed window all of
+// it, a sliding one from what is kept behind its playhead to as far as the reader may write
+inline bool covers(int32_t ref, int32_t source_ref, int64_t frame) {
+  if (!ref) return false;
+  const PoolRing &ring = pool[ref - 1];
+  if (ring.source != source_ref - 1 || frame < ring.first || frame >= ring.end) return false;
+  if (ring.fixed) return true;
+  int64_t at = frame - ring.first;
+  return at >= ring.consumed && at < ring.consumed + ring.frames;
+}
+
+// The mixer no longer reads a sliding ring before `at` (frames from its first)
+inline void consume(int32_t ref, int64_t at) {
+  PoolRing &ring = pool[ref - 1];
+  if (ring.fixed || at <= ring.consumed) return;
+  ring.consumed = at;
+  __atomic_store_n(&shared_rings.ring[ref - 1].consumed, at, __ATOMIC_SEQ_CST);
+}
+
+// The voice's ring for a source frame: the one it reads, or its next one, which then takes over
+int32_t ring_at(Voice &voice, int64_t frame) {
+  if (covers(voice.ring_ref, voice.source_ref, frame)) return voice.ring_ref;
+  if (!covers(voice.next_ref, voice.source_ref, frame)) return 0;
+  release_ring(voice.ring_ref);
+  voice.ring_ref = voice.next_ref;
+  voice.next_ref = 0;
+  return voice.ring_ref;
+}
+
+// A voice's place as rings are assigned for it: with a deferred change, as it will be
+struct Place {
+  int32_t source_ref;
+  int64_t start, offset, length;
+  bool on;  // its audio is there and it is not muted
+};
+
+Place place_of(const Voice &voice) {
+  Place place{voice.source_ref, voice.start, voice.offset, voice.length, false};
+  bool ready = voice.ready, muted = voice.muted;
+  if (voice.has_source) {
+    place.source_ref = static_cast<int32_t>(voice.deferred_source.v[3]);
+    ready = voice.deferred_source.v[5] != 0;
+  }
+  if (voice.has_place) {
+    place.start = to_frames(voice.deferred_place.v[0]);
+    place.offset = static_cast<int64_t>(voice.deferred_place.v[1]);
+    place.length = static_cast<int64_t>(voice.deferred_place.v[2]);
+    muted = voice.deferred_place.v[4] != 0;
+  }
+  place.on = ready && !muted;
+  if (place.source_ref) {
+    // No more than its source holds
+    int64_t have = sources[place.source_ref - 1].frames - place.offset;
+    if (place.length > have) place.length = have > 0 ? have : 0;
+  }
+  return place;
+}
+
+struct Piece {
+  int64_t a, b;  // source frames
+};
+
+// A pass from `from` will wrap at the loop's end
+inline bool loop_from(int64_t from) {
+  return loop_on && loop_end > loop_start && from < loop_end;
+}
+
+// The source frames a place needs within the horizon of a playhead at `from`, in play order:
+// the pass under way, then the one after the loop's wrap
+int pieces_of(const Place &place, int64_t from, bool wraps, Piece *need) {
+  int count = 0;
+  int64_t start = place.start, end = place.start + place.length;
+  int64_t pass_end = wraps ? loop_end : INT64_MAX;
+  int64_t a = from > start ? from : start;
+  int64_t b = end < pass_end ? end : pass_end;
+  if (a < b && a < from + horizon_frames) {
+    need[count++] = {place.offset + a - start, place.offset + b - start};
+  }
+  if (wraps && pass_end - from < horizon_frames) {
+    a = loop_start > start ? loop_start : start;
+    b = end < loop_end ? end : loop_end;
+    if (a < b && (pass_end - from) + (a - loop_start) < horizon_frames) {
+      need[count++] = {place.offset + a - start, place.offset + b - start};
+    }
+  }
+  return count;
+}
+
+// A ring for a place from source frame `frame`: the whole clip when it fits a ring, else the
+// part of it a loop plays over when that fits (both filled once); else a window that slides
+// from `frame` to the clip's end
+int32_t request_for(const Place &place, int64_t frame, bool looped) {
+  int32_t source = place.source_ref - 1;
+  int32_t capacity = ring_frames(clamp_channels(sources[source].channels));
+  int64_t low = place.offset, high = place.offset + place.length;
+  if (high - low <= capacity) return request_ring(source, low, high);
+  if (looped && loop_on && loop_end > loop_start) {
+    int64_t a = loop_start - place.start, b = loop_end - place.start;
+    a = a < 0 ? 0 : (a > place.length ? place.length : a);
+    b = b < 0 ? 0 : (b > place.length ? place.length : b);
+    if (place.offset + a <= frame && frame < place.offset + b && b - a <= capacity) {
+      return request_ring(source, place.offset + a, place.offset + b);
+    }
+  }
+  return request_ring(source, frame, high);
+}
+
+// Rings for what a voice needs. Held: its ring plays on until a deferred change applies, and
+// the ring for after it waits as its next one.
+void assign(Voice &voice, const Place &place, const Piece *need, int count, bool held,
+            bool looped) {
+  if (held) {
+    if (count == 0) {
+      release_ring(voice.next_ref);
+    } else if (!covers(voice.next_ref, place.source_ref, need[0].a)) {
+      release_ring(voice.next_ref);
+      voice.next_ref = request_for(place, need[0].a, looped);
+    }
+    return;
+  }
+  if (count == 0) {
+    release_ring(voice.ring_ref);
+    release_ring(voice.next_ref);
+    return;
+  }
+  if (!covers(voice.ring_ref, place.source_ref, need[0].a)) {
+    release_ring(voice.ring_ref);
+    if (covers(voice.next_ref, place.source_ref, need[0].a)) {
+      voice.ring_ref = voice.next_ref;
+      voice.next_ref = 0;
+    } else {
+      voice.ring_ref = request_for(place, need[0].a, looped);
+    }
+  }
+  if (voice.ring_ref) consume(voice.ring_ref, need[0].a - pool[voice.ring_ref - 1].first - margin_frames);
+
+  // What comes after: the rest of this piece past a fixed window, else the next piece
+  Piece then{0, 0};
+  bool more = false;
+  if (voice.ring_ref && pool[voice.ring_ref - 1].end < need[0].b) {
+    then = {pool[voice.ring_ref - 1].end, need[0].b};
+    more = true;
+  } else if (count > 1) {
+    then = need[1];
+    more = true;
+  }
+  if (more && !covers(voice.ring_ref, place.source_ref, then.a)) {
+    if (!covers(voice.next_ref, place.source_ref, then.a)) {
+      release_ring(voice.next_ref);
+      voice.next_ref = request_for(place, then.a, looped);
+    }
+  } else {
+    release_ring(voice.next_ref);
+  }
+}
+
+// The frames a piece needs first are written: the priming, or all of it when it is shorter
+bool primed(const Voice &voice, int32_t source_ref, const Piece &need) {
+  int32_t ref = covers(voice.ring_ref, source_ref, need.a)
+                    ? voice.ring_ref
+                    : (covers(voice.next_ref, source_ref, need.a) ? voice.next_ref : 0);
+  if (!ref) return false;
+  const PoolRing &ring = pool[ref - 1];
+  int64_t until = ring.end < need.b ? ring.end : need.b;
+  int64_t want = until - need.a < priming_frames ? until - need.a : priming_frames;
+  return ring.first + written_of(ref - 1) - need.a >= want;
+}
+
+// --- Reading ---
+
+// Where the frames of a run are
+struct Span {
+  const float *data;
+  int64_t base;   // block index i is frame base + i of `data` (through the mask)
+  uint64_t mask;  // a ring's; 0: a source in memory
+  int64_t reach;  // frames there from the run's first; INT64_MAX: all the voice needs
+};
+
+// The gain of a frame with `left` frames of its audio there, itself included: a voice running
+// out fades out over the declick's frames before its last one, and back in when more comes
+inline double starve_gain(Voice &voice, int64_t left) {
+  int32_t level = voice.level;
+  if (level < 0) {
+    level = left >= declick_frames ? declick_frames : 0;
+  } else {
+    if (level < declick_frames) level++;
+    if (left < level) level = static_cast<int32_t>(left);
+  }
+  voice.level = level;
+  if (level == declick_frames) return 1;
+  underrun_count++;
+  return static_cast<double>(level) / declick_frames;
+}
+
 // Source frames of block indices [first, ready), with gain, fades and presence
 template <int CHANNELS>
-void read_frames(Voice &voice, int64_t rel, int first, int ready, bool fades) {
-  const float *data = voice.data;
-  uint64_t mask = voice.ring_mask;
-  int64_t offset = voice.offset;
+void read_frames(Voice &voice, int64_t rel, int first, int ready, bool fades, const Span &span) {
+  const float *data = span.data;
+  uint64_t mask = span.mask;
   for (int i = first; i < ready; i++) {
     int64_t frame = rel + i;
-    int64_t at = mask ? static_cast<int64_t>(static_cast<uint64_t>(frame) & mask) : offset + frame;
+    int64_t at = span.base + i;
+    if (mask) at = static_cast<int64_t>(static_cast<uint64_t>(at) & mask);
     const float *sample = data + at * CHANNELS;
     double gain = advance(voice.gain);
     if (fades && (frame < voice.in_end || frame >= voice.out_start))
       gain = gain * fade_at(voice, frame);
     double presence = advance(voice.presence);
     if (presence != 1) gain = gain * presence;
-    double left = sample[0];
-    double right = CHANNELS == 2 ? static_cast<double>(sample[1]) : 0.0;
-    input[i] = v2d{left * gain, right * gain};
+    int64_t left = span.reach - (i - first);
+    if (voice.level != declick_frames || left < declick_frames)
+      gain = gain * starve_gain(voice, left);
+    double left_sample = sample[0];
+    double right_sample = CHANNELS == 2 ? static_cast<double>(sample[1]) : 0.0;
+    input[i] = v2d{left_sample * gain, right_sample * gain};
   }
 }
 
@@ -374,20 +711,68 @@ v2d down_mix(const float *sample, int32_t channels) {
 }
 
 // read_frames for more than two channels: each frame down-mixed to stereo first
-void read_frames_down_mixed(Voice &voice, int64_t rel, int first, int ready, bool fades) {
-  const float *data = voice.data;
-  uint64_t mask = voice.ring_mask;
-  int64_t offset = voice.offset;
+void read_frames_down_mixed(Voice &voice, int64_t rel, int first, int ready, bool fades,
+                            const Span &span) {
+  const float *data = span.data;
+  uint64_t mask = span.mask;
   for (int i = first; i < ready; i++) {
     int64_t frame = rel + i;
-    int64_t at = mask ? static_cast<int64_t>(static_cast<uint64_t>(frame) & mask) : offset + frame;
+    int64_t at = span.base + i;
+    if (mask) at = static_cast<int64_t>(static_cast<uint64_t>(at) & mask);
     double gain = advance(voice.gain);
     if (fades && (frame < voice.in_end || frame >= voice.out_start))
       gain = gain * fade_at(voice, frame);
     double presence = advance(voice.presence);
     if (presence != 1) gain = gain * presence;
+    int64_t left = span.reach - (i - first);
+    if (voice.level != declick_frames || left < declick_frames)
+      gain = gain * starve_gain(voice, left);
     input[i] = down_mix(data + at * voice.channels, voice.channels) * splat(gain);
   }
+}
+
+inline void read_span(Voice &voice, int64_t rel, int first, int ready, bool fades,
+                      const Span &span) {
+  if (voice.channels == 2) read_frames<2>(voice, rel, first, ready, fades, span);
+  else if (voice.channels == 1) read_frames<1>(voice, rel, first, ready, fades, span);
+  else read_frames_down_mixed(voice, rel, first, ready, fades, span);
+}
+
+// Block indices [first, end) of a voice read through rings: as far as its frames are written;
+// the index reached
+int read_rings(Voice &voice, int64_t rel, int first, int end, bool fades) {
+  // What this pass needs of the clip: to its end, or to the loop's wrap
+  int64_t need = voice.length;
+  if (fades && loop_armed && loop_end - voice.start < need) need = loop_end - voice.start;
+  int i = first;
+  while (i < end) {
+    int64_t frame = voice.offset + rel + i;
+    int32_t ref = ring_at(voice, frame);
+    if (!ref) break;
+    const PoolRing &ring = pool[ref - 1];
+    int64_t limit = ring.first + written_of(ref - 1);
+    if (limit > ring.end) limit = ring.end;
+    int64_t reach = limit - frame;
+    if (reach <= 0) break;
+    int count = end - i < reach ? end - i : static_cast<int>(reach);
+    int64_t wanted = voice.offset + need - frame;
+    if (reach < wanted && limit == ring.end && voice.next_ref) {
+      // Past a fixed window, its next ring goes on from there
+      const PoolRing &next = pool[voice.next_ref - 1];
+      if (next.source == ring.source && next.first == ring.end) {
+        int64_t more = written_of(voice.next_ref - 1);
+        reach += more < next.end - next.first ? more : next.end - next.first;
+      }
+    }
+    Span span{ring.data, frame - ring.first - i, ring.mask, reach >= wanted ? INT64_MAX : reach};
+    read_span(voice, rel, i, i + count, fades, span);
+    i += count;
+  }
+  if (i < end) {
+    voice.level = 0;
+    underrun_count += end - i;
+  }
+  return i;
 }
 
 // Run a set's filters over block indices [first, end) of `buffer`
@@ -426,17 +811,12 @@ void render_voice(Voice &voice, int64_t rel, int a, int b, bool fades, bool tapp
   int64_t to_end = voice.length - rel;
   int end = to_end < b ? (to_end > first ? static_cast<int>(to_end) : first) : b;
   int ready = end;
-  if (voice.ring_mask) {
-    int64_t written = __atomic_load_n(voice.ring_count, __ATOMIC_ACQUIRE);
-    int64_t to_ready = written - rel;
-    ready = to_ready < end ? (to_ready > first ? static_cast<int>(to_ready) : first) : end;
-    underrun_count += end - ready;
+  if (voice.source_ref) {
+    ready = read_rings(voice, rel, first, end, fades);
+  } else {
+    read_span(voice, rel, first, end, fades, Span{voice.data, voice.offset + rel, 0, INT64_MAX});
   }
   bool any_input = ready > first;
-
-  if (voice.channels == 2) read_frames<2>(voice, rel, first, ready, fades);
-  else if (voice.channels == 1) read_frames<1>(voice, rel, first, ready, fades);
-  else read_frames_down_mixed(voice, rel, first, ready, fades);
   for (int i = ready; i < b; i++) input[i] = splat(0);
 
   // The EQ, crossfaded from the previous one while a change settles
@@ -511,6 +891,16 @@ bool needed_at(const Voice &voice, int64_t from) {
          voice.start + voice.length > from;
 }
 
+// The voice's audio for a play from `from` is there: in memory, or primed in its ring
+bool there(const Voice &voice, int64_t from) {
+  if (!voice.ready) return false;
+  if (!voice.source_ref) return true;
+  Piece need[2];
+  Place place = place_of(voice);
+  if (!pieces_of(place, from, loop_from(from), need)) return true;
+  return primed(voice, place.source_ref, need[0]);
+}
+
 void begin_wait(int64_t from, int64_t wait) {
   transport = WAITING;
   play_from = from;
@@ -524,7 +914,7 @@ void try_start() {
   if (transport != WAITING) return;
   bool all = true;
   for (int i = 0; i < MAX_VOICES; i++)
-    if (needed_at(voices[i], play_from) && !voices[i].ready) all = false;
+    if (needed_at(voices[i], play_from) && !there(voices[i], play_from)) all = false;
   if (!all && wait_left > 0) {
     wait_left -= BLOCK;
     return;
@@ -535,57 +925,129 @@ void try_start() {
     Voice &voice = voices[i];
     if (!voice.used) continue;
     restart(voice);
-    voice.silenced = needed_at(voice, play_from) && !voice.ready;
+    voice.silenced = needed_at(voice, play_from) && !there(voice, play_from);
     if (voice.silenced) silenced_count++;
   }
   transport = PLAYING;
   position = play_from;
+  cursor = play_from;
   declick_left = play_from > 0 ? declick_frames : 0;
+  start_count++;
+  // A pass that starts inside the loop's last frames starts as low as they are
+  loop_armed = loop_from(play_from);
+  loop_level = declick_frames;
+  if (loop_armed && loop_end - play_from < loop_level)
+    loop_level = static_cast<int32_t>(loop_end - play_from);
+}
+
+// An audition waits for its audio as a play does, then starts
+void try_audition() {
+  if (audition_state != PRIMING) return;
+  bool is_there = true;
+  if (audition.ready && audition.source_ref) {
+    Place place = place_of(audition);
+    Piece need{place.offset + audition_position, place.offset + place.length};
+    is_there = need.a >= need.b || primed(audition, place.source_ref, need);
+  }
+  if (!is_there && audition_wait > 0) {
+    audition_wait -= BLOCK;
+    return;
+  }
+  audition_state = AUDITIONING;
 }
 
 // --- Records ---
+
+// Set while a deferred change applies: it is not deferred again
+bool settling = false;
+
+// A change that would jump under a heard voice: kept until its presence has faded out
+void defer(Voice &voice, const Record &record) {
+  if (record.type == VOICE_PLACE) {
+    voice.deferred_place = record;
+    voice.has_place = true;
+  } else {
+    voice.deferred_source = record;
+    voice.has_source = true;
+  }
+  if (!voice.deferring) {
+    voice.deferring = true;
+    ramp_to(voice.presence, 0, declick_frames);
+  }
+}
 
 void apply_voice(Voice &voice, const Record &record, bool is_audition) {
   const double *v = record.v;
   switch (record.type) {
     case VOICE_SOURCE: {
-      bool was_ready = voice.ready;
-      voice.data = reinterpret_cast<const float *>(static_cast<uintptr_t>(v[0]));
-      voice.channels = clamp_channels(static_cast<int32_t>(v[1]));
-      voice.frames = static_cast<int64_t>(v[2]);
-      uint32_t ring = static_cast<uint32_t>(v[3]);
-      voice.ring_mask = ring ? ring - 1 : 0;
-      voice.ring_count = reinterpret_cast<const int32_t *>(static_cast<uintptr_t>(v[4]));
-      voice.ready = v[5] != 0;
-      if (!voice.ready) {
-        ramp_to(voice.presence, 0, 0);
-      } else if (!voice.muted) {
-        // Audio arriving during a play fades in where the play is
-        ramp_to(voice.presence, 1, sounding(voice, is_audition) && !was_ready ? declick_frames : 0);
+      const float *data = reinterpret_cast<const float *>(static_cast<uintptr_t>(v[0]));
+      int32_t source_ref = static_cast<int32_t>(v[3]);
+      if (source_ref < 0 || source_ref > MAX_SOURCES) source_ref = 0;
+      bool ready = v[5] != 0;
+      // Another audio under a voice that is heard: after its fade-out
+      bool jump = sounding(voice, is_audition) && audible(voice) &&
+                  (ready != voice.ready || source_ref != voice.source_ref || data != voice.data);
+      if (!settling && (voice.deferring || jump)) {
+        defer(voice, record);
+        break;
       }
+      if (source_ref != voice.source_ref) {
+        release_ring(voice.ring_ref);
+        release_ring(voice.next_ref);
+      }
+      voice.data = data;
+      voice.source_ref = source_ref;
+      voice.channels = clamp_channels(source_ref ? sources[source_ref - 1].channels
+                                                 : static_cast<int32_t>(v[1]));
+      voice.frames = static_cast<int64_t>(v[2]);
+      voice.ready = ready;
+      // Audio arriving during a play fades in where the play is
+      ramp_to(voice.presence, ready && !voice.muted ? 1 : 0,
+              sounding(voice, is_audition) ? declick_frames : 0);
       place_pan(voice, voice.pan.value);
       break;
     }
     case VOICE_PLACE: {
+      int64_t start = to_frames(v[0]);
+      int64_t offset = static_cast<int64_t>(v[1]);
+      bool moved = start != voice.start || offset != voice.offset;
+      // Another place under a voice that is heard: after its fade-out
+      if (!settling &&
+          (voice.deferring || (voice.used && moved && sounding(voice, false) && audible(voice)))) {
+        defer(voice, record);
+        break;
+      }
       bool was_muted = voice.muted;
-      if (!voice.used) order_dirty = true;
+      bool is_new = !voice.used;
+      if (is_new) order_dirty = true;
       voice.used = true;
-      voice.start = to_frames(v[0]);
-      voice.offset = static_cast<int64_t>(v[1]);
+      voice.start = start;
+      voice.offset = offset;
       voice.length = static_cast<int64_t>(v[2]);
       voice.duration = v[3];
       voice.muted = v[4] != 0;
       if (voice.order != static_cast<uint32_t>(v[5])) order_dirty = true;
       voice.order = static_cast<uint32_t>(v[5]);
       voice.fades_dirty = true;
-      if (voice.muted != was_muted) {
-        bool on = !voice.muted && voice.ready;
+      bool on = !voice.muted && voice.ready;
+      if ((is_new || moved) && (transport == PLAYING || transport == STOPPING)) {
+        // Placed while the timeline plays: it starts afresh, from silence when under the playhead
+        voice.run = NOT_YET;
+        voice.level = -1;
+        clear(voice.eq[0]);
+        clear(voice.eq[1]);
+        if (sounding(voice, false)) {
+          ramp_to(voice.presence, 0, 0);
+          ramp_to(voice.presence, on ? 1 : 0, declick_frames);
+        }
+      } else if (voice.muted != was_muted) {
         ramp_to(voice.presence, on ? 1 : 0, sounding(voice, is_audition) ? declick_frames : 0);
       }
       break;
     }
     case VOICE_MIX: {
-      int32_t frames = sounding(voice, is_audition) ? ramp_frames : 0;
+      // Ramped where it is heard; a voice not heard yet takes its values at once
+      int32_t frames = sounding(voice, is_audition) && audible(voice) ? ramp_frames : 0;
       ramp_to(voice.gain, v[0], frames);
       ramp_to(voice.pan, v[1], frames);
       if (!frames) place_pan(voice, voice.pan.value);
@@ -619,6 +1081,35 @@ void apply_voice(Voice &voice, const Record &record, bool is_audition) {
   }
 }
 
+// Its fade-out done, a voice's deferred change applies: it starts afresh there, and fades in
+void settle(Voice &voice, bool is_audition) {
+  voice.deferring = false;
+  settling = true;
+  if (voice.has_source) {
+    voice.has_source = false;
+    apply_voice(voice, voice.deferred_source, is_audition);
+  }
+  if (voice.has_place) {
+    voice.has_place = false;
+    apply_voice(voice, voice.deferred_place, is_audition);
+  }
+  settling = false;
+  place_fades(voice);
+  voice.fades_dirty = false;
+  voice.run = NOT_YET;
+  voice.level = -1;
+  voice.xfade_left = 0;
+  clear(voice.eq[0]);
+  clear(voice.eq[1]);
+  ramp_to(voice.presence, voice.ready && !voice.muted ? 1 : 0, declick_frames);
+}
+
+// The loop wraps in this pass when the playhead is before its end, far enough for its fade
+void arm_loop() {
+  bool moving = transport == PLAYING || transport == STOPPING;
+  loop_armed = loop_from(cursor) && (!moving || loop_end - cursor >= loop_level);
+}
+
 void apply_record(const Record &record);
 
 void apply_group_records(const Record *records, uint32_t count) {
@@ -640,6 +1131,40 @@ void apply_record(const Record &record) {
       edge = record.v[0];
       for (int i = 0; i < MAX_VOICES; i++) voices[i].fades_dirty = true;
       break;
+    case SOURCE:
+      if (index < 0 || index >= MAX_SOURCES) break;
+      sources[index] = {static_cast<int32_t>(record.v[0]), static_cast<int64_t>(record.v[1])};
+      break;
+    case POOL: {
+      uint32_t address = static_cast<uint32_t>(record.v[0]);
+      int32_t added = static_cast<int32_t>(record.v[1]);
+      int32_t samples = static_cast<int32_t>(record.v[2]);
+      int32_t count = shared_rings.count;
+      if (count == 0) ring_samples = samples;
+      if (samples != ring_samples || samples <= 0) break;
+      for (int32_t k = 0; k < added && count < MAX_RINGS; k++, count++) {
+        pool[count] = PoolRing{};
+        pool[count].data = reinterpret_cast<const float *>(
+            static_cast<uintptr_t>(address + static_cast<uint32_t>(k) * samples * 4));
+        shared_rings.ring[count].data = address + static_cast<uint32_t>(k) * samples * 4;
+        shared_rings.ring[count].source = -1;
+        free_rings[free_count++] = count;
+      }
+      __atomic_store_n(&shared_rings.samples, ring_samples, __ATOMIC_SEQ_CST);
+      __atomic_store_n(&shared_rings.count, count, __ATOMIC_SEQ_CST);
+      break;
+    }
+    case PARAMS:
+      priming_frames = static_cast<int64_t>(record.v[0]);
+      horizon_frames = static_cast<int64_t>(record.v[1]);
+      margin_frames = static_cast<int64_t>(record.v[2]);
+      break;
+    case LOOP:
+      loop_on = record.v[0] != 0;
+      loop_start = record.frame;
+      loop_end = static_cast<int64_t>(record.v[1]);
+      arm_loop();
+      break;
     case VOICE_SOURCE:
     case VOICE_PLACE:
     case VOICE_MIX:
@@ -655,6 +1180,8 @@ void apply_record(const Record &record) {
       break;
     case VOICE_REMOVE:
       if (index < 0 || index >= MAX_VOICES) break;
+      release_ring(voices[index].ring_ref);
+      release_ring(voices[index].next_ref);
       voices[index] = Voice{};
       order_dirty = true;
       if (index == audition_source) {
@@ -708,11 +1235,17 @@ void apply_record(const Record &record) {
       break;
     case AUDITION_PLAY:
       if (index < 0 || index >= MAX_VOICES || !voices[index].used) break;
+      release_ring(audition.ring_ref);
+      release_ring(audition.next_ref);
       audition = voices[index];
+      // Its own rings: a window that fits is shared with the voice's, by its request
+      audition.ring_ref = audition.next_ref = 0;
+      audition.deferring = audition.has_place = audition.has_source = false;
       audition.muted = false;
       audition_source = index;
       audition_position = record.frame;
-      audition_state = AUDITIONING;
+      audition_wait = static_cast<int64_t>(record.v[0]);
+      audition_state = PRIMING;
       restart(audition);
       design(audition, audition.eq[audition.active]);
       break;
@@ -747,6 +1280,46 @@ void finish_group() {
     }
   }
   if (order_dirty) sort_voices();
+}
+
+// After every block: deferred changes whose fade-out is done apply, and each voice gets the
+// rings for what it will play within the horizon, from where the playhead is or stands
+void plan_rings() {
+  rings_wanted = 0;
+  bool moving = transport == PLAYING || transport == STOPPING;
+  bool wraps = moving ? loop_armed : loop_from(position);
+  Piece need[2];
+  for (int i = 0; i < MAX_VOICES; i++) {
+    Voice &voice = voices[i];
+    if (!voice.used) continue;
+    if (voice.deferring && (!moving || !audible(voice))) settle(voice, false);
+    Place place = place_of(voice);
+    if (!place.source_ref && !voice.ring_ref && !voice.next_ref) continue;
+    int count = place.source_ref && place.on ? pieces_of(place, position, wraps, need) : 0;
+    assign(voice, place, need, count, voice.deferring, true);
+  }
+
+  if (audition_state == AUDITIONING || audition_state == PRIMING) {
+    if (audition.deferring && !audible(audition)) settle(audition, true);
+    Place place = place_of(audition);
+    int count = 0;
+    if (place.source_ref && place.on && audition_position < place.length) {
+      need[count++] = {place.offset + audition_position, place.offset + place.length};
+    }
+    if (place.source_ref || audition.ring_ref || audition.next_ref)
+      assign(audition, place, need, count, audition.deferring, false);
+  } else {
+    release_ring(audition.ring_ref);
+    release_ring(audition.next_ref);
+  }
+
+  if (wake_reader) {
+    wake_reader = false;
+    __atomic_add_fetch(&shared_rings.wake, 1, __ATOMIC_SEQ_CST);
+#if defined(__wasm__)
+    __builtin_wasm_memory_atomic_notify(&shared_rings.wake, 1);
+#endif
+  }
 }
 
 // The next whole group in the queue: its first record and count, and its COMMIT
@@ -787,7 +1360,8 @@ void render(int64_t block_start, int a, int b) {
     }
   }
 
-  // The transport: a start inside the timeline fades in, a stop fades out
+  // The transport: a start inside the timeline fades in, a stop fades out, and a loop's wrap
+  // fades out before its end and in after its start
   for (int i = a; i < b; i++) {
     double gain = 0;
     if (transport == PLAYING) {
@@ -800,6 +1374,14 @@ void render(int64_t block_start, int a, int b) {
       gain = stop_level * static_cast<double>(stop_left) / declick_frames;
       if (--stop_left == 0) transport = STOPPED;
     }
+    if (timeline && (loop_armed || loop_level != declick_frames)) {
+      int64_t target = declick_frames;
+      if (loop_armed && loop_end - (block_start + i) < target) target = loop_end - (block_start + i);
+      if (loop_level < declick_frames) loop_level++;
+      if (loop_level > target) loop_level = static_cast<int32_t>(target);
+      if (loop_level != declick_frames)
+        gain = gain * (static_cast<double>(loop_level) / declick_frames);
+    }
     master_l[i] += timeline_l[i] * gain;
     master_r[i] += timeline_r[i] * gain;
   }
@@ -807,6 +1389,55 @@ void render(int64_t block_start, int a, int b) {
   if (audition_state == AUDITIONING) {
     render_voice(audition, audition_position, a, b, false, tap_voice == audition_source,
                  master_l, master_r);
+  }
+}
+
+// The loop's wrap, at block index `at`: the playhead is at its start, voices play from there.
+// The master is silent at this frame, so what is cut here makes no click.
+void wrap(int64_t &block_start, int at) {
+  block_start = loop_start - at;
+  cursor = loop_start;
+  loop_level = 0;
+  loop_armed = loop_from(loop_start);
+  for (int i = 0; i < MAX_VOICES; i++) {
+    Voice &voice = voices[i];
+    if (!voice.used) continue;
+    int64_t rel = loop_start - voice.start;
+    if (rel >= 0 && rel < voice.length) {
+      // It plays on from another frame of its audio
+      if (voice.run == OVER) voice.run = NOT_YET;
+      continue;
+    }
+    // Not under the playhead any more: its tail ends here
+    clear(voice.eq[0]);
+    clear(voice.eq[1]);
+    voice.xfade_left = 0;
+    voice.level = -1;
+    voice.run = rel < 0 ? NOT_YET : OVER;
+  }
+}
+
+// Block indices [a, b), through a loop's wrap when one falls in them
+void render_span(int64_t &block_start, int a, int b, BlockInfo &info) {
+  while (a < b) {
+    int stop = b;
+    bool wraps = false;
+    if (loop_armed && (transport == PLAYING || transport == STOPPING)) {
+      int64_t to_wrap = loop_end - (block_start + a);
+      if (to_wrap <= 0) {
+        loop_armed = false;
+      } else if (to_wrap <= b - a) {
+        stop = a + static_cast<int>(to_wrap);
+        wraps = true;
+      }
+    }
+    render(block_start, a, stop);
+    if (wraps && (transport == PLAYING || transport == STOPPING)) {
+      wrap(block_start, stop);
+      info.split = stop;
+      info.after = loop_start;
+    }
+    a = stop;
   }
 }
 
@@ -832,11 +1463,25 @@ void init(double sample_rate) {
   edge = 0;
   transport = STOPPED;
   position = 0;
+  cursor = 0;
   play_pending = false;
   tap_voice = -1;
   silenced_count = 0;
   underrun_count = 0;
   block_count = 0;
+  start_count = 0;
+  loop_on = loop_armed = false;
+  loop_start = loop_end = 0;
+  loop_level = declick_frames;
+  free_count = 0;
+  ring_samples = 0;
+  rings_wanted = 0;
+  wake_reader = false;
+  priming_frames = to_frames(0.5);
+  horizon_frames = to_frames(1);
+  margin_frames = to_frames(0.25);
+  for (int i = 0; i < MAX_SOURCES; i++) sources[i] = Source{};
+  __atomic_store_n(&shared_rings.count, 0, __ATOMIC_SEQ_CST);
   command_queue.written = command_queue.read = 0;
   tap_rings.voice_written = tap_rings.master_written = 0;
   tap_rings.voice = -1;
@@ -844,6 +1489,7 @@ void init(double sample_rate) {
 }
 
 void apply(const Record *records, uint32_t count) {
+  cursor = position;
   apply_group_records(records, count);
   finish_group();
 }
@@ -852,6 +1498,9 @@ const float *process(int64_t context_frame) {
   for (int i = 0; i < BLOCK; i++) timeline_l[i] = timeline_r[i] = master_l[i] = master_r[i] = 0;
   int64_t block_start = position;
   bool playing_at_start = transport == PLAYING || transport == STOPPING;
+  BlockInfo info{context_frame, INT64_MIN, 0, BLOCK, 0};
+  cursor = position;
+  try_audition();
 
   // Groups due now: those for the next block, and those stamped for a frame already reached
   uint32_t first, count;
@@ -869,18 +1518,21 @@ const float *process(int64_t context_frame) {
         started = true;
       }
       if (at > a) {
-        render(block_start, a, static_cast<int>(at));
+        if (info.timeline == INT64_MIN) info.timeline = block_start;
+        render_span(block_start, a, static_cast<int>(at), info);
         a = static_cast<int>(at);
       }
     }
+    cursor = block_start + a;
     apply_queued(first, count, *commit);
   }
   if (!started) try_start();
   if (transport == PLAYING && !playing_at_start) block_start = position;
-  render(block_start, a, BLOCK);
+  bool moving = playing_at_start || transport == PLAYING || transport == STOPPING;
+  if (moving && info.timeline == INT64_MIN) info.timeline = block_start;
+  render_span(block_start, a, BLOCK, info);
 
   // The timeline moves on with the block; a finished stop stands where it was asked to
-  bool moving = playing_at_start || transport == PLAYING || transport == STOPPING;
   if (transport == STOPPED && moving) {
     position = stop_at;
     for (int i = 0; i < MAX_VOICES; i++)
@@ -892,6 +1544,7 @@ const float *process(int64_t context_frame) {
   } else if (transport == PLAYING || transport == STOPPING) {
     position = block_start + BLOCK;
   }
+  cursor = position;
 
   if (audition_state == AUDITIONING) {
     audition_position += BLOCK;
@@ -902,40 +1555,49 @@ const float *process(int64_t context_frame) {
     }
   }
 
+  plan_rings();
+
   for (int i = 0; i < BLOCK; i++) {
     output[i] = static_cast<float>(master_l[i]);
     output[BLOCK + i] = static_cast<float>(master_r[i]);
   }
 
-  // The master's tap, each block with its context and timeline frames
+  // The master's tap, each block with where it was heard from
   uint32_t written = tap_rings.master_written;
   uint32_t slot = written & (MASTER_TAP_FRAMES - 1);
-  uint32_t ring_block = slot / BLOCK;
-  tap_rings.master_context[ring_block] = context_frame;
-  tap_rings.master_timeline[ring_block] = moving ? block_start : INT64_MIN;
+  tap_rings.block[slot / BLOCK] = info;
   for (int i = 0; i < BLOCK; i++) {
     tap_rings.master_ring[(slot + i) * 2] = output[i];
     tap_rings.master_ring[(slot + i) * 2 + 1] = output[BLOCK + i];
   }
-  __atomic_store_n(&tap_rings.master_written, written + BLOCK, __ATOMIC_RELEASE);
+  __atomic_store_n(&tap_rings.master_written, written + BLOCK, __ATOMIC_SEQ_CST);
 
-  published.transport = transport;
-  published.audition = audition_state;
-  published.silenced = silenced_count;
-  published.underruns = underrun_count;
-  published.blocks = ++block_count;
+  // The status, odd while it is written
   int32_t heard = 0;
   for (int i = 0; i < sorted_count; i++)
     if (sorted[i]->run == SOUNDING || sorted[i]->run == RINGING) heard++;
-  published.sounding = moving ? heard : 0;
-  __atomic_store_n(&published.audition_frame, audition_position, __ATOMIC_RELEASE);
-  __atomic_store_n(&published.context_frame, context_frame + BLOCK, __ATOMIC_RELEASE);
-  __atomic_store_n(&published.timeline_frame, position, __ATOMIC_RELEASE);
+  int32_t sequence = published.sequence;
+  __atomic_store_n(&published.sequence, sequence + 1, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&published.transport, transport, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&published.audition, audition_state, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&published.silenced, silenced_count, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&published.underruns, underrun_count, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&published.blocks, ++block_count, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&published.sounding, moving ? heard : 0, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&published.starts, start_count, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&published.rings, shared_rings.count, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&published.rings_free, free_count, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&published.rings_wanted, rings_wanted, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&published.audition_frame, audition_position, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&published.context_frame, context_frame + BLOCK, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&published.timeline_frame, position, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&published.sequence, sequence + 2, __ATOMIC_SEQ_CST);
   return output;
 }
 
 Queue *queue() { return &command_queue; }
 Status *status() { return &published; }
 Taps *taps() { return &tap_rings; }
+Rings *rings() { return &shared_rings; }
 
 }  // namespace mixer

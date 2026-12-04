@@ -6,13 +6,16 @@
  * layout mirrors dsp/src/abi.h; ABI_VERSION must equal the module's.
  */
 
-export const ABI_VERSION = 2;
+export const ABI_VERSION = 3;
 export const BLOCK = 128;
 
 export const RECORD = Object.freeze({
   COMMIT: 1,
   PLAN: 2,
   EDGE: 3,
+  SOURCE: 4,
+  POOL: 5,
+  PARAMS: 6,
   VOICE_SOURCE: 10,
   VOICE_PLACE: 11,
   VOICE_MIX: 12,
@@ -25,11 +28,12 @@ export const RECORD = Object.freeze({
   PLAY: 20,
   PAUSE: 21,
   AUDITION_PLAY: 22,
-  AUDITION_STOP: 23
+  AUDITION_STOP: 23,
+  LOOP: 24
 });
 
 export const TRANSPORT = Object.freeze({ STOPPED: 0, WAITING: 1, PLAYING: 2, STOPPING: 3 });
-export const AUDITION = Object.freeze({ IDLE: 0, AUDITIONING: 1, ENDED: 2 });
+export const AUDITION = Object.freeze({ IDLE: 0, AUDITIONING: 1, ENDED: 2, PRIMING: 3 });
 
 const RECORD_BYTES = 64;
 const QUEUE_RECORDS = 4096;
@@ -37,6 +41,13 @@ const QUEUE_HEADER = 64;
 export const VOICE_TAP_FRAMES = 1 << 13;
 export const MASTER_TAP_FRAMES = 1 << 15;
 const MASTER_TAP_BLOCKS = MASTER_TAP_FRAMES / BLOCK;
+/** A block's entry in the master tap: context, timeline, after (int64), split (int32) */
+const BLOCK_INFO_BYTES = 32;
+/** The rings (abi.h): a 64-byte head (count, samples, wake), then a 64-byte header per ring */
+export const RINGS_HEAD = 64;
+export const RING_HEADER = 64;
+/** Samples of a ring: 1 MiB; its frames are that over the source's channels, a power of two */
+export const RING_SAMPLES = 1 << 18;
 /** The module's own data and stack fit in its first 16 MiB (the linker's initial memory) */
 const INITIAL_PAGES = 256;
 const PAGE = 65536;
@@ -48,7 +59,7 @@ const BAND_TYPES = { highpass: 0, lowshelf: 1, peaking: 2, notch: 3, highshelf: 
 
 /**
  * @typedef {{ type: number, index?: number, frame?: number, v?: number[] }} MixerRecord
- * @typedef {{ queue: number, status: number, taps: number, heap: number }} MixerLayout
+ * @typedef {{ queue: number, status: number, taps: number, rings: number, heap: number }} MixerLayout
  */
 
 /** The mixer was built for another ABI than this JavaScript: a stale cached file */
@@ -84,6 +95,7 @@ export function createInstance(bytes, memory) {
     queue: exports.mx_queue() >>> 0,
     status: exports.mx_status() >>> 0,
     taps: exports.mx_taps() >>> 0,
+    rings: exports.mx_rings() >>> 0,
     heap: exports.mx_heap_base() >>> 0
   };
 
@@ -347,6 +359,55 @@ export const sourceRecord = (slot, address, channels, frames, ready) =>
   record(RECORD.VOICE_SOURCE, slot, [address, channels, frames, 0, 0, ready ? 1 : 0]);
 
 /**
+ * A voice's audio read through rings from a source (a file the reader knows by this index);
+ * null: it has none yet
+ * @param {number} slot
+ * @param {number | null} source
+ */
+export const ringSourceRecord = (slot, source) =>
+  record(RECORD.VOICE_SOURCE, slot, [
+    0,
+    0,
+    0,
+    source === null ? 0 : source + 1,
+    0,
+    source === null ? 0 : 1
+  ]);
+
+/**
+ * A source read through rings: its channels and frames; 0 channels: gone
+ * @param {number} index
+ * @param {number} channels
+ * @param {number} frames
+ */
+export const sourceInfoRecord = (index, channels, frames) =>
+  record(RECORD.SOURCE, index, [channels, frames]);
+
+/**
+ * Rings added to the pool, their samples at `address` one after the other
+ * @param {number} address
+ * @param {number} count
+ * @param {number} [samples]
+ */
+export const poolRecord = (address, count, samples = RING_SAMPLES) =>
+  record(RECORD.POOL, -1, [address, count, samples]);
+
+/**
+ * The loop: the transport wraps from `end` to `start` (timeline frames) on the sample
+ * @param {{ start: number, end: number } | null} range - frames; null: no loop
+ */
+export const loopRecord = range =>
+  range ? record(RECORD.LOOP, -1, [1, range.end], range.start) : record(RECORD.LOOP, -1, [0, 0], 0);
+
+/**
+ * Frames primed before a play starts, how far ahead rings are assigned, and what a sliding ring
+ * keeps behind its playhead
+ * @param {{ priming: number, horizon: number, margin: number }} frames
+ */
+export const paramsRecord = ({ priming, horizon, margin }) =>
+  record(RECORD.PARAMS, -1, [priming, horizon, margin]);
+
+/**
  * The main thread's side of a mixer running elsewhere (the audio thread): it sends groups through
  * the queue and reads the status and the taps
  */
@@ -405,23 +466,34 @@ export class MixerLink {
     if (this.#backlog.length) this.#retry = setTimeout(() => this.#flush(), 16);
   }
 
-  /** What the mixer published after its last block */
+  /**
+   * What the mixer published after its last block, as one consistent set: read again while the
+   * mixer was writing it
+   */
   status() {
     const base = this.#layout.status;
     const frames = new BigInt64Array(this.#memory.buffer, base, 3);
-    const values = new Int32Array(this.#memory.buffer, base + 24, 8);
-    return {
-      timelineFrame: Number(Atomics.load(frames, 0)),
-      contextFrame: Number(Atomics.load(frames, 1)),
-      auditionFrame: Number(Atomics.load(frames, 2)),
-      transport: Atomics.load(values, 0),
-      audition: Atomics.load(values, 1),
-      applied: Atomics.load(values, 2),
-      silenced: Atomics.load(values, 3),
-      underruns: Atomics.load(values, 4),
-      blocks: Atomics.load(values, 5),
-      sounding: Atomics.load(values, 6)
-    };
+    const values = new Int32Array(this.#memory.buffer, base + 24, 12);
+    for (;;) {
+      const sequence = Atomics.load(values, 0);
+      const snapshot = {
+        timelineFrame: Number(Atomics.load(frames, 0)),
+        contextFrame: Number(Atomics.load(frames, 1)),
+        auditionFrame: Number(Atomics.load(frames, 2)),
+        transport: Atomics.load(values, 1),
+        audition: Atomics.load(values, 2),
+        applied: Atomics.load(values, 3),
+        silenced: Atomics.load(values, 4),
+        underruns: Atomics.load(values, 5),
+        blocks: Atomics.load(values, 6),
+        sounding: Atomics.load(values, 7),
+        starts: Atomics.load(values, 8),
+        rings: Atomics.load(values, 9),
+        ringsFree: Atomics.load(values, 10),
+        ringsWanted: Atomics.load(values, 11)
+      };
+      if (!(sequence & 1) && Atomics.load(values, 0) === sequence) return snapshot;
+    }
   }
 
   /** The tapped voice's last `frames` frames after its EQ, mixed to mono (oldest first) */
@@ -447,47 +519,83 @@ export class MixerLink {
   }
 
   /**
+   * A block of the master, by its first frame in the tap's count: where it was heard from, or
+   * null when the mixer has written over it since (the ring holds the last MASTER_TAP_FRAMES)
+   * @param {number} at
+   */
+  #blockInfo(at) {
+    const slot = (at & (MASTER_TAP_FRAMES - 1)) / BLOCK;
+    const view = new DataView(
+      this.#memory.buffer,
+      this.#layout.taps + 16 + slot * BLOCK_INFO_BYTES
+    );
+    const info = {
+      frame: Number(view.getBigInt64(0, true)),
+      timeline: view.getBigInt64(8, true),
+      after: Number(view.getBigInt64(16, true)),
+      split: view.getInt32(24, true)
+    };
+    // The mixer writes the block after the last one published into the slot of the oldest
+    if (this.masterWritten() - at > MASTER_TAP_FRAMES - BLOCK) return null;
+    return { ...info, timeline: info.timeline === -(2n ** 63n) ? null : Number(info.timeline) };
+  }
+
+  /**
    * The master's blocks from frame `from` (of the tap's count) to `to`: each with its context
-   * frame, its timeline frame (null while stopped) and its two channels
+   * frame, its timeline frame (null while stopped; from `split` on, a loop wrapped to `after`)
+   * and its two channels. Blocks written over meanwhile are left out.
    * @param {number} from
    * @param {number} to
    */
   masterBlocks(from, to) {
-    const base = this.#layout.taps;
-    const contexts = new BigInt64Array(this.#memory.buffer, base + 16, MASTER_TAP_BLOCKS);
-    const timelines = new BigInt64Array(
-      this.#memory.buffer,
-      base + 16 + MASTER_TAP_BLOCKS * 8,
-      MASTER_TAP_BLOCKS
-    );
     const ring = new Float32Array(
       this.#memory.buffer,
-      base + masterRingOffset(),
+      this.#layout.taps + masterRingOffset(),
       MASTER_TAP_FRAMES * 2
     );
     const blocks = [];
     for (let at = from; at < to; at += BLOCK) {
       const slot = at & (MASTER_TAP_FRAMES - 1);
-      const block = slot / BLOCK;
       const left = new Float32Array(BLOCK);
       const right = new Float32Array(BLOCK);
       for (let i = 0; i < BLOCK; i++) {
         left[i] = ring[(slot + i) * 2];
         right[i] = ring[(slot + i) * 2 + 1];
       }
-      const timeline = timelines[block];
-      blocks.push({
-        frame: Number(contexts[block]),
-        timeline: timeline === -(2n ** 63n) ? null : Number(timeline),
-        channels: [left, right]
-      });
+      const info = this.#blockInfo(at);
+      if (info) blocks.push({ ...info, channels: [left, right] });
     }
     return blocks;
+  }
+
+  /**
+   * The timeline frame heard at a context frame, through the blocks the mixer published: exact
+   * across a loop's wrap and a seek. Null while that frame was not playing, or is not in the
+   * last blocks.
+   * @param {number} contextFrame - may be fractional
+   * @returns {number | null}
+   */
+  timelineAt(contextFrame) {
+    const written = this.masterWritten();
+    for (
+      let at = written - BLOCK;
+      at >= 0 && written - at <= MASTER_TAP_FRAMES - BLOCK;
+      at -= BLOCK
+    ) {
+      const info = this.#blockInfo(at);
+      if (!info) return null;
+      if (contextFrame >= info.frame + BLOCK) return null;
+      if (contextFrame < info.frame) continue;
+      if (info.timeline === null) return null;
+      const inside = contextFrame - info.frame;
+      return inside < info.split ? info.timeline + inside : info.after + (inside - info.split);
+    }
+    return null;
   }
 }
 
 /** Where the taps' rings start in the Taps struct (abi.h) */
-const voiceRingOffset = () => 16 + MASTER_TAP_BLOCKS * 16;
+const voiceRingOffset = () => 16 + MASTER_TAP_BLOCKS * BLOCK_INFO_BYTES;
 const masterRingOffset = () => voiceRingOffset() + VOICE_TAP_FRAMES * 2 * 4;
 
 /**
