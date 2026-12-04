@@ -6,6 +6,7 @@
  * ============================================================================ */
 /* A column: the clip on top and the actions at the bottom stay, the rest scrolls between */
 .inspector-panel {
+  container: inspector / inline-size;
   display: flex;
   flex-direction: column;
   position: fixed;
@@ -290,4 +291,65 @@
   flex: 1;
   color: var(--text-subtle);
   font-size: var(--font-size-2);
+}
+
+/* A wide Inspector (the side panel in Video mode) puts the cards side by side, still in signal
+   order, so a value stays near its name and nothing hides below the fold */
+@container inspector (min-width: 720px) {
+  .inspector-clip__text {
+    flex: 0 1 auto;
+  }
+
+  .inspector-body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas:
+      'strip strip'
+      'clip effects'
+      'clip output';
+    gap: var(--space-3);
+    align-content: start;
+  }
+
+  .inspector-strip {
+    grid-area: strip;
+  }
+
+  .inspector-section {
+    margin-bottom: 0;
+  }
+
+  .inspector-section--clip {
+    grid-area: clip;
+  }
+
+  .inspector-section--effects {
+    grid-area: effects;
+  }
+
+  .inspector-section--output {
+    grid-area: output;
+    align-self: start;
+  }
+
+  /* The count beside the buttons it confirms */
+  .inspector-actions {
+    justify-content: flex-end;
+  }
+
+  .inspector-actions__changes {
+    flex: none;
+    margin-right: var(--space-2);
+  }
+}
+
+@container inspector (min-width: 1100px) {
+  .inspector-body {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: auto auto;
+    grid-template-areas:
+      'strip strip strip'
+      'clip effects output';
+  }
 }

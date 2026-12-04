@@ -195,7 +195,7 @@ export default class InspectorView extends View {
             <div data-ref="waveformContainer" class="inspector-waveform-container surface surface--well surface--tinted"></div>
           </div>
           <!-- In the order the sound goes through: the clip, its effects, where it goes -->
-          <section class="inspector-section surface surface--card" aria-labelledby="inspector-clip-heading">
+          <section class="inspector-section inspector-section--clip surface surface--card" aria-labelledby="inspector-clip-heading">
             <h2 class="inspector-heading" id="inspector-clip-heading">${LABEL.INSPECTOR_CLIP}</h2>
             ${sliderRow('pitch', LABEL.PITCH, { min: -12, max: 12, value: 0, shown: formatPitch(0) })}
             ${sliderRow('speed', LABEL.SPEED, { min: 50, max: 200, value: 100, shown: '100%' })}
@@ -211,14 +211,14 @@ export default class InspectorView extends View {
               ${fadeRow('out', LABEL.FADE_OUT)}
             </div>
           </section>
-          <section class="inspector-section surface surface--card" aria-labelledby="inspector-effects-heading">
+          <section class="inspector-section inspector-section--effects surface surface--card" aria-labelledby="inspector-effects-heading">
             <div class="inspector-heading-row">
               <h2 class="inspector-heading" id="inspector-effects-heading">${LABEL.INSPECTOR_EFFECTS}</h2>
               <span class="inspector-note">${LABEL.INSPECTOR_SIGNAL_ORDER}</span>
             </div>
             <div data-ref="eq"></div>
           </section>
-          <section class="inspector-section surface surface--card" aria-labelledby="inspector-output-heading">
+          <section class="inspector-section inspector-section--output surface surface--card" aria-labelledby="inspector-output-heading">
             <h2 class="inspector-heading" id="inspector-output-heading">${LABEL.INSPECTOR_OUTPUT}</h2>
             ${sliderRow('pan', LABEL.PAN, { min: -100, max: 100, value: 0, shown: LABEL.PAN_CENTER })}
           </section>

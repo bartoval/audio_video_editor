@@ -30,7 +30,7 @@ Rejected along the way: macOS window dots, iOS switches and capsule tabs; fader 
 
 - `npm run lint:css` allows one `backdrop-filter` (`.surface--floating`). In components it counts selectors that restyle a ui class (`uiOverrides`) and materials composed by hand (`rawSurfaces`), and everywhere font sizes written in px or rem (`rawFontSizes`): those budgets may only go down.
 - A component never adds a `::before` to an element with a ringed role (window, floating, card, clip): the ring is drawn there.
-- The Inspector is docked in the side panel, so it is not blurred glass: its sections are cards on the window.
+- The Inspector is docked in the side panel, so it is not blurred glass: its sections are cards on the window, side by side in signal order when it is wide (two from 720 px, three from 1100 px: a container query).
 - Faders need layout: `createFader` wraps the input in its bar, and the value can be typed only where a `$value` is given.
 
 ## Alternatives considered
