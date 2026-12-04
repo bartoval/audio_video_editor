@@ -182,6 +182,19 @@ describe('the import', () => {
     expect(await hasFolder('render-a')).toBe(false);
   });
 
+  it('keeps every channel of a file of more than eight, each as it was', async () => {
+    const file = wav(4800, PROJECT_RATE, 10);
+    const { file: id } = await LocalMedia.importAudio(file, UUID);
+    const { media } = await LocalMedia.audioRecord(UUID, id);
+    const planes = await MediaFiles.readConformed(UUID, id, media.channels);
+    const samples = new Int16Array(await file.slice(44).arrayBuffer());
+
+    expect(media.channels).toBe(10);
+    for (const c of [0, 7, 8, 9]) {
+      expect(planes[c][1234]).toBe(samples[1234 * 10 + c] / 32768);
+    }
+  });
+
   it('refuses a file nothing decodes, and leaves nothing behind', async () => {
     const before = (await LocalMedia.list(UUID)).length;
     const junk = new File([new Uint8Array(4096).fill(7)], 'junk.mp3');
