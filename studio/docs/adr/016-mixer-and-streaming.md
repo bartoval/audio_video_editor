@@ -1,0 +1,147 @@
+# ADR 016 — One mixer in WASM, conformed media, streaming
+
+## Status
+
+Accepted (2026-12-04). Replaces the native graph behind ADR 015's interface; completes ADR 010's step 2 (OPFS); keeps ADR 014's EQ formulas.
+
+## Context
+
+ADR 015 measured the native engine: every node costs about 3 µs per 128-frame block, mostly its own overhead (a clip with EQ, 8 nodes, about 29 µs); the audio thread falls behind near 80 clips with EQ; memory grows 92 MB per 4-minute stereo stem; native summing is not bit-deterministic; Chrome cuts a filter's tail when its source ends; resampling depends on the browser (−67 to −90 dB).
+
+A spike (branch `spike/wasm-mixer`, `studio/dsp/RESULTS.md`) built one mixer in C++ → WASM and measured it on the same machine and Chrome:
+
+| Profile | EQ | Clips | Native µs per clip per block | WASM µs per clip per block | WASM offline, one thread | WASM on the audio thread |
+|---|---|---|---|---|---|---|
+| worst | yes | 20 | 29.0 | 1.79 | 74.5× | 0 late s, 1.9% busy |
+| worst | no | 20 | 11.7 | 0.34 | 395× | 0 late s, 0.6% |
+| worst | yes | 80 | 30.3 (1 late s in 60) | 1.83 | 18.3× | 0 late s, 7.2% |
+| worst | no | 80 | 11.9 | 0.37 | 90.5× | 0 late s, 1.5% |
+| worst | yes | 320 | not run (29.5 GB) | 1.73 | 4.8× | 0 late s, 22–24% |
+| spread | yes | 40 | 264 µs per block | 10.6 µs per block | 251× | 0 late s, 0.9% |
+
+Busy: share of the block's 2.67 ms, mean of 60 s. Every realtime run (headless and headed on the real output, audio in memory or written by a producer worker) had 0 late seconds and 0 underruns. Output bit-identical in Node, Chromium 156, Firefox 159 and a native g++ build; within 1e-6 of the JS reference mixer; EQ within 1.1e-5 dB of `eq.js`. Module: 13.8 KB, no imports but its memory.
+
+## Decision
+
+### 1. Structure
+
+- **One AudioWorklet mixer**, C++ built to WASM, holds the whole plan and mixes every clip: ring or memory source → fades → gain → EQ → pan → sum in a fixed order → buses → master → transport declick → output. A reader worker fills ring buffers in the module's shared memory (section 3). The main thread is out of the audio path: it sends plan changes and transport commands, and reads status.
+- **One instance runs code on that memory, the worklet's** (each instance has its own stack at the same address). The main thread and the reader only write bytes from JS, through single-producer single-consumer structures: one command queue from the main thread, the rings from the reader.
+- **Native stays** for the context, the output and the library player's media element.
+- **ADR 015's interface does not change** for callers: `setMix`, transport, `setPreview`, `listen`, `audition`, `tap`, `status`, `source`, `renderOffline`, `decode`.
+- **The module exports an ABI version**, checked when the engine starts. On a mismatch (a stale cached `.wasm` next to new JS, through the service worker) the engine refuses to start and the app reloads its files.
+- **Cross-origin isolation (COOP/COEP) becomes a hard requirement:** after stage 4 there is no engine without `SharedArrayBuffer`. A page that is not isolated says so plainly instead of playing.
+
+### 2. Media
+
+- **A conformed copy of every audio** in OPFS: PCM float32, interleaved, at the project rate (48 kHz, fixed), made once at import in a worker, in pieces (never the whole file in memory): decode at the file's own rate, resample, write; the peaks are computed in the same pass.
+  - Decoding: WebCodecs through mediabunny (already a dependency) for every container and codec it reads; PCM WAV and AIFF are read by mediabunny itself.
+  - Fallback: a codec the browser's WebCodecs lacks is decoded by `decodeAudioData` on the main thread, in an `OfflineAudioContext` at the file's own rate (no resampling by the browser). That is the one case where a whole file is in memory; it is noted on the import.
+- **The original file is kept** as imported, in OPFS too. Stems and stretch/pitch renders are written conformed directly.
+- **Data safety:** the file is written first, then its record. A blob stored in IndexedDB is deleted only after its OPFS copy is verified (length and hash). Files without a record are cleaned at start.
+- **Reads never take an exclusive lock:** the reader, the export, the audition and a second tab read the same files, through `getFile()` and `slice()`, or read-only sync access handles where the browser has them; which one is decided by measuring in stage 3. Exclusive access is only for the import's writing.
+- **Resampler: r8brain-free-src**, in a second module used only at import.
+  - Its license suits AGPL-3.0, checked: MIT, plus the notice of Takuya Ooura's FFT (`fft4g`, its default FFT), which allows any use without fee. Both notices are kept.
+  - It is adopted only if it passes C4 at −120 dB (THD+N and images, up to 20 kHz, with the `Resampling` test). Otherwise we write our own polyphase windowed sinc.
+  - That module is built with wasi-libc, not freestanding (r8brain needs the C++ library and libm). WASM's arithmetic is the same in every browser, so its output is the same bytes everywhere; it is not necessarily equal to a native build, whose libm differs.
+- **Later:** a WAV already at the project rate is read in place, without a copy; a selectable project rate.
+
+### 3. Rings
+
+- **A ring is a window on a source file, addressed by source frame**, not a stream in play order. Moving a playing clip in time invalidates nothing.
+- **A jump inside the source** (a loop's wrap, a seek) takes a fresh ring from the pool, primed before the jump; the old one is released at the jump. Loops stay sample-exact, without a gap.
+- **Agreement on what a ring holds.** Each ring has a header in shared memory: the source, the first source frame of its window, a generation, and how many frames from that first one are written.
+  - The mixer assigns a ring to a voice: it writes the source, the first frame and a new generation, then publishes the generation (release store).
+  - The reader sees the new generation, fills the window from its first frame, and publishes the frames written (release store).
+  - A voice reads source frame f only if the generation is the one it was given and f lies between the first frame and the frames written. Otherwise the ring is starved (section 4).
+- **The reader follows two playheads**, the timeline's and the audition's, both published by the mixer.
+- **The pool** is sized on the voices sounding together plus those about to: upcoming clips and upcoming loop passes.
+- **Three parameters, measured in stage 3**, from these starting values:
+  - the ring's size: 2^17 frames, 2.7 s, 1 MiB in stereo;
+  - how much is primed before a play starts: 0.5 s per voice;
+  - the low-water mark that makes the reader refill a ring: 1.5 s;
+  - how often the reader wakes: every 10 ms, or at once when a playhead jumps.
+
+### 4. Control
+
+- **Changes are binary commands**, stamped with the frame to apply them at, through a lock-free queue in shared memory: fixed 64-byte records (type, voice or bus index, a 64-bit frame, a payload).
+  - The queue holds 4096 records (256 KiB): a change of every clip of a 320-clip mix fits in one pass.
+  - There is no `postMessage` on the audio path after setup.
+- **Commands apply in atomic groups**, ended by a commit record: an 8-band EQ is never half applied.
+- **A full queue never drops.** The main thread keeps the groups that did not fit, in order, and retries on the next frame.
+- **A whole plan is loaded through a staging area**, swapped in at once at a block's start.
+- **Changes while playing are ramped inside the mixer:** 5 ms linear for gain and pan, a 10 ms crossfade between the old and the new filter for the EQ. Events are sample-accurate (blocks are split).
+- **Previews:** they stay composed in `Engine.js` (mix + overrides); the mixer gets resolved parameters. Listen is a voice flag. Audition is a second transport in the mixer, outside the timeline's.
+- **Transport:**
+  - The mixer starts a play itself, at the first block where the rings of the voices sounding in its first second are primed.
+  - A start has a time limit (2 s to begin with): a source that never becomes ready (a missing or broken file) does not hold the transport. Past the limit the play starts with that voice silent, and `status` reports it.
+  - Loops wrap on the sample.
+  - The mixer publishes the playhead as a 64-bit frame (the spike's int32 overflows after 12.4 h), with the context frame it maps to, for `heardTime()`.
+- **A starved ring:** time goes on; that voice fades out over 4 ms and back in when data returns; `status` reports it.
+- **Taps:** a tapped voice's post-EQ signal and the master go to small rings read by the main thread. The spectrum is a small FFT on the main thread over the tap ring: drawing is not bit-critical. The tests capture from the same rings. Meters (LUFS, true peak) come later, as module code.
+
+### 5. DSP rules
+
+- **Fades by formula, per sample.** This replaces the sampled curves (100 points per second joined by straight lines), up to 7.4e-4 different during a fade. The JS reference mixer moves to the formulas, and the module's goldens are recorded from it (stages below).
+- **The module's own math:** IEEE operations only; biquads and sums in double precision; clips summed in clip-id order; no fast-math, no contraction (`-ffp-contract=off`).
+- **Tails:** in playback they ring until −200 dBFS, then their state is set to exactly zero. States below 1e-30 are zeroed each block, so there are no denormals, which WASM cannot flush.
+- **The export is exactly the requested range** (the project's length by default), never longer: a tail still ringing at its end is faded out by the 4 ms edge rule. An MP4's audio must not outlast its video.
+- **Frames are 64-bit integers.**
+- **Memory is sized to the plan, not to a 4 GB maximum** (large shared reservations can fail on some devices):
+  - a voice's state is about 2.5 KB, 5 KB with its crossfade filter: 1024 voices take 5 MB;
+  - a ring is 1 MiB in stereo, 0.5 MiB in mono;
+  - taps take 2 × 128 KiB, the command queue 256 KiB, the staging area the size of one plan.
+- **What that gives:** spread 40 (8 at once) about 16 MiB; worst 80 about 90 MiB; worst 320 about 340 MiB. The maximum is declared as the need plus 50%.
+- **Outgrowing it.** A shared memory cannot grow past its declared maximum, so the mixer is rebuilt with more memory while stopped. If a plan outgrows it while playing, the extra voices stay silent and `status` reports them.
+
+### 6. Build
+
+- **Compiler:** clang from a pinned wasi-sdk (version and SHA-256 in the build script), freestanding for the mixer: no libc, no WASI.
+- **The built `.wasm` is committed.** CI rebuilds it and compares the bytes; `npm run build:dsp` builds it locally.
+- **Tests:** native tests under ASan and UBSan (the owner installs libasan and libubsan), and Node tests of the `.wasm` in `npm test`.
+
+### 7. Export
+
+The same module, in a Worker with its own memory, reads the conformed files directly: no rings, no `OfflineAudioContext`. It runs on one thread: 18× real time at 80 clips with EQ already beats the target, so there is no parallel export.
+
+## Not decided yet
+
+The plan's binary form leaves room for each, without changing its records:
+
+- **Buses and sends:** a voice's output is a bus index; a send is its own record (source, bus, gain, pre or post).
+- **Automation:** a parameter command already carries a frame and a ramp; automation is a stream of such commands, or a points block in the plan.
+- **Latency compensation:** an insert record has a latency field; the mixer delays the parallel paths.
+- **Dynamics** (compressor, limiter, gate, de-esser): new insert types, numbered after the EQ, with their own parameter blocks.
+
+## Stages
+
+Each stage is usable on its own; the native engine stays until the last.
+
+- **2a. The mixer in the app, behind a developer switch**, its sources still in memory: transport, previews, listen, audition, taps, status.
+  - Decoded audio is copied into the module's memory, so it takes twice today's RAM: for developers only.
+  - Checks: the reference mixer (on the formulas) within 1e-6; a realtime capture bit-identical to the module's offline render; the same bytes in Chromium and Firefox.
+- **2b. Conformed media, OPFS storage and the resampler**, independent of 2a. The license check is done; the C4 check is part of this stage.
+- **3. Reader worker and rings: streaming.** Memory and underruns are measured with the benchmark, also on a slow disk if we can.
+- **4. Export through the module.** The mixer becomes the default and the native graph is removed.
+
+Until stage 4 there are two golden sets side by side, the native engine's and the module's, and a check between the two: within 1e-6 where no fade is under way, within 1e-3 inside fades (formula against sampled curves). Before stage 4:
+
+- a listening pass;
+- WebKit measured (macOS or a container: Playwright's WebKit does not run on this Fedora machine).
+
+## Consequences
+
+- **CPU:** at 80 clips with EQ, the audio thread goes from just over its budget to about 7% of it. Memory follows polyphony, not project length.
+- **Bit-identical output in every browser:** the goldens become the module's, and a browser update no longer changes them.
+- **A second language in the repository**, C++, with its own build and toolchain. The committed `.wasm` keeps the app buildable without it.
+- **Fades sound slightly different** from today's sampled curves (at most 7.4e-4); edge fades and all saved projects get the formula curves.
+- **Storage:** OPFS holds two copies of each import, the original and the conformed one (float32, about 23 MB per stereo minute).
+- **The page must be cross-origin isolated** to play at all, in development, in preview and wherever it is hosted.
+
+## Alternatives considered
+
+- **Keep the native graph** and trim nodes further: ADR 015's fixes are done, and each remaining node still costs about 3 µs. It neither sums deterministically nor keeps a filter's tail.
+- **A worklet in JavaScript:** no compiled toolchain, but no SIMD for the biquads and the browser's `Math` in the coefficients. It gives up the bit-identical output.
+- **Rust instead of C++:** decided against on 2026-12-03. C++ reuses the C and C++ audio libraries (Rubber Band already, r8brain) and has native tests under ASan and UBSan; the spike shows clang alone is enough.
+- **Emscripten:** a runtime and WASI-like imports the mixer does not need; wasi-sdk's clang in freestanding mode produces a 14 KB module with one import.
+- **Parallel export:** not needed at 18× real time, and a second memory per worker.
