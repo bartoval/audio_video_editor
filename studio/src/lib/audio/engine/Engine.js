@@ -29,7 +29,9 @@ import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
  * clock (render quanta late or missed), or the browser reported glitches; `behindMs`: how far the
  * audio clock fell behind since play; `glitches`: underruns the browser reports
  * (`playoutStats`), null where it reports none
- * @typedef {{ overloaded: boolean, behindMs: number, glitches: number | null }} PlaybackLoad
+ * `silenced`: voices of the play under way left silent because their audio was not there (the
+ * WASM mixer, ADR 016)
+ * @typedef {{ overloaded: boolean, behindMs: number, glitches: number | null, silenced?: number }} PlaybackLoad
  */
 
 /** @typedef {{ clips: Record<string, ClipStatus>, playback: PlaybackLoad }} EngineStatus */
@@ -811,9 +813,3 @@ export class AudioEngine {
     this.#listeners.forEach(listener => listener(status));
   }
 }
-
-/**
- * @param {{ loader: AudioLoader }} options
- * @returns {AudioEngine}
- */
-export const createEngine = options => new AudioEngine(options);

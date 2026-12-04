@@ -5,6 +5,13 @@ import { playwright } from '@vitest/browser-playwright';
 const executablePath = process.env.CHROMIUM_PATH;
 
 export default defineConfig({
+  // Cross-origin isolated, as the app: the WASM mixer needs SharedArrayBuffer (ADR 016)
+  server: {
+    headers: {
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'require-corp'
+    }
+  },
   test: {
     browser: {
       enabled: true,

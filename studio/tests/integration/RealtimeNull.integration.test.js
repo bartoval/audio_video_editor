@@ -43,14 +43,27 @@ const LIBRARY = {
 
 /** Audio files the next load may hold back for a while, as a fresh import does */
 let delay = 0;
-const engine = createEngine({
-  loader: {
-    loadFromCache: async id => {
-      if (delay) await wait(delay);
-      return LIBRARY[id] ?? null;
-    }
+const loader = {
+  loadFromCache: async id => {
+    if (delay) await wait(delay);
+    return LIBRARY[id] ?? null;
   }
-});
+};
+/** The native engine (ADR 015) and the WASM mixer (ADR 016), each against its own render */
+const ENGINES = {
+  native: createEngine({ loader }),
+  mixer: createEngine({ loader, mixer: true })
+};
+/** The engine under test */
+let engine = ENGINES.native;
+/** What the engine's realtime play must be to its render: near silence, or the same bits */
+let exact = false;
+
+/** The residual: under -100 dB for the native engine, none at all for the mixer */
+const expectResidual = result => {
+  if (exact) expect(result.peak).toBe(0);
+  else expect(result.residualDb).toBeLessThan(-100);
+};
 
 const project = (clips, suffix = '') => ({
   version: PROJECT_VERSION,
@@ -201,6 +214,7 @@ const measure = async (name, { against, from = 0, seconds, before, run, skipBefo
   const steps = recording.blocks
     .slice(1)
     .map((block, index) => block.frame - recording.blocks[index].frame);
+  name = `${exact ? 'mixer' : 'native'}: ${name}`;
   results[name] = {
     offsetFrames: shift,
     ...residual(recorded, renderedChannels, at, { skip }),
@@ -213,8 +227,10 @@ const measure = async (name, { against, from = 0, seconds, before, run, skipBefo
   return results[name];
 };
 
-describe('realtime null test', { timeout: 30000 }, () => {
+describe.each(Object.keys(ENGINES))('realtime null test: %s', { timeout: 30000 }, kind => {
   beforeAll(async () => {
+    engine = ENGINES[kind];
+    exact = kind === 'mixer';
     // A click: the browser lets the audio context run only after a gesture
     await userEvent.click(document.body);
     engine.setMix(mix(FIXTURE));
@@ -229,7 +245,7 @@ describe('realtime null test', { timeout: 30000 }, () => {
     });
 
     expect(result.offsetFrames).toBe(0);
-    expect(result.residualDb).toBeLessThan(-100);
+    expectResidual(result);
   });
 
   it('plays from inside a fade what the export renders there', async () => {
@@ -241,7 +257,7 @@ describe('realtime null test', { timeout: 30000 }, () => {
     });
 
     expect(result.offsetFrames).toBe(0);
-    expect(result.residualDb).toBeLessThan(-100);
+    expectResidual(result);
   });
 
   it('plays the loop again from its start after the wrap', async () => {
@@ -263,7 +279,7 @@ describe('realtime null test', { timeout: 30000 }, () => {
     });
 
     expect(result.offsetFrames).toBe(0);
-    expect(result.residualDb).toBeLessThan(-100);
+    expectResidual(result);
   });
 
   it('plays a gain change from where it is made', async () => {
@@ -283,7 +299,7 @@ describe('realtime null test', { timeout: 30000 }, () => {
       skipBefore: () => changedAt + RATE / 4
     });
 
-    expect(result.residualDb).toBeLessThan(-100);
+    expectResidual(result);
     engine.setMix(mix(FIXTURE));
   });
 
@@ -302,7 +318,7 @@ describe('realtime null test', { timeout: 30000 }, () => {
     delay = 0;
 
     expect(result.offsetFrames).toBe(0);
-    expect(result.residualDb).toBeLessThan(-100);
+    expectResidual(result);
     await commands.writeFile(
       '.visual/measures/realtime-null.json',
       JSON.stringify(results, null, 2)
