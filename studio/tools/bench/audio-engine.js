@@ -1,7 +1,8 @@
 /**
  * Audio engine benchmark page (ADR 015): synthetic projects of N sources × 4 stems, every clip
- * with a 4-band EQ, played and exported through the real engine. Driven by
- * run-audio-bench.mjs, which calls `loadBench`, `playBench` and `exportBench` on a fresh page.
+ * with a 4-band EQ, played and exported through the app's engine, native or the WASM mixer
+ * (ADR 016). Driven by run-audio-bench.mjs, which calls `loadBench`, `playBench` and
+ * `exportBench` on a fresh page.
  */
 import { createEngine, decode, PROJECT_RATE } from '../../src/lib/audio/engine';
 import { audioContext } from '../../src/lib/audio/engine/context';
@@ -163,32 +164,50 @@ async function pageMemory() {
   return result ? result.bytes : null;
 }
 
-/** The engine and project of the run in progress */
+/** The engine, project and probe of the run in progress */
 let run = null;
 
 /**
  * Load: every clip read and decoded
- * @param {{ profile: 'worst' | 'spread', sources: number, seconds: number, overlap?: number, eq?: boolean }} options
+ * @param {{ profile: 'worst' | 'spread', sources: number, seconds: number, overlap?: number, eq?: boolean, engine?: 'native' | 'mixer' }} options
  */
-window.loadBench = async ({ profile, sources, seconds, overlap = 8, eq = true }) => {
+window.loadBench = async ({
+  profile,
+  sources,
+  seconds,
+  overlap = 8,
+  eq = true,
+  engine: kind = 'native'
+}) => {
   withEq = eq;
+  // Before the engine: the mixer connects to the speakers as soon as it starts
+  const context = audioContext();
+  await context.audioWorklet.addModule(new URL('./probe-worklet.js', import.meta.url));
+  const probe = new AudioWorkletNode(context, 'bench-probe');
+  const silent = context.createGain();
+  silent.gain.value = 0;
+  probe.connect(silent).connect(context.destination);
+  installProbe(context, probe);
+
   const wavs = Object.fromEntries(STEMS.map(stem => [stem, stemWav(stem, seconds)]));
   // Every source decodes its own copy, as distinct library files would
   const engine = createEngine({
-    loader: { loadFromCache: async id => decode(wavs[id.split(':')[1]]) }
+    loader: { loadFromCache: async id => decode(wavs[id.split(':')[1]]) },
+    mixer: kind === 'mixer'
   });
   const project =
     profile === 'spread' ? spread(sources, seconds, overlap) : allAtOnce(sources, seconds);
   const length = Math.max(
     ...Object.values(project.clips).map(clip => clip.start + clip.source.end)
   );
-  run = { engine, project, length };
+  run = { engine, project, length, probe };
 
   const start = performance.now();
   engine.setMix(mix(project));
   const failedClips = await allReady(engine, Object.keys(project.clips));
 
   return {
+    engine: kind,
     profile,
     eq,
     sources,
@@ -203,20 +222,16 @@ window.loadBench = async ({ profile, sources, seconds, overlap = 8, eq = true })
 
 /** Play: the time to the first sound, then how the audio clock keeps up for playSeconds */
 window.playBench = async ({ playSeconds, from = 0 }) => {
-  const { engine } = run;
+  const { engine, probe } = run;
   const context = audioContext();
-  await context.audioWorklet.addModule(new URL('./probe-worklet.js', import.meta.url));
-  const probe = new AudioWorkletNode(context, 'bench-probe');
-  const silent = context.createGain();
-  silent.gain.value = 0;
-  probe.connect(silent).connect(context.destination);
-  installProbe(context, probe);
 
   const ticks = [];
+  // The probe runs from the load on: only the seconds of this play count
+  const playWall = Date.now();
   const firstSound = new Promise(resolve => {
     probe.port.onmessage = ({ data }) => {
       if ('firstSound' in data) resolve(data.firstSound);
-      else ticks.push(data);
+      else if (data.wall >= playWall) ticks.push(data);
     };
   });
 

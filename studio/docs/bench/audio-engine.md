@@ -56,3 +56,24 @@ After B2 a clip without EQ has 4 nodes (source, the fades' gain, its gain, its p
 - **Clips that are not playing cost little.** The spread project's 40 clips, at most 8 at once, cost 0.125 of real time with EQ, about what 8 clips playing all along cost (0.11): Chrome already skips most of the work of silent nodes.
 - **Starting playback** takes about 170 ms everywhere, 80 ms of it the lookahead.
 - **The export** renders on one thread: 3.7× real time for 20 clips with EQ (4.6× after the fixes), below the ≥ 10× target; the spread project reaches 10.1× after them. `OfflineAudioContext` exists only on the main thread, so it cannot be split across cores.
+
+## Through the WASM mixer (ADR 016, stage 2a, 2026-12-04)
+
+`npm run bench:audio -- --engine mixer`: the same profiles through the app's engine with the developer switch on, and through the native engine again in the same session. Same machine and browser.
+
+| Profile | EQ | Clips | Engine | Browser memory | Load | Play to sound | Late seconds | Audio behind | Export (× real time) |
+|---|---|---|---|---|---|---|---|---|---|
+| worst | yes | 20 | native | 2.46 GB | 2.9 s | 116 ms | 0 of 59 | 7 ms | 50.3 s (4.8×) |
+| worst | yes | 20 | mixer | 4.97 GB | 4.1 s | 44 ms | 0 of 59 | −2 ms | 7.3 s (33.0×) |
+| worst | no | 20 | native | 2.46 GB | 2.3 s | 117 ms | 0 of 59 | −3 ms | 22.1 s (10.9×) |
+| worst | no | 20 | mixer | 4.97 GB | 3.9 s | 34 ms | 0 of 59 | −2 ms | 5.0 s (48.2×) |
+| spread | yes | 40 | native | 0.91 GB | 0.6 s | 122 ms | 0 of 59 | 0 ms | 18.2 s (9.7×) |
+| spread | yes | 40 | mixer | 2.10 GB | 2.2 s | 24 ms | 0 of 59 | 8 ms | 1.9 s (92.4×) |
+| spread | no | 40 | native | 0.91 GB | 0.5 s | 126 ms | 0 of 59 | −3 ms | 9.4 s (18.8×) |
+| spread | no | 40 | mixer | 2.10 GB | 2.1 s | 29 ms | 0 of 59 | 8 ms | 1.3 s (137.3×) |
+
+Not run with the mixer: worst 40 (it would hold 11 GB: the decoded audio, the mixer's copy and the export's copy) and worst 80 and over (past the 4 GiB a wasm32 module addresses).
+
+- **Export** 7 to 10 times faster: 33× real time for 20 clips with EQ, 92× for the spread project.
+- **Play to sound** 24–44 ms: the mixer starts at its next block, with no scheduling lookahead.
+- **Memory** is higher in this stage, as the ADR expects: every source is copied into the mixer's memory, and the export copies it again. Loading takes longer for the same reason. Streaming (stage 3) removes both copies.

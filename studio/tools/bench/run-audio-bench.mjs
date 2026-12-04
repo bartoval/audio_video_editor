@@ -7,7 +7,8 @@
  * - spread: a realistic arrangement, 40 sources one after the other, at most 8 at once.
  *
  * Each with the EQ (4 bands with real gain) and without any (--eq on,off), to tell the filters'
- * cost from the fixed cost of a clip's nodes.
+ * cost from the fixed cost of a clip's nodes. Through the native engine, or the WASM mixer with
+ * --engine mixer (ADR 016).
  *
  * Each run loads, plays (60 s) and exports; prints a Markdown table for
  * docs/bench/audio-engine.md. Manual, not in CI.
@@ -16,9 +17,12 @@
  *   npm run bench:audio            both profiles: sizes 5,10,20,40,80 of 240 s; spread 40 × 30 s
  *   npm run bench:audio -- --profiles spread --play 20
  *   npm run bench:audio -- --sizes 5,10 --seconds 60 --play 10 --max-gb 4
+ *   npm run bench:audio -- --engine mixer --sizes 5
  *
- * Runs whose decoded audio would pass --max-gb (default 8) are not run: they would exhaust the
- * machine's memory. Env: BENCH_URL (default http://127.0.0.1:8081/), CHROMIUM_PATH (a browser
+ * Runs whose audio would pass --max-gb (default 8) are not run: they would exhaust the machine's
+ * memory. The mixer holds the decoded audio three times while it exports (decoded, its copy, the
+ * export's copy) and cannot hold more than 4 GiB of it (wasm32): until its sources stream
+ * (stage 3), larger runs are not run. Env: BENCH_URL (default http://127.0.0.1:8081/), CHROMIUM_PATH (a browser
  * binary, e.g. /usr/bin/google-chrome; default: Playwright's Chromium).
  */
 import { randomUUID } from 'node:crypto';
@@ -38,9 +42,12 @@ const { values } = parseArgs({
     overlap: { type: 'string', default: '8' },
     eq: { type: 'string', default: 'on,off' },
     play: { type: 'string', default: '60' },
+    engine: { type: 'string', default: 'native' },
     'max-gb': { type: 'string', default: '8' }
   }
 });
+if (!['native', 'mixer'].includes(values.engine)) throw new Error('--engine: native or mixer');
+const mixer = values.engine === 'mixer';
 const profiles = values.profiles.split(',');
 const eqs = values.eq.split(',').map(value => value === 'on');
 const playSeconds = Number(values.play);
@@ -76,11 +83,15 @@ const layouts = [
     : [])
 ];
 const runs = layouts.flatMap(layout =>
-  eqs.map(eq => ({ ...layout, load: { ...layout.load, eq } }))
+  eqs.map(eq => ({ ...layout, load: { ...layout.load, eq, engine: values.engine } }))
 );
 
 /** Decoded stereo float32 at 48 kHz */
 const decodedBytes = run => run.clips * run.load.seconds * 48000 * 2 * 4;
+/** What the machine holds of it at most */
+const heldBytes = run => decodedBytes(run) * (mixer ? 3 : 1);
+/** The mixer's memory, wasm32 */
+const MIXER_MAX = 4 * 2 ** 30;
 const gb = bytes => (bytes == null ? 'n/a' : `${(bytes / 1e9).toFixed(2)} GB`);
 const ms = value => (value == null ? 'n/a' : `${Math.round(value)} ms`);
 const s = value => (value == null ? 'n/a' : `${(value / 1000).toFixed(1)} s`);
@@ -124,9 +135,17 @@ const rows = [];
 let browserVersion = '';
 
 for (const run of runs) {
-  if (decodedBytes(run) > maxBytes) {
-    rows.push({ run, skipped: `not run: needs ${gb(decodedBytes(run))} decoded` });
-    console.log(`${name(run)}: skipped (${gb(decodedBytes(run))} > --max-gb)`);
+  if (mixer && decodedBytes(run) > MIXER_MAX) {
+    rows.push({
+      run,
+      skipped: `not run: ${gb(decodedBytes(run))} decoded, past the mixer's 4 GiB`
+    });
+    console.log(`${name(run)}: skipped (past the mixer's 4 GiB)`);
+    continue;
+  }
+  if (heldBytes(run) > maxBytes) {
+    rows.push({ run, skipped: `not run: needs ${gb(heldBytes(run))} of memory` });
+    console.log(`${name(run)}: skipped (${gb(heldBytes(run))} > --max-gb)`);
     continue;
   }
 
@@ -166,7 +185,7 @@ for (const run of runs) {
 console.log(
   `\nMachine: ${os.cpus()[0].model}, ${os.cpus().length} threads, ${gb(os.totalmem())} RAM, ${os.type()} ${os.release()}`
 );
-console.log(`Browser: ${browserVersion}; ${playSeconds} s of playback\n`);
+console.log(`Browser: ${browserVersion}; ${values.engine} engine; ${playSeconds} s of playback\n`);
 console.log(
   '| Profile | EQ | Clips | Length | Decoded audio | Browser memory | Load | Play to sound | Late seconds | Audio behind | Export (× real time) |'
 );
