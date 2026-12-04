@@ -395,7 +395,7 @@ export default class InspectorPresenter {
         gain: 100,
         pan: 0,
         fades: null,
-        trackInfo: null
+        duration: 0
       });
       batch(() => {
         this.#shownClipId.set(null);
@@ -424,12 +424,7 @@ export default class InspectorPresenter {
       gain: Math.round((draft.gain ?? zone.getGain?.() ?? 1) * 100),
       pan: Math.round((draft.pan ?? zone.getPan?.() ?? 0) * 100),
       fades,
-      trackInfo: {
-        label: zone.getLabel?.() ?? 'Unknown',
-        duration: zone.getDuration?.() ?? 0,
-        start: zone.getStart?.() ?? 0,
-        end: zone.getEnd?.() ?? 0
-      }
+      duration: zone.getDuration?.() ?? 0
     });
 
     this.#view?.setWaveformDuration(zone.getDuration?.() ?? 0);

@@ -54,16 +54,6 @@
   display: none;
 }
 
-.inspector-panel--docked .inspector-body {
-  padding: var(--space-4) var(--space-1);
-}
-
-.inspector-panel--docked .inspector-clip,
-.inspector-panel--docked .inspector-hearing,
-.inspector-panel--docked .inspector-actions {
-  padding-inline: var(--space-1);
-}
-
 .inspector-header {
   display: flex;
   align-items: center;
@@ -218,7 +208,7 @@
 /* A setting: its name, the control, the value; the columns line up down the panel */
 .inspector-field {
   display: grid;
-  grid-template-columns: 88px minmax(0, 1fr) 48px;
+  grid-template-columns: 96px minmax(0, 1fr) 72px;
   align-items: center;
   gap: var(--space-2);
   min-height: 30px;
@@ -247,6 +237,42 @@
   font-family: var(--font-mono);
   font-size: var(--font-size-2);
   text-align: right;
+}
+
+/* The fades in one line, a row that opens their fields */
+.inspector-fades-toggle {
+  width: 100%;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.inspector-fades-toggle:disabled {
+  cursor: default;
+}
+
+.inspector-fades-summary {
+  overflow: hidden;
+  color: var(--text-subtle);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.inspector-fades-chevron {
+  justify-self: end;
+  color: var(--text-faint);
+  font-size: var(--font-size-1);
+  transition: transform var(--motion-fast) var(--ease-enter);
+}
+
+.inspector-fades-toggle[aria-expanded='true'] .inspector-fades-chevron {
+  transform: rotate(90deg);
 }
 
 /* Fade length (seconds) and curve, across the control and value columns */
@@ -283,38 +309,5 @@
 .inspector-actions__changes {
   flex: 1;
   color: var(--text-subtle);
-  font-size: var(--font-size-2);
-}
-
-/* The name of a detail, then its value right beside it: read across without a jump */
-.inspector-info-row {
-  display: grid;
-  grid-template-columns: 72px 1fr;
-  gap: var(--space-3);
-  align-items: baseline;
-  margin-bottom: var(--space-2);
-}
-
-.inspector-info-row:last-child {
-  margin-bottom: 0;
-}
-
-.inspector-info-label {
-  color: var(--text-faint);
-  font-size: var(--font-size-2);
-}
-
-.inspector-info-value {
-  color: var(--text-default);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-2);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.inspector-info-value code {
-  color: var(--accent-text);
   font-size: var(--font-size-2);
 }

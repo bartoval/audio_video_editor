@@ -271,7 +271,9 @@ describe('createEqView', () => {
   });
 
   it('is a slot that opens and closes, with what it does and a dot when changed', () => {
-    expect(ref('toggle').getAttribute('aria-expanded')).toBe('true');
+    // Closed at first: what it does is in its head
+    expect(ref('toggle').getAttribute('aria-expanded')).toBe('false');
+    expect(ref('body').hidden).toBe(true);
     expect(ref('summary').textContent).toBe(LABEL.EQ_SUMMARY_FLAT);
     expect(ref('changed').hidden).toBe(true);
 
@@ -284,13 +286,13 @@ describe('createEqView', () => {
     expect(ref('changed').hidden).toBe(false);
 
     ref('toggle').click();
-    expect(ref('toggle').getAttribute('aria-expanded')).toBe('false');
+    expect(ref('toggle').getAttribute('aria-expanded')).toBe('true');
+    expect(ref('body').hidden).toBe(false);
+
+    ref('toggle').click();
     expect(ref('body').hidden).toBe(true);
     // Closed, it still says what it does
     expect(ref('summary').textContent).toBe(LABEL.EQ_SUMMARY_BANDS(1));
-
-    ref('toggle').click();
-    expect(ref('body').hidden).toBe(false);
   });
 
   it('draws what plays under the curve only while something plays', async () => {

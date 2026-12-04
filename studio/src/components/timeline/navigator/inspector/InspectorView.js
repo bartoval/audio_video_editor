@@ -1,9 +1,30 @@
-import { View, formatDuration } from '../../../../lib';
+import { View } from '../../../../lib';
 import { createTabs, createWaveform, icon, setIcon, startDrag } from '../../../../ui';
 import { LABEL } from '../../../../config/constants';
 
 /** Seconds as the fade fields show them */
 const formatSeconds = seconds => String(Math.round(seconds * 100) / 100);
+
+/** Semitones, signed: "+3 st" */
+const formatPitch = value => `${Number(value) > 0 ? '+' : ''}${value} st`;
+
+/**
+ * The fades in one line, for the row that opens them: "in 0.5 s smooth · out 1.2 s linear";
+ * a side without a fade is left out
+ * @param {{ fadeIn?: number, fadeOut?: number, fadeInCurve?: string, fadeOutCurve?: string } | null} fades
+ */
+const summarizeFades = fades => {
+  const side = (/** @type {string} */ name, length = 0, curve = 'log') =>
+    length > 0
+      ? `${name} ${formatSeconds(length)} s ${LABEL.FADE_CURVES[curve].toLowerCase()}`
+      : '';
+  const sides = [
+    side('in', fades?.fadeIn, fades?.fadeInCurve),
+    side('out', fades?.fadeOut, fades?.fadeOutCurve)
+  ].filter(Boolean);
+
+  return sides.length > 0 ? sides.join(' · ') : LABEL.INSPECTOR_NO_FADES;
+};
 
 /**
  * A dot after a field's name while its value is not the project's: a change not applied yet
@@ -70,7 +91,9 @@ export default class InspectorView extends View {
   #$fadeInCurve = null;
   #$fadeOut = null;
   #$fadeOutCurve = null;
-  #$trackInfo = null;
+  #$fadesToggle = null;
+  #$fadesSummary = null;
+  #$fades = null;
   #$clipName = null;
   #$clipSource = null;
   #$eq = null;
@@ -159,11 +182,19 @@ export default class InspectorView extends View {
           <!-- In the order the sound goes through: the clip, its effects, where it goes -->
           <section class="inspector-section" aria-labelledby="inspector-clip-heading">
             <h2 class="inspector-heading" id="inspector-clip-heading">${LABEL.INSPECTOR_CLIP}</h2>
-            ${sliderRow('pitch', LABEL.PITCH, { min: -12, max: 12, value: 0, shown: '0' })}
+            ${sliderRow('pitch', LABEL.PITCH, { min: -12, max: 12, value: 0, shown: formatPitch(0) })}
             ${sliderRow('speed', LABEL.SPEED, { min: 50, max: 200, value: 100, shown: '100%' })}
             ${sliderRow('gain', LABEL.VOLUME, { min: 0, max: 100, value: 100, shown: '100%' })}
-            ${fadeRow('in', LABEL.FADE_IN)}
-            ${fadeRow('out', LABEL.FADE_OUT)}
+            <!-- Closed, the fades read as one line; open, each has its length and curve -->
+            <button type="button" class="inspector-field inspector-fades-toggle" data-ref="fadesToggle" aria-expanded="false" aria-controls="inspector-fades" disabled>
+              <span class="inspector-field__label">${LABEL.FADES}${changedDot('fades')}</span>
+              <span class="inspector-fades-summary" data-ref="fadesSummary">${LABEL.INSPECTOR_NO_FADES}</span>
+              <span class="inspector-fades-chevron">${icon('chevron-right')}</span>
+            </button>
+            <div class="inspector-fades" id="inspector-fades" data-ref="fades" hidden>
+              ${fadeRow('in', LABEL.FADE_IN)}
+              ${fadeRow('out', LABEL.FADE_OUT)}
+            </div>
           </section>
           <section class="inspector-section" aria-labelledby="inspector-effects-heading">
             <div class="inspector-heading-row">
@@ -176,7 +207,6 @@ export default class InspectorView extends View {
             <h2 class="inspector-heading" id="inspector-output-heading">${LABEL.INSPECTOR_OUTPUT}</h2>
             ${sliderRow('pan', LABEL.PAN, { min: -100, max: 100, value: 0, shown: LABEL.PAN_CENTER })}
           </section>
-          <div class="inspector-section" data-ref="trackInfo"></div>
         </div>
         <!-- Every change of the clip, the EQ's too, is kept or dropped here -->
         <div class="inspector-actions" data-ref="actions">
@@ -215,10 +245,11 @@ export default class InspectorView extends View {
     this.#$fadeInCurve = this.#$panel.querySelector('[data-ref="fadeInCurve"]');
     this.#$fadeOut = this.#$panel.querySelector('[data-ref="fadeOut"]');
     this.#$fadeOutCurve = this.#$panel.querySelector('[data-ref="fadeOutCurve"]');
-    this.#$trackInfo = this.#$panel.querySelector('[data-ref="trackInfo"]');
+    this.#$fadesToggle = this.#$panel.querySelector('[data-ref="fadesToggle"]');
+    this.#$fadesSummary = this.#$panel.querySelector('[data-ref="fadesSummary"]');
+    this.#$fades = this.#$panel.querySelector('[data-ref="fades"]');
     this.#$clipName = this.#$panel.querySelector('[data-ref="clipName"]');
     this.#$clipSource = this.#$panel.querySelector('[data-ref="clipSource"]');
-    this.#$trackInfo.replaceChildren(this.#createTrackInfo(null));
     this.#$eq = this.#$panel.querySelector('[data-ref="eq"]');
     this.#$playBtn = this.#$panel.querySelector('[data-ref="playBtn"]');
     this.#$applyBtn = this.#$panel.querySelector('[data-ref="applyBtn"]');
@@ -260,6 +291,7 @@ export default class InspectorView extends View {
     this.#$playBtn.addEventListener('click', this.#handlePlayClick);
     this.#$applyBtn.addEventListener('click', this.#handleApply);
     this.#$cancelBtn.addEventListener('click', this.#handleCancel);
+    this.#$fadesToggle.addEventListener('click', this.#handleFadesToggle);
 
     if (!this.#isDocked) {
       this.#$header.addEventListener('pointerdown', this.#handleDragStart);
@@ -280,6 +312,7 @@ export default class InspectorView extends View {
     this.#$playBtn?.removeEventListener('click', this.#handlePlayClick);
     this.#$applyBtn?.removeEventListener('click', this.#handleApply);
     this.#$cancelBtn?.removeEventListener('click', this.#handleCancel);
+    this.#$fadesToggle?.removeEventListener('click', this.#handleFadesToggle);
     this.#$header?.removeEventListener('pointerdown', this.#handleDragStart);
     this.#cancelDrag?.();
 
@@ -331,7 +364,7 @@ export default class InspectorView extends View {
       gain,
       pan,
       fades,
-      trackInfo,
+      duration = 0,
       clip
     } = state;
     this.#hasSelection = hasSelection;
@@ -347,12 +380,14 @@ export default class InspectorView extends View {
     this.#$fadeInCurve.disabled = !hasSelection;
     this.#$fadeOut.disabled = !hasSelection;
     this.#$fadeOutCurve.disabled = !hasSelection;
+    this.#$fadesToggle.disabled = !hasSelection;
     this.#$playBtn.disabled = !hasSelection;
     // Changes not kept yet: keep them, or drop them. Always in place, so nothing moves
     this.#$applyBtn.disabled = changes === 0;
     this.#$cancelBtn.disabled = changes === 0;
     this.#$changes.textContent = LABEL.INSPECTOR_CHANGES(changes);
-    this.#$changedDots.forEach($dot => ($dot.hidden = !changed[$dot.dataset.changed]));
+    const marked = { ...changed, fades: changed.fadeIn || changed.fadeOut };
+    this.#$changedDots.forEach($dot => ($dot.hidden = !marked[$dot.dataset.changed]));
     // Before and After sound the same until something changes
     this.#hear.setDisabled('before', changes === 0);
     this.#hear.setDisabled('after', changes === 0);
@@ -367,7 +402,7 @@ export default class InspectorView extends View {
           : LABEL.INSPECTOR_HEARING_AFTER;
 
     this.#$pitchInput.value = pitch;
-    this.#$pitchValue.textContent = pitch;
+    this.#$pitchValue.textContent = formatPitch(pitch);
 
     this.#$speedInput.value = speed;
     this.#$speedValue.textContent = `${speed}%`;
@@ -382,17 +417,14 @@ export default class InspectorView extends View {
     this.#$fadeOut.value = formatSeconds(fades?.fadeOut ?? 0);
     this.#$fadeInCurve.value = fades?.fadeInCurve ?? 'log';
     this.#$fadeOutCurve.value = fades?.fadeOutCurve ?? 'log';
+    this.#$fadesSummary.textContent = summarizeFades(fades);
     // Together the fades fit in the clip: each can take what the other leaves
-    const length = trackInfo?.duration ?? 0;
-    this.#$fadeIn.max = formatSeconds(Math.max(0, length - (fades?.fadeOut ?? 0)));
-    this.#$fadeOut.max = formatSeconds(Math.max(0, length - (fades?.fadeIn ?? 0)));
-
-    // The same rows with or without a clip, so nothing moves
-    this.#$trackInfo.replaceChildren(this.#createTrackInfo(trackInfo));
+    this.#$fadeIn.max = formatSeconds(Math.max(0, duration - (fades?.fadeOut ?? 0)));
+    this.#$fadeOut.max = formatSeconds(Math.max(0, duration - (fades?.fadeIn ?? 0)));
   }
 
   setPitchValue(value) {
-    this.#$pitchValue.textContent = value;
+    this.#$pitchValue.textContent = formatPitch(value);
   }
 
   setPlayState(isPlaying) {
@@ -472,6 +504,13 @@ export default class InspectorView extends View {
     }
   };
 
+  /** Opening the fades changes nothing of the clip: it is the view's own */
+  #handleFadesToggle = () => {
+    const open = this.#$fadesToggle.getAttribute('aria-expanded') !== 'true';
+    this.#$fadesToggle.setAttribute('aria-expanded', String(open));
+    this.#$fades.hidden = !open;
+  };
+
   #handlePlayClick = () => {
     this.#onPlayClick();
   };
@@ -538,37 +577,5 @@ export default class InspectorView extends View {
     if (pan < 0) return LABEL.PAN_LEFT(Math.abs(Math.round(pan * 100)));
 
     return LABEL.PAN_RIGHT(Math.round(pan * 100));
-  }
-
-  /** @param {{ duration: number, start: number, end: number } | null} info */
-  #createTrackInfo(info) {
-    const none = '—';
-    const time = (/** @type {number | undefined} */ seconds) =>
-      info ? formatDuration(seconds ?? 0) : none;
-    const $fragment = document.createDocumentFragment();
-
-    $fragment.appendChild(this.#createInfoRow(LABEL.CLIP_DURATION, time(info?.duration), 'code'));
-    $fragment.appendChild(this.#createInfoRow(LABEL.CLIP_START, time(info?.start), 'code'));
-    $fragment.appendChild(this.#createInfoRow(LABEL.CLIP_END, time(info?.end), 'code'));
-
-    return $fragment;
-  }
-
-  #createInfoRow(labelText, valueText, valueTag = 'span') {
-    const $row = document.createElement('div');
-    $row.className = 'inspector-info-row';
-
-    const $label = document.createElement('span');
-    $label.className = 'inspector-info-label';
-    $label.textContent = labelText;
-
-    const $value = document.createElement(valueTag);
-    $value.className = 'inspector-info-value';
-    $value.textContent = valueText;
-
-    $row.appendChild($label);
-    $row.appendChild($value);
-
-    return $row;
   }
 }

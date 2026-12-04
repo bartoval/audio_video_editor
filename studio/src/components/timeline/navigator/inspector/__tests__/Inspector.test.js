@@ -267,7 +267,7 @@ describe('Inspector', () => {
       const $gainValue = document.querySelector('[data-ref="gainValue"]');
 
       expect($pitch.value).toBe('3');
-      expect($pitchValue.textContent).toBe('3');
+      expect($pitchValue.textContent).toBe('+3 st');
       expect($speed.value).toBe('125'); // 1/0.8 * 100 = 125
       expect($speedValue.textContent).toBe('125%');
       expect($gain.value).toBe('80');
@@ -290,14 +290,24 @@ describe('Inspector', () => {
       await vi.waitFor(() => expect($source()).toBe('take 3.wav · 00:10.000–00:30.000'));
     });
 
-    it('keeps the details in place without a selection, empty', () => {
-      const mockContainer = { getSelected: () => null };
+    it('shows the fades in one line, a row that opens their fields', () => {
+      const $toggle = document.querySelector('[data-ref="fadesToggle"]');
+      const $summary = document.querySelector('[data-ref="fadesSummary"]');
+      inspector.set({ getSelected: () => null });
+      expect($toggle.disabled).toBe(true);
 
-      inspector.set(mockContainer);
+      const zone = createMockZone({
+        getFades: () => ({ fadeIn: 0.5, fadeOut: 1.2, fadeInCurve: 'log', fadeOutCurve: 'linear' })
+      });
+      inspector.set({ getSelected: () => zone });
 
-      const $trackInfo = document.querySelector('[data-ref="trackInfo"]');
-      expect($trackInfo.querySelectorAll('.inspector-info-row')).toHaveLength(3);
-      expect($trackInfo.textContent).toContain('—');
+      expect($summary.textContent).toBe('in 0.5 s smooth · out 1.2 s linear');
+      expect(document.querySelector('[data-ref="fades"]').hidden).toBe(true);
+
+      $toggle.click();
+      expect($toggle.getAttribute('aria-expanded')).toBe('true');
+      expect(document.querySelector('[data-ref="fades"]').hidden).toBe(false);
+      expect(document.querySelector('[data-ref="fadeIn"]').value).toBe('0.5');
     });
   });
 
@@ -383,6 +393,7 @@ describe('Inspector', () => {
       expect(dot('pitch').hidden).toBe(false);
       expect(dot('pan').hidden).toBe(false);
       expect(dot('fadeIn').hidden).toBe(false);
+      expect(dot('fades').hidden).toBe(false);
       expect(dot('gain').hidden).toBe(true);
       expect($changes.textContent).toBe(LABEL.INSPECTOR_CHANGES(3));
 
@@ -459,7 +470,7 @@ describe('Inspector', () => {
 
       fireEvent.input($pitch, { target: { value: '-3' } });
 
-      expect($pitchValue.textContent).toBe('-3');
+      expect($pitchValue.textContent).toBe('-3 st');
     });
 
     it('displays speed as percentage', () => {
@@ -523,14 +534,15 @@ describe('Inspector', () => {
     });
 
     it('updates when the selected clip finishes rendering, with no other change', () => {
-      const $info = () => document.querySelector('[data-ref="trackInfo"]').textContent;
+      // A fade can be as long as the clip
+      const $fadeIn = () => document.querySelector('[data-ref="fadeIn"]');
       zone.getDuration.mockReturnValue(13);
 
       EventService.emitLocal(EVENT.CLIP_AUDIO_CHANGED, { clip: createMockZone() });
-      expect($info()).not.toContain('00:13');
+      expect($fadeIn().max).toBe('20');
 
       EventService.emitLocal(EVENT.CLIP_AUDIO_CHANGED, { clip: zone });
-      expect($info()).toContain('00:13');
+      expect($fadeIn().max).toBe('13');
     });
 
     it('pausing keeps the position and playing resumes from it', async () => {

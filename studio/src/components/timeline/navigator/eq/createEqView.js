@@ -40,8 +40,8 @@ export const summarizeEq = ({ on, bands }) => {
 
 /**
  * The clip's EQ in the Inspector, as an effect slot (ADR 017): a head with its name, a dot
- * when changed, a summary and its on switch; opened, Reset, the curve and the selected
- * band's values. Without a clip it stays in place, disabled, so nothing moves.
+ * when changed, a summary and its on switch; opened (closed at first, so the Inspector reads
+ * at a glance), Reset, the curve and the selected band's values. Without a clip it stays in place, disabled, so nothing moves.
  * @param {HTMLElement} $parent
  * @param {EqViewOptions} options
  */
@@ -52,7 +52,7 @@ export function createEqView($parent, options) {
   el.setAttribute('aria-label', LABEL.EQ_TITLE);
   el.innerHTML = `
     <div class="eq__header">
-      <button type="button" class="eq__toggle" data-ref="toggle" aria-expanded="true" aria-controls="eq-body">
+      <button type="button" class="eq__toggle" data-ref="toggle" aria-expanded="false" aria-controls="eq-body">
         <span class="eq__chevron">${icon('chevron-right')}</span>
         <span class="eq__title">${LABEL.EQ_TITLE}</span>
         <span class="eq__changed" data-ref="changed" role="img" aria-label="${LABEL.CHANGED}" hidden></span>
@@ -60,7 +60,7 @@ export function createEqView($parent, options) {
       </button>
       <input type="checkbox" class="switch" data-ref="on" aria-label="${LABEL.EQ_ON}">
     </div>
-    <div class="eq__body" id="eq-body" data-ref="body">
+    <div class="eq__body" id="eq-body" data-ref="body" hidden>
       <div class="eq__actions">
         <button type="button" class="button button--sm button--ghost" data-ref="reset">${LABEL.EQ_RESET}</button>
       </div>
@@ -84,7 +84,6 @@ export function createEqView($parent, options) {
     el.classList.toggle('is-open', open);
     $body.hidden = !open;
   };
-  el.classList.add('is-open');
 
   $toggle.addEventListener('click', handleToggle);
   $on.addEventListener('change', options.onBypass);
