@@ -13,10 +13,10 @@ What a user does end to end in a Production project, and whether the design cove
 | | R2 | Sibilance (de-esser) | ✔ | |
 | | R3 | Clicks and hum | ✔ | |
 | | R4 | Spectral repair (a cough, a phone) | ✔ | |
-| Mix | X1 | Separate stems and balance them | ◐ | where the stems land (aligned, one bus each) |
+| Mix | X1 | Separate stems and balance them | ✔ | |
 | | X2 | EQ and dynamics on a clip | ✔ | |
 | | X3 | Fix one moment | ✔ | |
-| | X4 | A shared reverb (send and return) | ◐ | creating a send and a return bus |
+| | X4 | A shared reverb (send and return) | ✔ | |
 | | X5 | Automation | ◐ | drawing and editing points |
 | Mastering | MA1 | The Master chain (EQ, compressor, limiter) | ✖ | |
 | | MA2 | Compare with a reference | ◐ | loading the reference behind Ref |

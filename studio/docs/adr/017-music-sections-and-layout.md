@@ -63,6 +63,8 @@ The rest of this ADR describes Production. Recording and MIDI come later, also i
 - A drawer under the timeline, closed by default, opened from the transport. One strip per bus, then Master.
 - Stems placed from one separation get one bus each (Vocals, Drums, Bass, Other); pieces cut from a stem stay in its bus. Any clip's output is its **To:** field in the Inspector, Master by default.
 - Buses, outputs and sends are those of ADR 015's mix. The limiter lives on Master.
+- **Separating stems** shows its progress on the clip while work goes on. The stems land aligned with the original, one row and one bus each; the original stays, muted, on the row above as the reference (Solo compares it with the stems' mix). Advanced adds a **Residual** stem: the original minus the sum of the stems, so nothing the separation missed is lost.
+- **Sends** come from a clip or a bus: **+ Send** in the Inspector's Output picks a return bus, or **New return** (Reverb, Delay) creates the return bus, its effect and a send at −12 dB in one step. The send level is in the Inspector and, in Advanced, in the strip; pre or post fader is Advanced. Return buses sit before Master in the Mixer.
 
 ### 4. Montage: transitions and loudness
 
