@@ -5,7 +5,8 @@ vi.mock('../../audioEngine', () => ({
   default: {
     play: vi.fn(),
     pause: vi.fn(),
-    stop: vi.fn()
+    stop: vi.fn(),
+    setLoop: vi.fn(() => false)
   }
 }));
 
@@ -429,6 +430,50 @@ describe('PlaybackCommands', () => {
       // Paused at the loop's start: it starts again with the first sound heard
       expect(mockVideo.stop).toHaveBeenCalledWith(10);
       expect(mockNavigator.moveTo).toHaveBeenCalledWith(10);
+    });
+
+    it('tells the engine the loop, and makes it itself when the engine does not wrap', () => {
+      PlaybackCommands.updateFrame(50);
+
+      expect(audioEngine.setLoop).toHaveBeenCalledTimes(1);
+      expect(audioEngine.setLoop).toHaveBeenCalledWith({ start: 10, end: 80 });
+
+      // Told once, until it changes
+      PlaybackCommands.updateFrame(51);
+      expect(audioEngine.setLoop).toHaveBeenCalledTimes(1);
+      playbackStore.getState.mockReturnValue({
+        timeSlice: { start: 10, end: 80 },
+        isLoopEnabled: false
+      });
+      PlaybackCommands.updateFrame(52);
+      expect(audioEngine.setLoop).toHaveBeenLastCalledWith(null);
+    });
+
+    it('leaves the loop to an engine that wraps by itself: no pause, no play at its end', () => {
+      audioEngine.setLoop.mockReturnValue(true);
+      PlaybackCommands.registerVideo(mockVideo);
+      PlaybackCommands.registerNavigator(mockNavigator);
+
+      PlaybackCommands.updateFrame(50);
+      PlaybackCommands.updateFrame(85);
+      // The clock follows what is heard: after the wrap it is back in the loop
+      PlaybackCommands.updateFrame(10.01);
+
+      expect(audioEngine.pause).not.toHaveBeenCalled();
+      expect(audioEngine.play).not.toHaveBeenCalled();
+      expect(mockVideo.stop).not.toHaveBeenCalled();
+      expect(mockNavigator.updateFrame).toHaveBeenLastCalledWith(10.01);
+      audioEngine.setLoop.mockReturnValue(false);
+    });
+
+    it('does not tell the engine a loop that ends with the timeline', () => {
+      playbackStore.getState.mockReturnValue({
+        timeSlice: { start: 10, end: 99.9 },
+        isLoopEnabled: true
+      });
+      PlaybackCommands.updateFrame(50);
+
+      expect(audioEngine.setLoop).not.toHaveBeenCalled();
     });
 
     it('does not loop when time is near duration end', () => {

@@ -114,6 +114,26 @@ describe('MasterClock', () => {
       MasterClock.tick(1100);
       expect(video.play).toHaveBeenCalled();
     });
+
+    it('takes the picture back with the sound when the engine loops', () => {
+      const video = { ...mockVideoElement, paused: false, currentTime: 0 };
+      MasterClock.registerVideo(video);
+      heard = 19.99;
+      MasterClock.tick(1100);
+      video.currentTime = 19.99;
+
+      // The loop's wrap, heard: back at its start
+      heard = 12.004;
+      MasterClock.tick(1116);
+      expect(MasterClock.getTime()).toBe(12.004);
+      expect(video.currentTime).toBe(12.004);
+
+      // The clock's own jitter moves nothing
+      video.currentTime = 12.02;
+      heard = 12.015;
+      MasterClock.tick(1132);
+      expect(video.currentTime).toBe(12.02);
+    });
   });
 
   describe('time queries', () => {

@@ -41,7 +41,7 @@ const QUEUE_HEADER = 64;
 export const VOICE_TAP_FRAMES = 1 << 13;
 export const MASTER_TAP_FRAMES = 1 << 15;
 const MASTER_TAP_BLOCKS = MASTER_TAP_FRAMES / BLOCK;
-/** A block's entry in the master tap: context, timeline, after (int64), split (int32) */
+/** A block's entry in the master tap: context, timeline, after (int64), split, play (int32) */
 const BLOCK_INFO_BYTES = 32;
 /** The rings (abi.h): a 64-byte head (count, samples, wake), then a 64-byte header per ring */
 export const RINGS_HEAD = 64;
@@ -533,7 +533,8 @@ export class MixerLink {
       frame: Number(view.getBigInt64(0, true)),
       timeline: view.getBigInt64(8, true),
       after: Number(view.getBigInt64(16, true)),
-      split: view.getInt32(24, true)
+      split: view.getInt32(24, true),
+      play: view.getInt32(28, true)
     };
     // The mixer writes the block after the last one published into the slot of the oldest
     if (this.masterWritten() - at > MASTER_TAP_FRAMES - BLOCK) return null;
@@ -570,12 +571,13 @@ export class MixerLink {
 
   /**
    * The timeline frame heard at a context frame, through the blocks the mixer published: exact
-   * across a loop's wrap and a seek. Null while that frame was not playing, or is not in the
-   * last blocks.
+   * across a loop's wrap and a seek. Null while that frame was not playing (or played for
+   * another play than `play`), or is not in the last blocks.
    * @param {number} contextFrame - may be fractional
+   * @param {number} [play] - the id given with the PLAY record
    * @returns {number | null}
    */
-  timelineAt(contextFrame) {
+  timelineAt(contextFrame, play) {
     const written = this.masterWritten();
     for (
       let at = written - BLOCK;
@@ -586,7 +588,7 @@ export class MixerLink {
       if (!info) return null;
       if (contextFrame >= info.frame + BLOCK) return null;
       if (contextFrame < info.frame) continue;
-      if (info.timeline === null) return null;
+      if (info.timeline === null || (play !== undefined && info.play !== play)) return null;
       const inside = contextFrame - info.frame;
       return inside < info.split ? info.timeline + inside : info.after + (inside - info.split);
     }

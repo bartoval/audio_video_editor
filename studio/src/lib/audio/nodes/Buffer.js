@@ -14,6 +14,8 @@ import { renderId } from '../renderId';
  * @property {(id: string, buffer: AudioBuffer) => Promise<unknown>} [saveRender]
  * @property {(idTrack: string, start: number, end: number | undefined) => Promise<AudioBuffer|null>} [loadRegion]
  *   a region of a file, in seconds, read alone; null when it cannot be
+ * @property {(idTrack: string) => Promise<{ uuid: string, id: string, channels: number, frames: number } | null>} [describe]
+ *   where a file's conformed copy is, for the mixer's reader (ADR 016); null: not on this device
  */
 
 /**

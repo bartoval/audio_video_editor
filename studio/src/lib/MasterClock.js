@@ -5,6 +5,8 @@ import { PLAYBACK } from '../config/ui';
 
 const { SYNC_THRESHOLD_MS } = PLAYBACK;
 const { SYNC_CHECK_INTERVAL } = TIMING;
+/** A heard time this much earlier than the last is a jump back (a loop's wrap), not jitter, s */
+const LOOP_BACK = 0.05;
 
 /**
  * MasterClock - the one owner of playback time, playing state and length (ADR 008).
@@ -193,6 +195,11 @@ class MasterClock {
       // Nothing is heard yet: nothing moves
       if (heard === null) {
         return dt;
+      }
+
+      // The sound went back (the engine looped): the picture follows at once
+      if (heard < this.#time - LOOP_BACK && this.#videoElement) {
+        this.#videoElement.currentTime = heard;
       }
 
       this.#time = heard;

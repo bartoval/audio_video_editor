@@ -147,7 +147,6 @@ export const LABEL = {
   PROJECT_MISSING: 'This project is not on this device.',
   PROJECT_OPEN_FAILED: 'This project could not be opened.',
   AUDIO_MISSING: 'This audio file is no longer on this device.',
-  MIXER_MEMORY_FULL: 'This clip does not fit in the memory of the mixer (4 GB for all clips).',
   AIFF_UNSUPPORTED: (/** @type {string} */ encoding) =>
     `This AIFF file is encoded as ${encoding}, which the app cannot read. Export it as PCM or float.`,
   LIBRARY_PLAY: 'Play',

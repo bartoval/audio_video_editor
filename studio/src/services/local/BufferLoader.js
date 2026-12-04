@@ -58,6 +58,18 @@ export default class BufferLoader {
   }
 
   /**
+   * Where an audio's conformed copy is and what it holds, for the mixer's reader (ADR 016); null
+   * when it is not on this device
+   * @param {string} idTrack
+   */
+  async describe(idTrack) {
+    const uuid = getUuid();
+    const media = (await LocalMedia.audioRecord(uuid, idTrack))?.media;
+
+    return media ? { uuid, id: idTrack, channels: media.channels, frames: media.frames } : null;
+  }
+
+  /**
    * A region of an audio, in seconds, read alone from its conformed copy; null for an audio not
    * moved to its files yet (Buffer then cuts it from the whole file)
    * @param {string} idTrack

@@ -85,6 +85,7 @@ int64_t play_from = 0;
 int64_t wait_left = 0;       // frames a start may still wait for its audio
 bool play_pending = false;   // a play asked for while the transport stops
 int64_t pending_from = 0, pending_wait = 0;
+int32_t play_id = 0, pending_id = 0;  // which play this is, for whoever follows its blocks
 int64_t stop_at = 0;         // where the transport stands once stopped
 int32_t declick_left = 0;    // a start inside the timeline fades in
 int32_t stop_left = 0;       // a stop fades out from stop_level
@@ -1198,11 +1199,13 @@ void apply_record(const Record &record) {
       int64_t wait = static_cast<int64_t>(record.v[0]);
       if (transport == STOPPED || transport == WAITING) {
         begin_wait(record.frame, wait);
+        play_id = static_cast<int32_t>(record.v[1]);
       } else {
         // Playing or stopping: the new play starts once the old one has faded out
         play_pending = true;
         pending_from = record.frame;
         pending_wait = wait;
+        pending_id = static_cast<int32_t>(record.v[1]);
         if (transport == PLAYING) {
           transport = STOPPING;
           stop_level = declick_left > 0
@@ -1498,7 +1501,7 @@ const float *process(int64_t context_frame) {
   for (int i = 0; i < BLOCK; i++) timeline_l[i] = timeline_r[i] = master_l[i] = master_r[i] = 0;
   int64_t block_start = position;
   bool playing_at_start = transport == PLAYING || transport == STOPPING;
-  BlockInfo info{context_frame, INT64_MIN, 0, BLOCK, 0};
+  BlockInfo info{context_frame, INT64_MIN, 0, BLOCK, play_id};
   cursor = position;
   try_audition();
 
@@ -1527,7 +1530,10 @@ const float *process(int64_t context_frame) {
     apply_queued(first, count, *commit);
   }
   if (!started) try_start();
-  if (transport == PLAYING && !playing_at_start) block_start = position;
+  if (transport == PLAYING && !playing_at_start) {
+    block_start = position;
+    info.play = play_id;
+  }
   bool moving = playing_at_start || transport == PLAYING || transport == STOPPING;
   if (moving && info.timeline == INT64_MIN) info.timeline = block_start;
   render_span(block_start, a, BLOCK, info);
@@ -1540,6 +1546,7 @@ const float *process(int64_t context_frame) {
     if (play_pending) {
       play_pending = false;
       begin_wait(pending_from, pending_wait);
+      play_id = pending_id;
     }
   } else if (transport == PLAYING || transport == STOPPING) {
     position = block_start + BLOCK;

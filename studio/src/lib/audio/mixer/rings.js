@@ -184,6 +184,14 @@ export function createRingFiller(memory, rings, { lowWater = 72000, chunk = 1638
     },
 
     /**
+     * A job to try again at the next pass: its source is not known yet
+     * @param {RingJob} job
+     */
+    retry(job) {
+      states[job.ring].pending = false;
+    },
+
+    /**
      * A job that could not be read: its ring stays as it is until another request
      * @param {RingJob} job
      */

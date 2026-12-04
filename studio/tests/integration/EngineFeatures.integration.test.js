@@ -12,6 +12,8 @@ import { createClip } from '../../src/project';
 import { PROJECT_VERSION } from '../../src/project/model';
 import { mix } from '../../src/project/mix';
 import { createEngine, PROJECT_RATE } from '../../src/lib/audio/engine';
+import BufferLoader from '../../src/services/local/BufferLoader';
+import { storeLibrary } from './conformedLibrary';
 
 const RATE = PROJECT_RATE;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -36,12 +38,12 @@ const LIBRARY = {
   'tone.wav': makeAudio(3, (_, index) => 0.5 * Math.sin((2 * Math.PI * 1000 * index) / RATE)),
   'noise.wav': makeAudio(3, () => noise() * 0.6 - 0.3)
 };
-/** Renders of stretched or pitched clips, shared: both engines mix the same render */
-const renders = new Map();
-const loader = {
-  loadFromCache: async id => LIBRARY[id] ?? renders.get(id) ?? null,
-  saveRender: async (id, buffer) => renders.set(id, buffer)
-};
+/**
+ * The library as the import leaves it on this device (conformed files): the native engine loads
+ * them, the mixer's reader reads them through its rings; renders of stretched or pitched clips
+ * are stored there too, so both engines mix the same render
+ */
+const loader = new BufferLoader();
 const ENGINES = {
   native: createEngine({ loader }),
   mixer: createEngine({ loader, mixer: true })
@@ -85,7 +87,10 @@ const spectrum = async (engine, clipId, frequencies, reads = 20) => {
 const tones = {};
 
 // A click: the browser lets the audio context run only after a gesture
-beforeAll(() => userEvent.click(document.body));
+beforeAll(async () => {
+  await userEvent.click(document.body);
+  await storeLibrary('engine-features', LIBRARY);
+});
 
 describe.each(Object.keys(ENGINES))('%s engine', name => {
   const engine = ENGINES[name];
@@ -180,6 +185,38 @@ describe.each(Object.keys(ENGINES))('%s engine', name => {
 });
 
 describe('the mixer engine', () => {
+  it('plays a stretched clip from its stored render, through rings, as its export renders it', async () => {
+    const engine = ENGINES.mixer;
+    const fixture = project([
+      { audioId: 'noise.wav', start: 0, source: { start: 0.5, end: 2 }, gain: 0.7, stretch: 1.25 }
+    ]);
+    const rendered = await engine.renderOffline(mix(fixture), { end: 1.5 });
+    engine.setMix(mix(fixture));
+    await ready(engine, ['c0']);
+
+    const capture = engine.tap('master', 'capture');
+    await capture.start();
+    engine.play(0);
+    await wait(700);
+    engine.pause(0);
+    const recording = await capture.stop();
+
+    // Each block that played, against the render at its timeline frame: the same bits
+    const played = recording.blocks.filter(block => block.timeline !== null);
+    const expected = [rendered.getChannelData(0), rendered.getChannelData(1)];
+    let compared = 0;
+    for (const block of played.slice(0, -4)) {
+      for (let channel = 0; channel < 2; channel++) {
+        expect(block.channels[channel]).toEqual(
+          expected[channel].subarray(block.timeline, block.timeline + 128)
+        );
+      }
+      compared++;
+    }
+    expect(compared).toBeGreaterThan(100);
+    expect(engine.ringStatus().starvedFrames).toBe(0);
+  });
+
   it('says its capture fell behind, rather than give back frames written over', async () => {
     const engine = ENGINES.mixer;
     engine.setMix(mix(project([{ audioId: 'tone.wav', start: 0, source: { start: 0, end: 3 } }])));

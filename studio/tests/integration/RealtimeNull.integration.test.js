@@ -13,6 +13,8 @@ import { createClip } from '../../src/project';
 import { PROJECT_VERSION } from '../../src/project/model';
 import { mix } from '../../src/project/mix';
 import { createEngine, PROJECT_RATE } from '../../src/lib/audio/engine';
+import BufferLoader from '../../src/services/local/BufferLoader';
+import { storeLibrary } from './conformedLibrary';
 
 const RATE = PROJECT_RATE;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -41,13 +43,24 @@ const LIBRARY = {
   )
 };
 
-/** Audio files the next load may hold back for a while, as a fresh import does */
+/**
+ * The library as the import leaves it on this device: the native engine loads the conformed
+ * copies, the mixer's reader reads them through its rings. The next load may be held back for a
+ * while, as a fresh import does.
+ */
 let delay = 0;
-const loader = {
-  loadFromCache: async id => {
+const files = new BufferLoader();
+const late =
+  method =>
+  async (...args) => {
     if (delay) await wait(delay);
-    return LIBRARY[id] ?? null;
-  }
+    return files[method](...args);
+  };
+const loader = {
+  loadFromCache: late('loadFromCache'),
+  describe: late('describe'),
+  loadPeaks: id => files.loadPeaks(id),
+  loadRegion: (...args) => files.loadRegion(...args)
 };
 /** The native engine (ADR 015) and the WASM mixer (ADR 016), each against its own render */
 const ENGINES = {
@@ -233,6 +246,7 @@ describe.each(Object.keys(ENGINES))('realtime null test: %s', { timeout: 30000 }
     exact = kind === 'mixer';
     // A click: the browser lets the audio context run only after a gesture
     await userEvent.click(document.body);
+    await storeLibrary('realtime-null', LIBRARY);
     engine.setMix(mix(FIXTURE));
     await wait(200);
   });
@@ -323,5 +337,13 @@ describe.each(Object.keys(ENGINES))('realtime null test: %s', { timeout: 30000 }
       '.visual/measures/realtime-null.json',
       JSON.stringify(results, null, 2)
     );
+  });
+
+  it.runIf(kind === 'mixer')('read every clip through its rings, and none was starved', () => {
+    const rings = engine.ringStatus();
+
+    expect(['sync', 'slice']).toContain(rings.method);
+    expect(rings.rings).toBeGreaterThan(0);
+    expect(rings.starvedFrames).toBe(0);
   });
 });

@@ -13,6 +13,9 @@ class PlaybackCommands {
   #video = null;
   #navigator = null;
   #prevTime = 0;
+  /** The loop as the engine was last told it, and whether the engine wraps by itself */
+  #toldLoop = '';
+  #engineLoops = false;
 
   // Component Registration
 
@@ -30,6 +33,7 @@ class PlaybackCommands {
     // The video starts with the first sound heard (MasterClock), not before it
     if (!MasterClock.isPlaying()) {
       setTimeout(() => {
+        this.#tellLoop();
         audioEngine.play();
         MasterClock.play();
       }, 0);
@@ -145,6 +149,26 @@ class PlaybackCommands {
     return true;
   }
 
+  /**
+   * The engine knows the loop: one that wraps by itself (the WASM mixer, on the sample) makes
+   * it, and the clock follows what is heard; for one that does not, the loop is made here, with
+   * a pause and a play at its end. A loop that ends with the timeline does not wrap.
+   * @returns {boolean} whether the engine wraps by itself
+   */
+  #tellLoop() {
+    const { isLoopEnabled, timeSlice } = playbackStore.getState();
+    const { start, end } = timeSlice;
+    const loops = isLoopEnabled && end < MasterClock.getDuration() - 0.2;
+    const told = loops ? `${start}-${end}` : '';
+
+    if (told !== this.#toldLoop) {
+      this.#toldLoop = told;
+      this.#engineLoops = audioEngine.setLoop(loops ? { start, end } : null);
+    }
+
+    return this.#engineLoops;
+  }
+
   // Update (called by loop)
 
   updateFrame(time) {
@@ -152,9 +176,15 @@ class PlaybackCommands {
     const { isLoopEnabled, timeSlice } = playbackStore.getState();
     const { start, end } = timeSlice;
 
+    const engineLoops = this.#tellLoop();
     const crossedEndBoundary = this.#prevTime <= end && time > end;
 
-    if (isLoopEnabled && crossedEndBoundary && time < MasterClock.getDuration() - 0.2) {
+    if (
+      !engineLoops &&
+      isLoopEnabled &&
+      crossedEndBoundary &&
+      time < MasterClock.getDuration() - 0.2
+    ) {
       audioEngine.pause(start);
       audioEngine.play();
 

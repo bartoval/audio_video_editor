@@ -29,9 +29,10 @@ import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
  * clock (render quanta late or missed), or the browser reported glitches; `behindMs`: how far the
  * audio clock fell behind since play; `glitches`: underruns the browser reports
  * (`playoutStats`), null where it reports none
- * `silenced`: voices of the play under way left silent because their audio was not there (the
- * WASM mixer, ADR 016)
- * @typedef {{ overloaded: boolean, behindMs: number, glitches: number | null, silenced?: number }} PlaybackLoad
+ * `silenced`: voices of the play under way left silent because their audio was not there;
+ * `starved`: frames played faded or silent because their audio came late (the WASM mixer,
+ * ADR 016)
+ * @typedef {{ overloaded: boolean, behindMs: number, glitches: number | null, silenced?: number, starved?: number }} PlaybackLoad
  */
 
 /** @typedef {{ clips: Record<string, ClipStatus>, playback: PlaybackLoad }} EngineStatus */
@@ -39,8 +40,10 @@ import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
 /**
  * What the master played between `start()` and `stop()`
  * @typedef {Object} Recording
- * @property {Array<{ frame: number, channels: Float32Array[] }>} blocks - 128 frames each, with
- *   the context frame of their first; no channels: silence
+ * @property {Array<{ frame: number, channels: Float32Array[], timeline?: number | null, split?: number, after?: number }>} blocks
+ *   128 frames each, with the context frame of their first; no channels: silence. From the WASM
+ *   mixer also the timeline frame of their first (null while stopped), and where a loop's wrap
+ *   falls in them: from `split` on they play from `after`
  * @property {number} timelineFrame - the timeline frame the first block played, for the play
  *   under way when it stopped
  * @property {AudioTimestamp} outputTimestamp - when it stopped: the context time at the output
@@ -236,6 +239,16 @@ export class AudioEngine {
   /** Stop and go back to the start */
   stop() {
     this.pause(0);
+  }
+
+  /**
+   * Loop a range of the timeline, or none
+   * @param {{ start: number, end: number } | null} _range - seconds
+   * @returns {boolean} false: this engine does not wrap by itself; the transport pauses and
+   *   plays again at the loop's end
+   */
+  setLoop(_range) {
+    return false;
   }
 
   /**

@@ -44,9 +44,10 @@ enum RecordType : uint32_t {
   VOICE_LISTEN = 16,  // v0: 1 to hear one band alone, v1: its frequency, v2: its q
   VOICE_REMOVE = 17,
   TAP = 18,           // index: the voice whose post-EQ signal goes to the voice tap, -1: none
-  PLAY = 20,          // frame: timeline frame to play from, v0: frames to wait for its audio
+  PLAY = 20,          // frame: timeline frame to play from, v0: frames to wait for its audio,
+                      // v1: an id for this play, given back with each of its blocks
   PAUSE = 21,         // frame: timeline frame to stand at
-  AUDITION_PLAY = 22, // index: the voice, frame: frames into it
+  AUDITION_PLAY = 22, // index: the voice, frame: frames into it, v0: frames to wait for its audio
   AUDITION_STOP = 23,
   LOOP = 24           // v0: 1 on; frame: its first timeline frame, v1: its end (exclusive)
 };
@@ -99,7 +100,7 @@ struct BlockInfo {
   int64_t timeline;  // its first timeline frame, INT64_MIN while stopped
   int64_t after;
   int32_t split;     // BLOCK without a wrap
-  int32_t reserved;
+  int32_t play;      // the id of the play it belongs to (the PLAY record's)
 };
 
 // What the main thread reads back: the tapped voice after its EQ, and the master; frames
