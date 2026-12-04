@@ -185,13 +185,6 @@ export const LABEL = {
   STORAGE_USED: 'used',
   STORAGE_USED_OF: 'used of',
   STORAGE_FREE: 'free',
-  MIGRATION_PROGRESS: (/** @type {number} */ done, /** @type {number} */ total) =>
-    `Moving audio to its new storage: ${done} of ${total}`,
-  MIGRATION_FAILED: (/** @type {number} */ count) =>
-    `${count} audio ${count === 1 ? 'file' : 'files'} not moved: ${count === 1 ? 'it plays' : 'they play'} as before`,
-  MIGRATION_DISK_FULL: 'Not enough space to move audio to its new storage',
-  MIGRATION_DISK_FULL_HINT:
-    'Nothing was deleted: the audio not moved plays as before. Free some space, then reopen the app.',
   STORAGE_PERSISTED: 'The browser keeps this data until you delete it.',
   STORAGE_NOT_PERSISTED: 'The browser may clear this data when the disk runs low.',
   STORAGE_HOW_TO_FREE: 'Delete audio or projects you no longer need to free space.',

@@ -9,6 +9,33 @@ import { interleave, wavHeader } from '../../src/services/local/TempWav';
 import * as Workspace from '../../src/services/workspace';
 
 /**
+ * A buffer as a float WAV file: at the project's rate its conformed copy is these samples, bit
+ * for bit
+ * @param {AudioBuffer} buffer
+ */
+export function floatWav(buffer) {
+  const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) =>
+    buffer.getChannelData(c)
+  );
+  return new Blob(
+    [wavHeader(buffer.length, channels.length, buffer.sampleRate), interleave(channels)],
+    { type: 'audio/wav' }
+  );
+}
+
+/**
+ * One audio of a project's library
+ * @param {string} uuid
+ * @param {string} id
+ * @param {AudioBuffer} buffer - at the project's rate
+ */
+export const storeAudio = (uuid, id, buffer) =>
+  LocalMedia.storeConformed(uuid, id, floatWav(buffer), {
+    kind: 'audio',
+    metadata: { id, name: id }
+  });
+
+/**
  * @param {string} uuid - the test's project: it becomes the open one
  * @param {Record<string, AudioBuffer>} library - by audio id, at the project's rate
  */
@@ -16,15 +43,5 @@ export async function storeLibrary(uuid, library) {
   Workspace.init(uuid);
   await IndexedDB.init();
   for (const record of await LocalMedia.list(uuid)) await LocalMedia.remove(uuid, record.id);
-  for (const [id, buffer] of Object.entries(library)) {
-    const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) =>
-      buffer.getChannelData(c)
-    );
-    // A float WAV at the project's rate: its conformed copy is these samples, bit for bit
-    const wav = new Blob([
-      wavHeader(buffer.length, channels.length, buffer.sampleRate),
-      interleave(channels)
-    ]);
-    await LocalMedia.storeConformed(uuid, id, wav, { kind: 'audio', metadata: { id, name: id } });
-  }
+  for (const [id, buffer] of Object.entries(library)) await storeAudio(uuid, id, buffer);
 }

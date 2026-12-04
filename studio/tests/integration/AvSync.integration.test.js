@@ -17,9 +17,8 @@ import { createClip } from '../../src/project';
 import { PROJECT_VERSION } from '../../src/project/model';
 import { mix } from '../../src/project/mix';
 import { PROJECT_RATE } from '../../src/lib/audio/engine';
-import { audioBufferToWavBlob } from '../../src/lib/audio/utils/AudioBufferSerializer';
+import { storeAudio } from './conformedLibrary';
 import IndexedDB, { STORES } from '../../src/services/local/IndexedDB';
-import * as LocalMedia from '../../src/services/local/LocalMedia';
 import * as Workspace from '../../src/services/workspace';
 import { MasterClock } from '../../src/lib';
 import audioEngine from '../../src/services/audioEngine';
@@ -73,9 +72,7 @@ describe('audio/video sync', () => {
     Workspace.init('av-sync');
     await IndexedDB.init();
     await IndexedDB.getInstance().clear(STORES.LOCAL_MEDIA);
-    await LocalMedia.store('av-sync', 'beeps.wav', audioBufferToWavBlob(beeps), {
-      filename: 'beeps.wav'
-    });
+    await storeAudio('av-sync', 'beeps.wav', beeps);
     MasterClock.registerVideo(video);
     PlaybackController.registerVideo({
       hasVideo: () => true,

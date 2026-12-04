@@ -15,9 +15,8 @@ import {
   WebMOutputFormat
 } from 'mediabunny';
 import IndexedDB, { STORES } from '../../src/services/local/IndexedDB';
-import * as LocalMedia from '../../src/services/local/LocalMedia';
 import * as Workspace from '../../src/services/workspace';
-import { audioBufferToWavBlob } from '../../src/lib/audio/utils/AudioBufferSerializer';
+import { storeAudio } from './conformedLibrary';
 import { createClip } from '../../src/project';
 import { mix as mixOf } from '../../src/project/mix';
 import { PROJECT_RATE } from '../../src/lib/audio/engine';
@@ -36,7 +35,7 @@ const storeLevel = async (id, level) => {
   const buffer = new AudioBuffer({ length: RATE, numberOfChannels: 2, sampleRate: RATE });
   buffer.getChannelData(0).fill(level);
   buffer.getChannelData(1).fill(level);
-  await LocalMedia.store('export-test', id, audioBufferToWavBlob(buffer), { filename: id });
+  await storeAudio('export-test', id, buffer);
 };
 
 const project = clips => ({

@@ -149,7 +149,7 @@ export const save = (uuid, id, peaks) => persist(uuid, id, peaks);
 
 /**
  * Peaks of a file, read from its conformed copy once when they are missing; none for an audio
- * not moved to it yet
+ * not on this device
  * @param {string} uuid
  * @param {string} id
  * @param {() => Promise<{ sampleRate: number, channels: Float32Array[] } | null>} readAudio

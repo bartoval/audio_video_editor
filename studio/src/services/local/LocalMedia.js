@@ -6,8 +6,7 @@ import * as VideoThumbs from './VideoThumbs';
 import { wavHeader } from './TempWav';
 import { getUuid } from '../workspace';
 import { formatDuration } from '../../lib/utils/format';
-import { PROJECT_RATE, decode } from '../../lib/audio/engine';
-import { audioBufferToWavBlob } from '../../lib/audio/utils/AudioBufferSerializer';
+import { PROJECT_RATE } from '../../lib/audio/engine';
 import { LABEL } from '../../config/constants';
 
 /**
@@ -60,15 +59,14 @@ export async function videoFile(uuid = getUuid()) {
 }
 
 /**
- * An audio as a file: the original as imported, else its conformed copy as a WAV, else (an
- * audio not moved to the files yet) its stored blob; null when it is not on this device
+ * An audio as a file: the original as imported, else its conformed copy as a WAV; null when it
+ * is not on this device
  * @param {string} uuid
  * @param {string} id
  * @returns {Promise<Blob | null>}
  */
 export async function audioFile(uuid, id) {
   const record = await audioRecord(uuid, id);
-  if (record?.blob) return record.blob;
   if (!record?.media) return null;
   return record.media.original
     ? MediaFiles.file(uuid, id, MediaFiles.ORIGINAL)
@@ -91,19 +89,18 @@ const conformedWav = async (uuid, id, media) =>
   );
 
 /**
- * An audio as a WAV at the project's rate: its conformed copy, or one decoded from its blob
+ * An audio as a WAV at the project's rate: its conformed copy under a header
  * @param {string} uuid
  * @param {string} id
  */
 export async function audioWav(uuid, id) {
-  const record = await audioRecord(uuid, id);
-  if (record?.media) return conformedWav(uuid, id, record.media);
-  if (!record?.blob) throw new Error(LABEL.AUDIO_MISSING);
-  return audioBufferToWavBlob(await decode(record.blob));
+  const media = (await audioRecord(uuid, id))?.media;
+  if (!media) throw new Error(LABEL.AUDIO_MISSING);
+  return conformedWav(uuid, id, media);
 }
 
 /**
- * An audio's conformed samples, read without decoding; null for one not moved to its files yet
+ * An audio's conformed samples, read without decoding; null for one not on this device
  * @param {string} uuid
  * @param {string} id
  * @returns {Promise<{ sampleRate: number, channels: Float32Array[] } | null>}
@@ -149,10 +146,7 @@ export async function remove(uuid, id) {
 export async function removeOrphans() {
   const records = await db().getAll(STORES.LOCAL_MEDIA);
   const known = new Set(records.map(record => record.key));
-  // A folder belongs to a record that names its files: an audio still in its blob owns none, so a
-  // move of it that stopped halfway leaves an orphan
-  const owners = new Set(records.filter(record => record.media).map(record => record.key));
-  const folders = await MediaFiles.removeOrphans((uuid, id) => owners.has(keyFor(uuid, id)));
+  const folders = await MediaFiles.removeOrphans((uuid, id) => known.has(keyFor(uuid, id)));
   let peaks = 0;
   for (const record of await db().getAll(STORES.WAVEFORM_PEAKS)) {
     if (known.has(record.key)) continue;
@@ -198,8 +192,8 @@ export async function storeConformed(uuid, id, file, { kind, metadata }) {
 }
 
 /**
- * The bytes a media record keeps on this device: its blob, or its files (the original and the
- * conformed copy, ADR 016)
+ * The bytes a media record keeps on this device: a video's blob, or an audio's files (the
+ * original and the conformed copy, ADR 016)
  * @param {{ blob?: Blob, media?: MediaFacts }} record
  */
 export const recordBytes = ({ blob, media }) =>

@@ -5,7 +5,7 @@ import * as Api from '../../src/services/api';
 import * as Workspace from '../../src/services/workspace';
 import { on } from '../../src/services/EventService';
 import { discardOldUiState } from '../../src/store';
-import { audioBufferToWavBlob } from '../../src/lib/audio/utils/AudioBufferSerializer';
+import { floatWav } from './conformedLibrary';
 import { renderId } from '../../src/lib/audio/renderId';
 import { createClip } from '../../src/project';
 
@@ -121,7 +121,7 @@ describe('Local projects', () => {
 
   it('imports audio without the browser decoding it, and keeps the original file locally', async () => {
     const buffer = new AudioBuffer({ length: 8000, sampleRate: 8000, numberOfChannels: 1 });
-    const file = new File([audioBufferToWavBlob(buffer)], 'Song.wav', { type: 'audio/wav' });
+    const file = new File([floatWav(buffer)], 'Song.wav', { type: 'audio/wav' });
     const decode = vi.spyOn(BaseAudioContext.prototype, 'decodeAudioData');
     const stages = vi.fn();
 

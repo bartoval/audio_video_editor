@@ -14,12 +14,12 @@ export async function downloadAudio(item, format) {
   const uuid = getUuid();
   const record = await LocalMedia.audioRecord(uuid, item.id);
 
-  if (!record?.blob && !record?.media) {
+  if (!record?.media) {
     throw new Error(LABEL.AUDIO_MISSING);
   }
 
   const originalFormat = record.metadata?.format || item.format;
-  const kept = Boolean(record.blob) || record.media.original;
+  const kept = record.media.original;
 
   if (kept && (format === 'original' || originalFormat === format)) {
     await downloadFromUrl(

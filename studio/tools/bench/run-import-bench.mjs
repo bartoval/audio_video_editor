@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
- * Import benchmark (ADR 016 stage 2b), through tools/bench/import-bench.html in one browser profile:
+ * Import benchmark (ADR 016), through tools/bench/import-bench.html in one browser profile:
  *
  * - import: a minute of the same music-like stereo source at 44.1 kHz in each format, imported
  *   as the library imports it: time per minute of audio, the decoder it took, the bytes kept
  *   (the original as imported and the conformed copy);
- * - open: a project of 20 clips of 4-minute MP3s, loaded by the engine until every clip is
- *   ready, as audio was kept before this stage (blobs, decoded on open) and after its move to
- *   the files (the conformed copies, read): each in a fresh page, so nothing is in memory.
+ * - open: a project of 20 clips of 4-minute MP3s, imported first, loaded until every clip is
+ *   ready and played until its first frame is heard, by the native engine (the conformed copies
+ *   read whole) and by the mixer (read through its rings as it plays): each in a fresh page, so
+ *   nothing is in memory.
  *
  * Prints a Markdown table for docs/bench/import.md. Manual, not in CI. FFmpeg makes the files
  * in .visual/import-bench/ (kept between runs).
@@ -79,7 +80,8 @@ const song = make(`song-${seconds}.mp3`, seconds, FORMATS['minute.mp3']);
 const profile = mkdtempSync(path.join(os.tmpdir(), 'import-bench-'));
 const context = await chromium.launchPersistentContext(profile, {
   executablePath: process.env.CHROMIUM_PATH || undefined,
-  headless: true
+  headless: true,
+  args: ['--autoplay-policy=no-user-gesture-required']
 });
 const page = async () => {
   const opened = await context.newPage();
@@ -92,17 +94,22 @@ const page = async () => {
 try {
   const first = await page();
   const imports = await first.evaluate(options => window.importBench(options), { files });
-  const ids = await first.evaluate(options => window.storeLegacy(options), { url: song, sources });
+  const ids = await first.evaluate(options => window.importSources(options), {
+    url: song,
+    sources
+  });
   await first.close();
 
-  const before = await page();
-  const openBefore = await before.evaluate(options => window.openBench(options), { ids, seconds });
-  const migration = await before.evaluate(() => window.migrateBench());
-  await before.close();
-
-  const after = await page();
-  const openAfter = await after.evaluate(options => window.openBench(options), { ids, seconds });
-  await after.close();
+  const opened = {};
+  for (const engine of ['native', 'mixer']) {
+    const fresh = await page();
+    opened[engine] = await fresh.evaluate(options => window.openBench(options), {
+      ids,
+      seconds,
+      mixer: engine === 'mixer'
+    });
+    await fresh.close();
+  }
 
   const mb = bytes => (bytes == null ? '—' : `${(bytes / 1e6).toFixed(1)} MB`);
   console.log(
@@ -117,15 +124,11 @@ try {
     );
   }
   console.log(`\nOpening ${sources} clips of ${seconds} s (MP3):`);
-  console.log(
-    `- kept as before (blobs, decoded): ${(openBefore.ms / 1000).toFixed(1)} s, ${openBefore.failed} failed`
-  );
-  console.log(
-    `- moved to their files: ${(migration.ms / 1000).toFixed(1)} s for ${migration.moved}, ${migration.failed} failed`
-  );
-  console.log(
-    `- after the move (conformed copies, read): ${(openAfter.ms / 1000).toFixed(1)} s, ${openAfter.failed} failed`
-  );
+  for (const [engine, { ms, playMs, failed }] of Object.entries(opened)) {
+    console.log(
+      `- ${engine}: ready in ${(ms / 1000).toFixed(2)} s, play to the first frame heard ${Math.round(playMs)} ms, ${failed} failed`
+    );
+  }
 } finally {
   await context.close();
   rmSync(profile, { recursive: true, force: true });

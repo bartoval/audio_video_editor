@@ -55,7 +55,7 @@ export default class LibraryPlayback {
         this.#view?.updateMiniPlayerState(true);
 
         // The import stored its peaks; without them they are read from its conformed copy
-        // once and kept. None for an audio not moved to its files yet.
+        // once and kept
         const uuid = getUuid();
         const peaks = await WaveformPeaks.ensure(uuid, id, () => conformedAudio(uuid, id)).catch(
           () => null

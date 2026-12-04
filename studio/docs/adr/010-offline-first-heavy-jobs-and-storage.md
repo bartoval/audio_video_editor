@@ -38,7 +38,7 @@ Studio is static files (served with COOP/COEP) plus the service worker. Each pro
 
 - The `localMedia` record keeps metadata and the OPFS path instead of `blob`. `getFile()` returns a `File`, so readers (`createObjectURL`, `mp4.js`) keep working.
 - **Write order:** file to OPFS first, then the record to IndexedDB. A crash between the two leaves an orphan file, never a record without its file. At start, files with no record are deleted.
-- **Migration:** records that still have a `blob` keep working. In the background, each one is copied to OPFS and the `blob` is removed from the record. No `DB_VERSION` change is needed.
+- **Migration:** records that still have a `blob` keep working. In the background, each one is copied to OPFS and the `blob` is removed from the record. No `DB_VERSION` change is needed. (Dropped by ADR 016: no compatibility with old data before the first release; audio kept as a blob is neither read nor moved.)
 - Writes go through a worker with `createSyncAccessHandle`, which every current browser supports.
 
 ### 3. Stems in the browser

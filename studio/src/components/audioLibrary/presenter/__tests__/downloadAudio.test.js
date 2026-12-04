@@ -13,7 +13,7 @@ const { downloadFromUrl } = await import('../../../../lib');
 const LocalMedia = await import('../../../../services/local/LocalMedia');
 
 const song = { id: 'song.mp3', name: 'Song', format: 'mp3' };
-const record = { blob: new Blob(['mp3']), metadata: { format: 'mp3', filename: 'Song.mp3' } };
+const record = { media: { original: true }, metadata: { format: 'mp3', filename: 'Song.mp3' } };
 
 describe('downloadAudio', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -53,7 +53,7 @@ describe('downloadAudio', () => {
 
   it('gives a WAV file as it is', async () => {
     LocalMedia.audioRecord.mockResolvedValue({
-      blob: new Blob(['wav']),
+      media: { original: true },
       metadata: { format: 'wav', filename: 'Take.wav' }
     });
 

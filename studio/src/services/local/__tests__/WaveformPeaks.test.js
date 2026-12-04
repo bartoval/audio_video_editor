@@ -103,7 +103,7 @@ describe('WaveformPeaks', () => {
     expect(await WaveformPeaks.get('ws', 'b.mp3')).toMatchObject({ length: 256, channels: 1 });
   });
 
-  it('returns null for an audio not moved to its files yet', async () => {
+  it('returns null for an audio not on this device', async () => {
     await expect(WaveformPeaks.ensure('ws', 'missing.mp3', async () => null)).resolves.toBeNull();
   });
 

@@ -5,7 +5,6 @@ import * as LocalMedia from './LocalMedia';
 import * as MediaFiles from './MediaFiles';
 import * as WaveformPeaks from './WaveformPeaks';
 import { interleave, wavHeader } from './TempWav';
-import { blobToAudioBuffer } from '../../lib/audio/utils/AudioBufferSerializer';
 
 /** @typedef {import('../../lib/audio/nodes/Buffer').AudioLoader} AudioLoader */
 
@@ -17,27 +16,27 @@ import { blobToAudioBuffer } from '../../lib/audio/utils/AudioBufferSerializer';
  */
 export default class BufferLoader {
   /**
-   * A whole audio at the project's rate: its conformed copy read as it is (ADR 016), or, for an
-   * audio not moved to its files yet, its blob decoded as before
+   * A whole audio at the project's rate: its conformed copy read as it is (ADR 016); null when
+   * it is not on this device
    * @param {string} idTrack
    */
   async loadFromCache(idTrack) {
     const workspaceUuid = getUuid();
-    const record = await LocalMedia.audioRecord(workspaceUuid, idTrack);
+    const media = (await LocalMedia.audioRecord(workspaceUuid, idTrack))?.media;
 
-    if (record?.media) {
-      const { channels, frames, rate } = record.media;
-      const planes = await MediaFiles.readConformed(workspaceUuid, idTrack, channels);
-      const buffer = new AudioBuffer({
-        length: frames,
-        numberOfChannels: channels,
-        sampleRate: rate
-      });
-      planes.forEach((plane, channel) => buffer.copyToChannel(plane, channel));
-      return buffer;
+    if (!media) {
+      return null;
     }
 
-    return record?.blob ? blobToAudioBuffer(record.blob) : null;
+    const { channels, frames, rate } = media;
+    const planes = await MediaFiles.readConformed(workspaceUuid, idTrack, channels);
+    const buffer = new AudioBuffer({
+      length: frames,
+      numberOfChannels: channels,
+      sampleRate: rate
+    });
+    planes.forEach((plane, channel) => buffer.copyToChannel(plane, channel));
+    return buffer;
   }
 
   /**
@@ -70,8 +69,8 @@ export default class BufferLoader {
   }
 
   /**
-   * A region of an audio, in seconds, read alone from its conformed copy; null for an audio not
-   * moved to its files yet (Buffer then cuts it from the whole file)
+   * A region of an audio, in seconds, read alone from its conformed copy; null when it is not on
+   * this device
    * @param {string} idTrack
    * @param {number} start
    * @param {number | undefined} end - the file's end when undefined
