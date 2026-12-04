@@ -2,7 +2,6 @@
 
 import IndexedDB, { STORES } from './IndexedDB';
 import * as LocalMedia from './LocalMedia';
-import * as WaveformPeaks from './WaveformPeaks';
 import { renderId } from '../../lib/audio/renderId';
 
 /** @typedef {import('../../project/model').Project} Project */
@@ -29,7 +28,7 @@ export const usedRenders = project =>
   );
 
 /**
- * Delete the stored renders of a project that its clips do not use, with their peaks. Run when
+ * Delete the stored renders of a project that its clips do not use, with their files and peaks. Run when
  * the project opens: undo history is empty then, and a render is a cache, made again from its
  * region if a clip asks for it (ADR 008, 5b).
  * @param {string} uuid
@@ -42,10 +41,7 @@ export async function dropUnusedRenders(uuid, project) {
     record => record.kind === 'derived' && !used.has(record.id)
   );
 
-  for (const record of unused) {
-    await IndexedDB.getInstance().delete(STORES.LOCAL_MEDIA, record.key);
-    await WaveformPeaks.remove(uuid, record.id);
-  }
+  for (const record of unused) await LocalMedia.remove(uuid, record.id);
 
   return unused.length;
 }
@@ -64,10 +60,7 @@ export async function dropRendersNotPlaying(uuid, project) {
     record => record.kind === 'derived' && !(record.workspaceUuid === uuid && used.has(record.id))
   );
 
-  for (const record of unused) {
-    await IndexedDB.getInstance().delete(STORES.LOCAL_MEDIA, record.key);
-    await WaveformPeaks.remove(record.workspaceUuid, record.id);
-  }
+  for (const record of unused) await LocalMedia.remove(record.workspaceUuid, record.id);
 
   return unused.length;
 }

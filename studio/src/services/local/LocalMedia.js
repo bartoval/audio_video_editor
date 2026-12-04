@@ -178,6 +178,26 @@ export const putConformed = ({ uuid, id, kind, metadata, media }) =>
   });
 
 /**
+ * Store audio made here (a render) kept conformed only, under its id: the files, then its record;
+ * a failure leaves nothing behind
+ * @param {string} uuid
+ * @param {string} id
+ * @param {Blob} file - a WAV of it
+ * @param {{ kind: 'audio' | 'derived', metadata: object }} record
+ */
+export async function storeConformed(uuid, id, file, { kind, metadata }) {
+  try {
+    const files = await writeMedia({ file, uuid, id, keepOriginal: false });
+    await WaveformPeaks.save(uuid, id, files.peaks);
+    await putConformed({ uuid, id, kind, metadata, media: mediaFacts(files, false) });
+  } catch (error) {
+    await MediaFiles.remove(uuid, id).catch(() => {});
+    await WaveformPeaks.remove(uuid, id).catch(() => {});
+    throw error;
+  }
+}
+
+/**
  * What a record keeps of the files the worker wrote
  * @param {import('./MediaImport').ConformedFiles} files
  * @param {boolean} original

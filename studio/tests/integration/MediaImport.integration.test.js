@@ -13,6 +13,9 @@ import * as MediaFiles from '../../src/services/local/MediaFiles';
 import * as WaveformPeaks from '../../src/services/local/WaveformPeaks';
 import { SimulatedCrash } from '../../src/services/local/MediaImport';
 import BufferLoader from '../../src/services/local/BufferLoader';
+import { dropUnusedRenders } from '../../src/services/local/Renders';
+import { crop } from '../../src/lib/audio/utils/BufferUtils';
+import { createProject } from '../../src/project/model';
 import * as Workspace from '../../src/services/workspace';
 import mp3 from '../fixtures/audio/source.mp3?url';
 import m4a from '../fixtures/audio/source.m4a?url';
@@ -141,6 +144,42 @@ describe('the import', () => {
     // As a file: its conformed copy, as a WAV
     const asFile = await LocalMedia.audioFile(UUID, id);
     expect((await decode(asFile)).numberOfChannels).toBe(6);
+  });
+
+  it('reads a region alone from the conformed copy, the frames crop() cuts from the whole', async () => {
+    const { file: id } = await LocalMedia.importAudio(await fileOf(mp3, 'region.mp3'), UUID);
+    const loader = new BufferLoader();
+    const whole = await loader.loadFromCache(id);
+
+    for (const [start, end] of [
+      [0.5, 1.2],
+      [0, 0.0001],
+      [1.4, undefined]
+    ]) {
+      const region = await loader.loadRegion(id, start, end);
+      const cut = crop(whole, start, end ?? whole.duration);
+      expect(region.length).toBe(cut.length);
+      expect(region.getChannelData(1)).toEqual(cut.getChannelData(1));
+    }
+  });
+
+  it('keeps a render conformed only, and deletes its files with it when no clip plays it', async () => {
+    const buffer = new AudioBuffer({
+      length: 12000,
+      numberOfChannels: 2,
+      sampleRate: PROJECT_RATE
+    });
+    buffer.getChannelData(0).fill(0.25);
+    await new BufferLoader().saveRender('render-a', buffer);
+    const { media, kind } = await LocalMedia.audioRecord(UUID, 'render-a');
+
+    expect(kind).toBe('derived');
+    expect(media).toMatchObject({ original: false, frames: 12000, channels: 2 });
+    expect((await new BufferLoader().loadFromCache('render-a')).getChannelData(0)[100]).toBe(0.25);
+
+    await dropUnusedRenders(UUID, createProject());
+    expect(await LocalMedia.audioRecord(UUID, 'render-a')).toBeNull();
+    expect(await hasFolder('render-a')).toBe(false);
   });
 
   it('refuses a file nothing decodes, and leaves nothing behind', async () => {

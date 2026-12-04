@@ -8,18 +8,18 @@ vi.mock('../IndexedDB', () => ({
   STORES: { LOCAL_MEDIA: 'localMedia' },
   default: {
     getInstance: () => ({
-      delete: vi.fn(async (_store, key) => records.delete(key)),
       getAll: async () => [...records.values()]
     })
   }
 }));
+// remove(): the record, then its files and peaks
 vi.mock('../LocalMedia', () => ({
-  list: vi.fn(async uuid => [...records.values()].filter(record => record.workspaceUuid === uuid))
+  list: vi.fn(async uuid => [...records.values()].filter(record => record.workspaceUuid === uuid)),
+  remove: vi.fn(async (uuid, id) => records.delete(`${uuid}:${id}`))
 }));
-vi.mock('../WaveformPeaks', () => ({ remove: vi.fn(async () => {}) }));
 
 const { dropRendersNotPlaying, dropUnusedRenders, usedRenders } = await import('../Renders');
-const WaveformPeaks = await import('../WaveformPeaks');
+const LocalMedia = await import('../LocalMedia');
 
 const stretched = createClip({
   id: 'a',
@@ -65,7 +65,7 @@ describe('dropUnusedRenders', () => {
     vi.clearAllMocks();
   });
 
-  it('deletes the renders no clip plays, with their peaks, and keeps the rest', async () => {
+  it('deletes the renders no clip plays, with their files and peaks, and keeps the rest', async () => {
     const earlier = render({ ...stretched, stretch: 1.2 });
     keep('p', render(stretched), 'derived');
     keep('p', earlier, 'derived');
@@ -77,7 +77,7 @@ describe('dropUnusedRenders', () => {
     expect([...records.keys()].sort()).toEqual(
       ['p:clip.mp4', `p:${render(stretched)}`, 'p:song.wav'].sort()
     );
-    expect(WaveformPeaks.remove).toHaveBeenCalledWith('p', earlier);
+    expect(LocalMedia.remove).toHaveBeenCalledWith('p', earlier);
   });
 
   it('leaves the renders of other projects alone', async () => {
@@ -104,6 +104,6 @@ describe('dropRendersNotPlaying', () => {
     expect(await dropRendersNotPlaying('open', project([stretched]))).toBe(2);
 
     expect([...records.keys()].sort()).toEqual([`open:${render(stretched)}`, 'other:song.wav']);
-    expect(WaveformPeaks.remove).toHaveBeenCalledWith('other', render(stretched));
+    expect(LocalMedia.remove).toHaveBeenCalledWith('other', render(stretched));
   });
 });

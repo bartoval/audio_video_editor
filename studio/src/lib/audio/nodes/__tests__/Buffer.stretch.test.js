@@ -58,6 +58,29 @@ describe('Buffer', () => {
     expect(AudioProcessor.stretch).not.toHaveBeenCalled();
   });
 
+  it('stretches the region read alone from the conformed copy, without loading the whole file', async () => {
+    AudioProcessor.stretch.mockResolvedValueOnce(rendered('at 1.5', 6));
+    const region = { label: 'region read alone', duration: 4 };
+    loader.loadRegion = vi.fn(async () => region);
+
+    await expect(createBuffer({ stretchFactor: 1.5 }).get()).resolves.toEqual({
+      label: 'at 1.5',
+      duration: 6
+    });
+    expect(loader.loadRegion).toHaveBeenCalledWith('song', 2, 6);
+    expect(AudioProcessor.stretch).toHaveBeenCalledWith(region, 1.5, 0);
+    expect(loader.loadFromCache).not.toHaveBeenCalledWith('song');
+  });
+
+  it('cuts the region from the whole file when it cannot be read alone', async () => {
+    AudioProcessor.stretch.mockResolvedValueOnce(rendered('at 1.5', 6));
+    loader.loadRegion = vi.fn(async () => null);
+
+    await createBuffer({ stretchFactor: 1.5 }).get();
+
+    expect(AudioProcessor.stretch).toHaveBeenCalledWith(expect.objectContaining(REGION), 1.5, 0);
+  });
+
   it('renders a stretched region once and stores the render under its id', async () => {
     AudioProcessor.stretch.mockResolvedValueOnce(rendered('at 1.5', 6));
 

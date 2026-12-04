@@ -12,6 +12,8 @@ import { renderId } from '../renderId';
  * @property {(idTrack: string) => Promise<import('../peaks').Peaks|null>} [loadPeaks]
  * @property {(idTrack: string, buffer: AudioBuffer) => Promise<unknown>} [savePeaks]
  * @property {(id: string, buffer: AudioBuffer) => Promise<unknown>} [saveRender]
+ * @property {(idTrack: string, start: number, end: number | undefined) => Promise<AudioBuffer|null>} [loadRegion]
+ *   a region of a file, in seconds, read alone; null when it cannot be
  */
 
 /**
@@ -103,7 +105,7 @@ export default class Buffer {
       return this.#ready(stored, request, { id, start: -1, end: -1 });
     }
 
-    const source = await this.#getSourceAudio();
+    const source = await this.#regionToStretch();
     const { buffer } = await AudioProcessor.stretch(source, this.stretchFactor, this.pitchValue);
 
     // The render is kept for later loads and for other clips that need the same one
@@ -129,6 +131,16 @@ export default class Buffer {
     }
 
     return audio;
+  }
+
+  /**
+   * The region to stretch: read alone from the conformed copy when the loader can (ADR 016),
+   * else cut from the whole file
+   * @returns {Promise<AudioBuffer>}
+   */
+  async #regionToStretch() {
+    const region = await this.#loader.loadRegion?.(this.sourceId, this.sourceStart, this.sourceEnd);
+    return region ?? this.#getSourceAudio();
   }
 
   /** @returns {Promise<AudioBuffer>} */
