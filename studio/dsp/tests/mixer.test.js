@@ -20,7 +20,7 @@ import {
   sourceRecord,
   voiceRecords
 } from '../../src/lib/audio/mixer/module.js';
-import { referenceMix } from '../../tests/integration/referenceMixer.js';
+import { referenceMix, sectionCoefficients } from '../../tests/integration/referenceMixer.js';
 import { createClip, createProject } from '../../src/project';
 import { EDGE_FADE } from '../../src/project/mix';
 import { bandResponse, bandSections } from '../../src/lib/audio/eq';
@@ -312,22 +312,6 @@ describe('the EQ against lib/audio/eq.js', () => {
   );
 });
 
-/** Cookbook coefficients of one section, as eq.js computes them, normalized */
-function sectionCoefficients({ type, frequency, gain, q }) {
-  const w0 = (2 * Math.PI * Math.min(frequency, RATE / 2)) / RATE;
-  const [c, s, A] = [Math.cos(w0), Math.sin(w0), 10 ** (gain / 40)];
-  let k;
-  if (type === 'lowpass' || type === 'highpass') {
-    const alpha = s / (2 * q);
-    const b = type === 'lowpass' ? (1 - c) / 2 : (1 + c) / 2;
-    k = [b, type === 'lowpass' ? 1 - c : -(1 + c), b, 1 + alpha, -2 * c, 1 - alpha];
-  } else {
-    const alpha = s / (2 * q);
-    k = [1 + alpha * A, -2 * c, 1 - alpha * A, 1 + alpha / A, -2 * c, 1 - alpha / A];
-  }
-  return k.map(value => value / k[3]);
-}
-
 describe('tails', () => {
   it('rings on after its source until its filters fall below 1e-10, then is released', () => {
     const bands = [
@@ -364,7 +348,7 @@ describe('tails', () => {
     }
 
     // The same filters in plain JS double precision, run far longer
-    const sections = bands.flatMap(bandSections).map(sectionCoefficients);
+    const sections = bands.flatMap(bandSections).map(section => sectionCoefficients(section, RATE));
     const length = released + 48000 * 10;
     const signal = new Float64Array(length);
     signal[0] = 1;

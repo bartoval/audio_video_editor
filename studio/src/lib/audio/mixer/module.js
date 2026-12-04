@@ -6,7 +6,7 @@
  * layout mirrors dsp/src/abi.h; ABI_VERSION must equal the module's.
  */
 
-export const ABI_VERSION = 6;
+export const ABI_VERSION = 7;
 export const BLOCK = 128;
 
 export const RECORD = Object.freeze({
@@ -31,8 +31,22 @@ export const RECORD = Object.freeze({
   AUDITION_STOP: 23,
   LOOP: 24,
   METER: 25,
-  METER_END: 26
+  METER_END: 26,
+  VOICE_GATE: 27,
+  VOICE_COMPRESSOR: 28,
+  VOICE_MAKEUP: 29,
+  VOICE_DEESSER: 30
 });
+
+/** The voice's dynamics records (abi.h): sent when their slot changes */
+export const DYNAMICS_RECORDS = Object.freeze({
+  gate: [RECORD.VOICE_GATE],
+  compressor: [RECORD.VOICE_COMPRESSOR, RECORD.VOICE_MAKEUP],
+  deesser: [RECORD.VOICE_DEESSER]
+});
+
+/** Blocks the reductions' ring keeps (abi.h, Reductions) */
+const REDUCTION_BLOCKS = 256;
 
 /** The loudness meters (abi.h, Meters): the master's, then the tapped voice's */
 export const METER = Object.freeze({ MASTER: 0, VOICE: 1, BOTH: -1 });
@@ -65,7 +79,7 @@ const BAND_TYPES = { highpass: 0, lowshelf: 1, peaking: 2, notch: 3, highshelf: 
 
 /**
  * @typedef {{ type: number, index?: number, frame?: number, v?: number[] }} MixerRecord
- * @typedef {{ queue: number, status: number, taps: number, rings: number, meters: number, heap: number }} MixerLayout
+ * @typedef {{ queue: number, status: number, taps: number, rings: number, meters: number, reductions: number, heap: number }} MixerLayout
  *
  * A loudness meter's readings as the module publishes them (abi.h, MeterReading): energies (mean
  * squares of the K-weighted channels; 0: nothing measured) and linear peaks
@@ -117,6 +131,7 @@ export function createInstance(bytes, memory) {
     taps: exports.mx_taps() >>> 0,
     rings: exports.mx_rings() >>> 0,
     meters: exports.mx_meters() >>> 0,
+    reductions: exports.mx_reductions() >>> 0,
     heap: exports.mx_heap_base() >>> 0
   };
 
@@ -311,7 +326,8 @@ export function copySource(heap, memory, audio) {
 }
 
 /**
- * A voice's records: where it plays, its gain and pan, its fades, its EQ and the band heard alone
+ * A voice's records: where it plays, its gain and pan, its fades, its EQ and the band heard
+ * alone, its dynamics
  * @param {number} slot
  * @param {object} voice
  * @param {number} voice.start - timeline seconds
@@ -325,11 +341,29 @@ export function copySource(heap, memory, audio) {
  * @param {{ in: number, out: number, inCurve: string, outCurve: string }} voice.fades
  * @param {import('../../../project/eq').Eq | null} voice.eq
  * @param {import('../../../project/eq').EqBand | null} voice.solo
+ * @param {import('../../../project/dynamics').Gate | null} [voice.gate]
+ * @param {import('../../../project/dynamics').Compressor | null} [voice.compressor]
+ * @param {import('../../../project/dynamics').Deesser | null} [voice.deesser]
  * @returns {MixerRecord[]}
  */
 export function voiceRecords(
   slot,
-  { start, offset, length, duration, muted, order, gain, pan, fades, eq, solo }
+  {
+    start,
+    offset,
+    length,
+    duration,
+    muted,
+    order,
+    gain,
+    pan,
+    fades,
+    eq,
+    solo,
+    gate = null,
+    compressor = null,
+    deesser = null
+  }
 ) {
   const bands = eq?.on ? eq.bands : [];
   return [
@@ -352,7 +386,46 @@ export function voiceRecords(
         band.on ? 1 : 0
       ])
     ),
-    listenRecord(slot, solo)
+    listenRecord(slot, solo),
+    ...dynamicsRecords(slot, { gate, compressor, deesser })
+  ];
+}
+
+/**
+ * A voice's dynamics: each slot on with its values, or off (a slot that is off keeps its values
+ * in the mixer, for its fade-out; the compressor's makeup is sent only while it is on)
+ * @param {number} slot
+ * @param {{ gate: import('../../../project/dynamics').Gate | null,
+ *   compressor: import('../../../project/dynamics').Compressor | null,
+ *   deesser: import('../../../project/dynamics').Deesser | null }} slots
+ * @returns {MixerRecord[]}
+ */
+export function dynamicsRecords(slot, { gate, compressor, deesser }) {
+  const gateOn = gate?.on ? gate : null;
+  const compressorOn = compressor?.on ? compressor : null;
+  const deesserOn = deesser?.on ? deesser : null;
+  return [
+    record(
+      RECORD.VOICE_GATE,
+      slot,
+      gateOn ? [1, gateOn.threshold, gateOn.depth, gateOn.attack, gateOn.hold, gateOn.release] : [0]
+    ),
+    record(
+      RECORD.VOICE_COMPRESSOR,
+      slot,
+      compressorOn
+        ? [
+            compressorOn.place === 'beforeEq' ? 2 : 1,
+            compressorOn.threshold,
+            compressorOn.ratio,
+            compressorOn.knee,
+            compressorOn.attack,
+            compressorOn.release
+          ]
+        : [0]
+    ),
+    ...(compressorOn ? [record(RECORD.VOICE_MAKEUP, slot, [compressorOn.makeup])] : []),
+    record(RECORD.VOICE_DEESSER, slot, deesserOn ? [1, deesserOn.frequency, deesserOn.amount] : [0])
   ];
 }
 
@@ -556,6 +629,26 @@ export class MixerLink {
       master: readMeter(this.#memory, this.#layout.meters),
       voice: readMeter(this.#memory, this.#layout.meters + METER_READING_BYTES)
     };
+  }
+
+  /**
+   * The most each of the tapped voice's dynamics slots reduced (dB, 0 or more: gate, compressor,
+   * de-esser) in the blocks written from `since` on (at most the ring's last 256), and where the
+   * next read starts
+   * @param {number} since - a `next` given before; 0 the first time
+   * @returns {{ most: [number, number, number], next: number }}
+   */
+  reductions(since) {
+    const base = this.#layout.reductions;
+    const written = Atomics.load(new Uint32Array(this.#memory.buffer, base, 1), 0);
+    const blocks = new Float32Array(this.#memory.buffer, base + 8, REDUCTION_BLOCKS * 3);
+    /** @type {[number, number, number]} */
+    const most = [0, 0, 0];
+    for (let n = Math.max(since, written - REDUCTION_BLOCKS); n < written; n++) {
+      const at = (n % REDUCTION_BLOCKS) * 3;
+      for (let k = 0; k < 3; k++) most[k] = Math.max(most[k], blocks[at + k]);
+    }
+    return { most, next: written };
   }
 
   /** The tapped voice's last `frames` frames after its EQ, mixed to mono (oldest first) */

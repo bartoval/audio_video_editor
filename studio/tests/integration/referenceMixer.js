@@ -131,3 +131,44 @@ export function fadeFrames(project, library, { from = 0, to, sampleRate }) {
   if (fromFrame > 0) fading.fill(1, 0, Math.min(Math.round(0.004 * sampleRate), length));
   return fading;
 }
+
+/**
+ * Cookbook coefficients of one EQ section (lib/audio/eq.js's bandSections), as the module
+ * computes them: [b0, b1, b2, a0, a1, a2], divided by a0
+ * @param {{ type: string, frequency: number, gain: number, q: number }} section
+ * @param {number} sampleRate
+ */
+export function sectionCoefficients({ type, frequency, gain, q }, sampleRate) {
+  const w0 = (2 * Math.PI * Math.min(frequency, sampleRate / 2)) / sampleRate;
+  const [c, s, A] = [Math.cos(w0), Math.sin(w0), 10 ** (gain / 40)];
+  const alpha = s / (2 * q);
+  let k;
+  if (type === 'lowpass' || type === 'highpass') {
+    const b = type === 'lowpass' ? (1 - c) / 2 : (1 + c) / 2;
+    k = [b, type === 'lowpass' ? 1 - c : -(1 + c), b, 1 + alpha, -2 * c, 1 - alpha];
+  } else {
+    k = [1 + alpha * A, -2 * c, 1 - alpha * A, 1 + alpha / A, -2 * c, 1 - alpha / A];
+  }
+  return k.map(value => value / k[3]);
+}
+
+/**
+ * A channel through an EQ's sections in order (peaks, shelves and cuts), transposed direct form II
+ * @param {Float64Array} channel - filtered in place
+ * @param {Array<{ type: string, frequency: number, gain: number, q: number }>} sections
+ * @param {number} sampleRate
+ */
+export function referenceEq(channel, sections, sampleRate) {
+  for (const [b0, b1, b2, , a1, a2] of sections.map(s => sectionCoefficients(s, sampleRate))) {
+    let s1 = 0;
+    let s2 = 0;
+    for (let n = 0; n < channel.length; n++) {
+      const x = channel[n];
+      const y = b0 * x + s1;
+      s1 = b1 * x - a1 * y + s2;
+      s2 = b2 * x - a2 * y;
+      channel[n] = y;
+    }
+  }
+  return channel;
+}
