@@ -8,7 +8,7 @@ What a user does end to end in a Production project, and whether the design cove
 |---|---|---|---|---|
 | Editing | E1 | Put songs together and order them | ✔ | |
 | | E2 | Shorten a song (radio edit) | ✔ | |
-| | E3 | Edit several clips at once | ✖ | multiple selection in the Inspector |
+| | E3 | Edit several clips at once | ✔ | |
 | Restoration | R1 | Noise (AI, as takes) | ✔ | |
 | | R2 | Sibilance (de-esser) | ✔ | |
 | | R3 | Clicks and hum | ✖ | de-click, de-hum |

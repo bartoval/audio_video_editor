@@ -51,6 +51,13 @@ The rest of this ADR describes Production. Recording and MIDI come later, also i
 - **One place per command:** a bus's fader, mute and solo are in the Mixer; its effects (a free list) and sends are in its Inspector; everything about a clip is in the clip's Inspector.
 - **The command palette** (⌘K) reaches every command by name, with its shortcut.
 
+### 2b. Several clips at once
+
+- **Selecting:** Shift-click adds or removes a clip, dragging a rectangle takes every clip inside it, **Select corresponding** takes every piece of the same song or every clip of the same stem (Ardour's corresponding regions). The selection is session state (`uiStore`).
+- **The Inspector of several clips** shows a value they share, and "—" where they differ. Dragging a control is relative (each clip moves by the same amount, so their differences stay); typing a value sets it on all of them.
+- **Effects:** only their switches (mixed when on for some) and **Copy effects from** one clip to all; a detailed edit (EQ bands) is one clip at a time.
+- **Apply** sends one transaction of each clip's commands: one undo step.
+
 ### 3. Song: the Mixer
 
 - A drawer under the timeline, closed by default, opened from the transport. One strip per bus, then Master.
