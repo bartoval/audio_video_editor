@@ -114,14 +114,14 @@ export async function usage(open, readSaved) {
       const own = media.filter(record => record.workspaceUuid === uuid);
       const renders = own
         .filter(record => record.kind === 'derived')
-        .reduce((sum, record) => sum + (record.blob?.size ?? 0), 0);
+        .reduce((sum, record) => sum + LocalMedia.recordBytes(record), 0);
       const files = own
         .filter(record => record.kind === 'audio' || record.kind === 'video')
         .map(record => ({
           id: record.id,
           kind: record.kind,
           name: record.metadata?.name || record.metadata?.filename || record.id,
-          size: record.blob?.size ?? 0,
+          size: LocalMedia.recordBytes(record),
           clips: record.kind === 'audio' ? (clips.get(record.id) ?? 0) : 0
         }))
         .sort((a, b) => b.size - a.size);

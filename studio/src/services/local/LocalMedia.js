@@ -198,6 +198,14 @@ export async function storeConformed(uuid, id, file, { kind, metadata }) {
 }
 
 /**
+ * The bytes a media record keeps on this device: its blob, or its files (the original and the
+ * conformed copy, ADR 016)
+ * @param {{ blob?: Blob, media?: MediaFacts }} record
+ */
+export const recordBytes = ({ blob, media }) =>
+  (blob?.size ?? 0) + (media?.originalBytes ?? 0) + (media?.conformedBytes ?? 0);
+
+/**
  * What a record keeps of the files the worker wrote
  * @param {import('./MediaImport').ConformedFiles} files
  * @param {boolean} original

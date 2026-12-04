@@ -31,9 +31,10 @@ vi.mock('../IndexedDB', () => {
   };
 });
 
-vi.mock('../LocalMedia', () => ({
+vi.mock('../LocalMedia', async () => ({
   list: async uuid => (stores.get('localMedia') ?? []).filter(r => r.workspaceUuid === uuid),
-  remove: vi.fn(async () => {})
+  remove: vi.fn(async () => {}),
+  recordBytes: (await vi.importActual('../LocalMedia')).recordBytes
 }));
 
 vi.mock('../Renders', () => ({
@@ -74,8 +75,13 @@ describe('StorageUsage', () => {
       workspaces.push({ uuid: 'open', title: 'Open' }, { uuid: 'closed', title: 'Closed' });
       stores.set('localMedia', [
         media('open', 'a.wav', 'audio', 100, 'Song'),
-        media('open', 'b.wav', 'audio', 300, 'Drums'),
-        media('open', 'r1', 'derived', 50),
+        // Moved to its files (ADR 016): the original and the conformed copy, no blob
+        {
+          ...media('open', 'b.wav', 'audio', 0, 'Drums'),
+          blob: undefined,
+          media: { originalBytes: 100, conformedBytes: 200 }
+        },
+        { ...media('open', 'r1', 'derived', 0), blob: undefined, media: { conformedBytes: 50 } },
         media('closed', 'v.mp4', 'video', 1000, 'Clip'),
         media('closed', 'c.wav', 'audio', 10)
       ]);

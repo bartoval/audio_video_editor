@@ -7,6 +7,7 @@
  */
 
 import IndexedDB, { STORES } from './IndexedDB';
+import { recordBytes } from './LocalMedia';
 
 const storage = () => globalThis.navigator?.storage;
 
@@ -98,7 +99,7 @@ export async function breakdown() {
   };
 
   for (const record of media) {
-    const size = record.blob?.size ?? 0;
+    const size = recordBytes(record);
     if (record.kind === 'derived') sizes.renders += size;
     else if (record.kind === 'video') sizes.video += size;
     else sizes.audio += size;

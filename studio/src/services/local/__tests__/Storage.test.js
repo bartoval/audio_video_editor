@@ -64,12 +64,15 @@ describe('Storage', () => {
   describe('breakdown', () => {
     afterEach(() => stores.clear());
 
-    it('sums the space of each kind of data: files, renders, peaks, thumbnails and the export', async () => {
+    it('sums the space of each kind of data: files (blobs or OPFS), renders, peaks, thumbnails and the export', async () => {
       stores.set('localMedia', [
         { kind: 'audio', blob: new Blob(['a'.repeat(100)]) },
         { kind: 'audio', blob: null, deleted: true },
+        // Moved to its files (ADR 016): the original and the conformed copy
+        { kind: 'audio', media: { originalBytes: 20, conformedBytes: 80 } },
         { kind: 'video', blob: new Blob(['v'.repeat(1000)]) },
-        { kind: 'derived', blob: new Blob(['r'.repeat(40)]) }
+        { kind: 'derived', blob: new Blob(['r'.repeat(40)]) },
+        { kind: 'derived', media: { originalBytes: null, conformedBytes: 60 } }
       ]);
       stores.set('waveformPeaks', [{ data: [new Float32Array(10), new Int8Array(8)] }]);
       stores.set('videoThumbs', [
@@ -87,9 +90,9 @@ describe('Storage', () => {
       });
 
       expect(await breakdown()).toEqual({
-        audio: 100,
+        audio: 200,
         video: 1000,
-        renders: 40,
+        renders: 100,
         waveforms: 48,
         thumbnails: 50,
         exports: 7
