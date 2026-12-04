@@ -19,6 +19,16 @@ export function audioContext() {
   return context;
 }
 
+/**
+ * The output's sample rate and latency (seconds), as the browser reports them
+ * @returns {{ sampleRate: number, latency: number }}
+ */
+export function outputInfo() {
+  const { sampleRate, outputLatency, baseLatency } = audioContext();
+
+  return { sampleRate, latency: outputLatency || baseLatency };
+}
+
 /** Start the context if the browser holds it (it waits for a user gesture) */
 export async function resume() {
   const current = audioContext();

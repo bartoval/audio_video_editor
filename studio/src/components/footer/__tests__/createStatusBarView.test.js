@@ -156,4 +156,42 @@ describe('createStatusBarView', () => {
       `${formatBytes(2048)} ${LABEL.STORAGE_USED}`
     );
   });
+
+  it('shows no output or warning until Advanced asks for them', () => {
+    view = createStatusBarView(container);
+
+    expect(container.querySelector('[data-ref="output"]').hidden).toBe(true);
+    expect(container.querySelector('[data-ref="behind"]').hidden).toBe(true);
+  });
+
+  it('shows the output rate and latency, and hides them when Advanced is off', () => {
+    view = createStatusBarView(container);
+    const $output = container.querySelector('[data-ref="output"]');
+
+    view.setState({ output: { sampleRate: 48000, latency: 0.0123 } });
+    expect($output.hidden).toBe(false);
+    expect($output.textContent).toBe(
+      LABEL.AUDIO_OUTPUT.replace('{rate}', '48').replace('{latency}', '12')
+    );
+
+    view.setState({ output: { sampleRate: 44100, latency: 0.02 } });
+    expect($output.textContent).toBe(
+      LABEL.AUDIO_OUTPUT.replace('{rate}', '44.1').replace('{latency}', '20')
+    );
+
+    view.setState({ output: null });
+    expect($output.hidden).toBe(true);
+  });
+
+  it('warns only while playback falls behind', () => {
+    view = createStatusBarView(container);
+    const $behind = container.querySelector('[data-ref="behind"]');
+
+    view.setState({ behind: true });
+    expect($behind.hidden).toBe(false);
+    expect($behind.textContent).toContain(LABEL.PLAYBACK_BEHIND);
+
+    view.setState({ behind: false });
+    expect($behind.hidden).toBe(true);
+  });
 });

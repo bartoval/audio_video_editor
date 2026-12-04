@@ -35,15 +35,22 @@
 }
 
 .gpu-status,
-.storage-status {
+.storage-status,
+.statusbar-warning {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
 .storage-status > .icon,
-.storage-status.is-low .icon {
+.storage-status.is-low .icon,
+.statusbar-warning .icon {
   color: var(--warning-default);
+}
+
+/* Numbers that change keep their width */
+.statusbar-item {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Storage and GPU: quiet text that opens its details */

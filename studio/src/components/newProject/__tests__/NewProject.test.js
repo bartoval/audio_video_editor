@@ -16,11 +16,11 @@ const choose = (el, kind) => {
 };
 
 describe('createNewProjectView', () => {
-  it('offers music and video as one choice, none made yet', () => {
+  it('offers music, production and video as one choice, none made yet', () => {
     const view = createNewProjectView({ onChange: vi.fn(), onSubmit: vi.fn() });
     const radios = [...view.el.querySelectorAll('input[name="kind"]')];
 
-    expect(radios.map(radio => radio.value)).toEqual(['music', 'video']);
+    expect(radios.map(radio => radio.value)).toEqual(['music', 'production', 'video']);
     expect(view.getValue()).toEqual({ title: '', kind: null });
   });
 
@@ -32,6 +32,16 @@ describe('createNewProjectView', () => {
 
     expect(onChange).toHaveBeenCalled();
     expect(view.getValue()).toEqual({ title: 'Song sketch', kind: 'video' });
+  });
+
+  it('names Production and what it is for', () => {
+    const view = createNewProjectView({ onChange: vi.fn(), onSubmit: vi.fn() });
+    choose(view.el, 'production');
+    const $card = kindRadio(view.el, 'production').closest('.project-kind');
+
+    expect($card.textContent).toContain(LABEL.PROJECT_KIND_PRODUCTION);
+    expect($card.textContent).toContain(LABEL.PROJECT_KIND_PRODUCTION_HINT);
+    expect(view.getValue().kind).toBe('production');
   });
 
   it('submits on Enter in the name', () => {

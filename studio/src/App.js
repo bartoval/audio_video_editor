@@ -31,17 +31,27 @@ import { openNewProject } from './components/newProject';
 
 /**
  * What each kind of project shows: the page's class, where the player goes and as what, what
- * is hidden. The transport sits with what it drives: under the video, or over the timeline as
- * a bar (music, no video), as in a DAW.
+ * is hidden, and whether it has the Advanced switch. The transport sits with what it drives:
+ * under the video, or over the timeline as a bar (music, no video), as in a DAW.
  */
+const MUSIC = {
+  className: 'studio--music',
+  playerSlot: '.studio-timeline',
+  playerBar: true,
+  hidden: ['.studio-preview'],
+  advanced: false
+};
 const LAYOUTS = {
-  music: {
-    className: 'studio--music',
-    playerSlot: '.studio-timeline',
-    playerBar: true,
-    hidden: ['.studio-preview']
-  },
-  video: { className: 'studio--video', playerSlot: '.studio-preview', playerBar: false, hidden: [] }
+  music: MUSIC,
+  // Music's layout until the Song and Montage sections come (ADR 018)
+  production: { ...MUSIC, advanced: true },
+  video: {
+    className: 'studio--video',
+    playerSlot: '.studio-preview',
+    playerBar: false,
+    hidden: [],
+    advanced: false
+  }
 };
 
 class App {
@@ -83,8 +93,8 @@ class App {
 
     new Video(root.querySelector('.studio-preview'));
     new Player(root.querySelector(layout.playerSlot), { bar: layout.playerBar });
-    new Header(root.querySelector('.studio-header'));
-    new StatusBarPresenter(root.querySelector('.studio-footer'));
+    new Header(root.querySelector('.studio-header'), { advanced: layout.advanced });
+    new StatusBarPresenter(root.querySelector('.studio-footer'), { advanced: layout.advanced });
     new Navigator(root.querySelector('.studio-timeline'), {
       inspectorPane: sidePanel.getPane('inspector')
     });

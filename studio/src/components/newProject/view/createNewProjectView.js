@@ -1,5 +1,5 @@
 // @ts-check
-/** New project view - its name, and what it is for: music or video editing */
+/** New project view - its name, and what it is for: music, production or video editing */
 import { createElement } from '../../../lib';
 import { LABEL } from '../../../config/constants';
 import { icon } from '../../../ui';
@@ -12,6 +12,12 @@ const KINDS = [
     icon: 'music-note-list',
     label: LABEL.PROJECT_KIND_MUSIC,
     hint: LABEL.PROJECT_KIND_MUSIC_HINT
+  },
+  {
+    id: 'production',
+    icon: 'sliders',
+    label: LABEL.PROJECT_KIND_PRODUCTION,
+    hint: LABEL.PROJECT_KIND_PRODUCTION_HINT
   },
   {
     id: 'video',

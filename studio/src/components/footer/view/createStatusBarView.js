@@ -39,6 +39,11 @@ export function createStatusBarView($parent, { showAgent = false } = {}) {
         }
       </div>
       <div class="statusbar-right">
+        <span class="statusbar-warning" data-ref="behind" data-tooltip="${LABEL.PLAYBACK_BEHIND_HINT}" hidden>
+          ${icon('exclamation-triangle')}
+          <span>${LABEL.PLAYBACK_BEHIND}</span>
+        </span>
+        <span class="statusbar-item" data-ref="output" data-tooltip="${LABEL.AUDIO_OUTPUT_HINT}" hidden></span>
         <button type="button" class="statusbar-button gpu-status" data-ref="gpu" hidden>
           <span data-ref="gpu-icon"></span>
           <span data-ref="gpu-text"></span>
@@ -58,6 +63,8 @@ export function createStatusBarView($parent, { showAgent = false } = {}) {
   const $storage = $el.querySelector('[data-ref="storage"]');
   const $storageWarning = $el.querySelector('[data-ref="storage-warning"]');
   const $storageText = $el.querySelector('[data-ref="storage-text"]');
+  const $output = /** @type {HTMLElement} */ ($el.querySelector('[data-ref="output"]'));
+  const $behind = /** @type {HTMLElement} */ ($el.querySelector('[data-ref="behind"]'));
   const $gpu = $el.querySelector('[data-ref="gpu"]');
   const $gpuIcon = $el.querySelector('[data-ref="gpu-icon"]');
   const $gpuText = $el.querySelector('[data-ref="gpu-text"]');
@@ -159,6 +166,22 @@ export function createStatusBarView($parent, { showAgent = false } = {}) {
 
       if (state.gpu !== undefined) {
         renderGpu(state.gpu);
+      }
+
+      // Advanced (ADR 018 §6): the output, and a warning only while playback falls behind
+      if (state.output !== undefined) {
+        $output.hidden = !state.output;
+        if (state.output) {
+          const { sampleRate, latency } = state.output;
+          $output.textContent = LABEL.AUDIO_OUTPUT.replace(
+            '{rate}',
+            String(sampleRate / 1000)
+          ).replace('{latency}', String(Math.round(latency * 1000)));
+        }
+      }
+
+      if (state.behind !== undefined) {
+        $behind.hidden = !state.behind;
       }
     },
 

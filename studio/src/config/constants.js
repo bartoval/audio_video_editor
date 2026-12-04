@@ -134,6 +134,9 @@ export const LABEL = {
   PROJECT_KIND: 'What are you making?',
   PROJECT_KIND_MUSIC: 'Music',
   PROJECT_KIND_MUSIC_HINT: 'Arrange, edit and mix audio on the timeline',
+  PROJECT_KIND_PRODUCTION: 'Production',
+  PROJECT_KIND_PRODUCTION_HINT:
+    'Edit, mix and master songs and stems, with every professional tool',
   PROJECT_KIND_VIDEO: 'Video editing',
   PROJECT_KIND_VIDEO_HINT: 'Put music and sound to a video, in sync',
   NO_VIDEO: 'No video loaded',
@@ -236,6 +239,13 @@ export const LABEL = {
   AGENT_CONNECTED: 'Agent connected',
   AGENT_HINT:
     'Let an agent (MCP) read and edit this project. Its changes can be undone and are not saved until you save.',
+  ADVANCED: 'Advanced',
+  ADVANCED_HINT: 'More controls where they belong; nothing moves',
+  AUDIO_OUTPUT: '{rate} kHz · {latency} ms',
+  AUDIO_OUTPUT_HINT: 'Sample rate and output latency',
+  PLAYBACK_BEHIND: "Can't keep up",
+  PLAYBACK_BEHIND_HINT:
+    'Playback is falling behind: close other tabs and apps, or play fewer clips at once.',
   LIBRARY_DRAG: 'Drag to timeline',
   LIBRARY_SELECT_ALL: 'Select All',
   LIBRARY_DESELECT_ALL: 'Deselect All',

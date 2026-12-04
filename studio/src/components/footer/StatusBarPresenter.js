@@ -2,6 +2,8 @@
 import { Storage } from '../../services/local';
 import * as AgentBridge from '../../services/agentBridge';
 import { gpuStatus } from '../../services/GpuStatus';
+import audioEngine, { outputInfo } from '../../services/audioEngine';
+import { uiStore } from '../../store';
 import { createStatusBarView } from './view';
 import { StoragePresenter } from '../storage';
 
@@ -12,6 +14,8 @@ const SHOW_AGENT = import.meta.env.VITE_AGENT === 'true';
 export default class StatusBarPresenter {
   #view = null;
   #unsubscribeAgent = null;
+  #unsubscribeAdvanced = null;
+  #unsubscribeEngine = null;
   #storageTimer = null;
   // After space was freed, the footer and its open details show the new sizes
   #storage = new StoragePresenter({ onChange: () => this.#showStorageDetails() });
@@ -20,10 +24,15 @@ export default class StatusBarPresenter {
     this.#view?.setState({ storage: await Storage.estimate() });
   };
 
-  constructor($parent) {
+  /**
+   * @param {HTMLElement} $parent
+   * @param {{ advanced?: boolean }} [options] - advanced: the project has the Advanced switch
+   */
+  constructor($parent, { advanced = false } = {}) {
     this.#initView($parent);
     this.#initState();
     this.#subscribeEvents();
+    if (advanced) this.#followAdvanced();
   }
 
   #initView($parent) {
@@ -55,6 +64,22 @@ export default class StatusBarPresenter {
     window.addEventListener('focus', this.#refreshStorage);
   }
 
+  /**
+   * With Advanced on: the output's rate and latency (the latency is known once it plays), and
+   * whether playback keeps up
+   */
+  #followAdvanced() {
+    const show = () => {
+      const on = uiStore.getState().advanced;
+      const { playback } = audioEngine.status.get();
+      this.#view?.setState({ output: on ? outputInfo() : null, behind: on && playback.overloaded });
+    };
+
+    this.#unsubscribeAdvanced = uiStore.subscribe(show);
+    this.#unsubscribeEngine = audioEngine.status.subscribe(show);
+    show();
+  }
+
   /** What takes the space, measured when the details open */
   async #showStorageDetails() {
     const [estimate, sizes] = await Promise.all([Storage.estimate(), Storage.breakdown()]);
@@ -64,6 +89,8 @@ export default class StatusBarPresenter {
 
   destroy() {
     this.#unsubscribeAgent?.();
+    this.#unsubscribeAdvanced?.();
+    this.#unsubscribeEngine?.();
     clearInterval(this.#storageTimer);
     window.removeEventListener('focus', this.#refreshStorage);
     this.#view?.destroy();

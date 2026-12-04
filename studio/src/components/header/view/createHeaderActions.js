@@ -1,4 +1,4 @@
-/** Header actions factory - undo, redo, save, preview buttons */
+/** Header actions factory - the Advanced switch (Production only), undo, redo, save, preview */
 import { createElement } from '../../../lib';
 import { LABEL } from '../../../config/constants';
 import { icon, setIcon } from '../../../ui';
@@ -6,7 +6,11 @@ import { icon, setIcon } from '../../../ui';
 const ICON_SAVE = 'save';
 const ICON_PREVIEW = 'play-circle';
 
-export function createHeaderActions($parent) {
+/**
+ * @param {HTMLElement} $parent
+ * @param {{ showAdvanced?: boolean }} [options] - showAdvanced: the project has the switch
+ */
+export function createHeaderActions($parent, { showAdvanced = false } = {}) {
   let handlers = {};
   let currentState = {
     isSaving: false,
@@ -21,6 +25,15 @@ export function createHeaderActions($parent) {
   const $el = createElement('div', {
     className: 'split',
     html: `
+      ${
+        showAdvanced
+          ? `<label class="header-toggle" data-tooltip="${LABEL.ADVANCED_HINT}">
+              <input type="checkbox" class="switch" data-ref="advanced">
+              <span>${LABEL.ADVANCED}</span>
+            </label>
+            <span class="header-divider" aria-hidden="true"></span>`
+          : ''
+      }
       <button class="button button--icon" data-action="undo" data-tooltip="${LABEL.UNDO} (Ctrl+Z)" aria-label="${LABEL.UNDO}" disabled>
         ${icon('arrow-counterclockwise')}
       </button>
@@ -44,6 +57,9 @@ export function createHeaderActions($parent) {
   const $previewBtn = $el.querySelector('[data-action="preview"]');
   const $saveIcon = $saveBtn.querySelector('i');
   const $previewIcon = $previewBtn.querySelector('i');
+  const $advanced = /** @type {HTMLInputElement | null} */ (
+    $el.querySelector('[data-ref="advanced"]')
+  );
 
   const setButtonState = ($btn, $icon, disabled, loading, normalIcon) => {
     $btn.disabled = disabled;
@@ -76,7 +92,10 @@ export function createHeaderActions($parent) {
     }
   };
 
+  const handleAdvancedChange = () => handlers.onAdvancedToggle?.($advanced.checked);
+
   $el.addEventListener('click', handleClick);
+  $advanced?.addEventListener('change', handleAdvancedChange);
 
   return {
     el: $el,
@@ -86,6 +105,7 @@ export function createHeaderActions($parent) {
     },
 
     setState(state) {
+      if (state.advanced !== undefined && $advanced) $advanced.checked = state.advanced;
       currentState = { ...currentState, ...state };
 
       const { isSaving, isExporting, hasTracks, hasBackup, canUndo, canRedo } = currentState;
@@ -106,6 +126,7 @@ export function createHeaderActions($parent) {
 
     destroy() {
       $el.removeEventListener('click', handleClick);
+      $advanced?.removeEventListener('change', handleAdvancedChange);
       $el.remove();
     }
   };

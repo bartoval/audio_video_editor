@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-04). Builds on ADR 014 (rows are not tracks), ADR 015 (buses, sends, `tap()`) and ADR 017 (clip effects). Prototypes: the "Music mode", "Advanced" and "Montage" artboards of the design canvas (private to the owner): https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU
+Proposed (2026-12-04); the Production kind and the Advanced switch with the status bar's sample rate, latency and warning are built, with Music's layout until the sections come; CPU waits for the mixer to measure it. Builds on ADR 014 (rows are not tracks), ADR 015 (buses, sends, `tap()`) and ADR 017 (clip effects). Prototypes: the "Music mode", "Advanced" and "Montage" artboards of the design canvas (private to the owner): https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU
 
 ## Context
 
@@ -108,7 +108,7 @@ A switch in the header, **on by default**. It adds controls where they belong an
 | Timeline | the automation lane of the parameter being automated |
 | Mixer | insert slots, sends, pan and width, dB scale and peak, phase invert, return buses |
 | Montage | tempo, key and loudness on clips, true peak, bass swap, tempo ramps, exact gaps, track markers |
-| Status bar | CPU, sample rate, latency |
+| Status bar | CPU, sample rate, latency; a warning while playback falls behind |
 
 ### 7. Fixes
 

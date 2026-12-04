@@ -21,4 +21,4 @@ export const createEngine = ({ loader, native = false, rings }) =>
 export { AudioEngine };
 export { renderOffline } from './renderOffline';
 export { decode } from './decode';
-export { PROJECT_RATE } from './context';
+export { PROJECT_RATE, outputInfo } from './context';

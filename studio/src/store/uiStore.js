@@ -2,7 +2,8 @@
 
 /**
  * UI Store - the session state of the editor (ADR 008): not saved, not undoable.
- * The active tool, snapping and SuperZoom on or off, library audio being dragged, and toasts. Services such as
+ * The active tool, snapping and SuperZoom on or off, Advanced on or off, library audio being
+ * dragged, and toasts. Services such as
  * ToolMode, SnappingService and SuperZoomService are facades over it.
  */
 import { createStore } from './createStore';
@@ -14,6 +15,8 @@ const initialState = {
   snapEnabled: true,
   /** Hovering a clip shows its waveform magnified */
   superZoomEnabled: true,
+  /** Production projects show more controls where they belong (ADR 018 §6); on by default */
+  advanced: true,
   /** Audio from the library is being dragged: the timeline shows where it can drop */
   draggingAudio: false
 };
@@ -70,6 +73,11 @@ const uiStore = createStore(initialState, {
     /** @param {boolean} enabled */
     setSuperZoomEnabled(state, enabled) {
       return state.superZoomEnabled === enabled ? undefined : { superZoomEnabled: enabled };
+    },
+
+    /** @param {boolean} enabled */
+    setAdvanced(state, enabled) {
+      return state.advanced === enabled ? undefined : { advanced: enabled };
     },
 
     /** @param {boolean} dragging */

@@ -1,6 +1,8 @@
 // @ts-check
 
 import { createEngine } from '../lib/audio/engine';
+
+export { outputInfo } from '../lib/audio/engine';
 import MasterClock from '../lib/MasterClock';
 import BufferLoader from './local/BufferLoader';
 

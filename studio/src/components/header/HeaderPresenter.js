@@ -28,20 +28,25 @@ export default class HeaderPresenter {
   #pendingDeleteUuid = null;
   #unsubscribeTimeline = null;
   #unsubscribeProjects = null;
+  #unsubscribeAdvanced = null;
   #hasTracks = false;
   #canUndo = false;
   #canRedo = false;
   #hasBackup = false;
 
-  constructor($parent) {
+  /**
+   * @param {HTMLElement} $parent
+   * @param {{ advanced?: boolean }} [options] - advanced: the project has the Advanced switch
+   */
+  constructor($parent, { advanced = false } = {}) {
     this.#currentUuid = getUuid();
-    this.#initViews($parent);
+    this.#initViews($parent, advanced);
     this.#initModal();
     this.#subscribeEvents();
     this.#loadProjects();
   }
 
-  #initViews($parent) {
+  #initViews($parent, advanced) {
     this.#projectSelector = createProjectSelector($parent);
     this.#projectSelector.bind({
       onSelect: uuid => this.#handleSelectProject(uuid),
@@ -49,8 +54,9 @@ export default class HeaderPresenter {
       onDelete: uuid => this.#handleDeleteProject(uuid)
     });
 
-    this.#headerActions = createHeaderActions($parent);
+    this.#headerActions = createHeaderActions($parent, { showAdvanced: advanced });
     this.#headerActions.bind({
+      onAdvancedToggle: enabled => uiStore.actions.setAdvanced(enabled),
       // The same project history as Ctrl+Z / Ctrl+Shift+Z (ShortcutService)
       onUndo: () => projectStore.undo(),
       onRedo: () => projectStore.redo(),
@@ -80,6 +86,10 @@ export default class HeaderPresenter {
 
   #subscribeEvents() {
     const hasClips = current => Object.keys(current.clips).length > 0;
+
+    const showAdvanced = ({ advanced }) => this.#headerActions?.setState({ advanced });
+    this.#unsubscribeAdvanced = uiStore.subscribe(showAdvanced);
+    showAdvanced(uiStore.getState());
 
     // A project deleted from the storage manager leaves the list
     this.#unsubscribeProjects = EventService.on(EVENT.PROJECTS_CHANGED, () => this.#loadProjects());
@@ -278,6 +288,7 @@ export default class HeaderPresenter {
   destroy() {
     this.#unsubscribeTimeline?.();
     this.#unsubscribeProjects?.();
+    this.#unsubscribeAdvanced?.();
     this.#projectSelector?.destroy();
     this.#headerActions?.destroy();
     this.#modal?.destroy();

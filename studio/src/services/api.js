@@ -63,7 +63,7 @@ export const deleteAudioLibraryItem = async id => {
 
 export const getAudioList = () => LocalMedia.library();
 
-/** @typedef {'music' | 'video'} ProjectKind - what the project is for; it decides the layout */
+/** @typedef {'music' | 'production' | 'video'} ProjectKind - what the project is for; it decides the layout */
 
 /**
  * A project made before it had a kind is for video when it has one

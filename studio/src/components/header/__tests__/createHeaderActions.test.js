@@ -15,7 +15,9 @@ vi.mock('../../../config/constants', () => ({
     UNDO: 'Undo',
     REDO: 'Redo',
     SAVE: 'Save',
-    PREVIEW: 'Preview'
+    PREVIEW: 'Preview',
+    ADVANCED: 'Advanced',
+    ADVANCED_HINT: 'More controls'
   }
 }));
 
@@ -234,6 +236,32 @@ describe('createHeaderActions', () => {
       headerActions.destroy();
 
       expect(container.children.length).toBe(0);
+    });
+  });
+
+  describe('Advanced', () => {
+    const $switch = () => container.querySelector('[data-ref="advanced"]');
+
+    it('has no switch unless the project has one', () => {
+      headerActions = createHeaderActions(container);
+
+      expect($switch()).toBeNull();
+      expect(() => headerActions.setState({ advanced: true })).not.toThrow();
+    });
+
+    it('shows the state and reports a toggle', () => {
+      const onAdvancedToggle = vi.fn();
+      headerActions = createHeaderActions(container, { showAdvanced: true });
+      headerActions.bind({ onAdvancedToggle });
+      headerActions.setState({ advanced: true });
+
+      expect($switch().checked).toBe(true);
+      expect($switch().closest('label').textContent).toContain('Advanced');
+
+      $switch().checked = false;
+      $switch().dispatchEvent(new Event('change'));
+
+      expect(onAdvancedToggle).toHaveBeenCalledWith(false);
     });
   });
 });

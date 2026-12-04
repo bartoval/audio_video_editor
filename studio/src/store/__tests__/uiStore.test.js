@@ -14,6 +14,18 @@ describe('uiStore', () => {
     });
   });
 
+  describe('advanced', () => {
+    it('is on by default, and the switch turns it off and on', () => {
+      expect(uiStore.getState().advanced).toBe(true);
+
+      uiStore.actions.setAdvanced(false);
+      expect(uiStore.getState().advanced).toBe(false);
+
+      uiStore.actions.setAdvanced(true);
+      expect(uiStore.getState().advanced).toBe(true);
+    });
+  });
+
   describe('pushToast', () => {
     it('adds a toast with auto-generated id', () => {
       uiStore.actions.pushToast({ type: 'success', msg: 'Saved!' });
