@@ -1,10 +1,14 @@
 #!/usr/bin/env node
 /**
- * Builds the mixer (dsp/src, ADR 016) to src/lib/audio/mixer/mixer.wasm with wasi-sdk's clang,
- * freestanding: no libc, no WASI imports, only the memory it is given (shared). The built module
- * is committed; CI builds it again and compares the bytes.
+ * Builds the two WASM modules of ADR 016 with wasi-sdk's clang. The built modules are committed;
+ * CI builds them again and compares the bytes.
+ * - The mixer (dsp/src) to src/lib/audio/mixer/mixer.wasm, freestanding: no libc, no WASI
+ *   imports, only the memory it is given (shared).
+ * - The import's resampler (dsp/src/resampler.cpp and the vendored r8brain-free-src) to
+ *   src/lib/audio/resampler/resampler.wasm, with wasi-libc: its own memory, and WASI imports it
+ *   never calls while it resamples.
  *
- *   npm run build:dsp            the WASM module
+ *   npm run build:dsp            both WASM modules
  *   npm run build:dsp -- native  the same sources natively (g++ or clang++), with ASan and UBSan,
  *                                as dsp/build/native-fixture; `--no-sanitize` without them (the
  *                                sanitizers need the system's libasan and libubsan)
@@ -28,6 +32,7 @@ const SDK_SHA256 = 'b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.join(here, 'build');
 const wasm = path.join(here, '..', 'src', 'lib', 'audio', 'mixer', 'mixer.wasm');
+const resamplerWasm = path.join(here, '..', 'src', 'lib', 'audio', 'resampler', 'resampler.wasm');
 const sources = ['mixer.cpp', 'exports.cpp', 'fixture.cpp'].map(name =>
   path.join(here, 'src', name)
 );
@@ -88,6 +93,31 @@ function buildWasm() {
   console.log(`${path.relative(process.cwd(), target)}: ${statSync(target).size} bytes`);
 }
 
+function buildResampler() {
+  const root = sdk();
+  const flags = [
+    '--target=wasm32-wasip1',
+    `--sysroot=${path.join(root, 'share', 'wasi-sysroot')}`,
+    // A library: no main; _initialize runs the static constructors
+    '-mexec-model=reactor',
+    ...COMMON,
+    '-msimd128',
+    '-DNDEBUG',
+    '-fvisibility=hidden',
+    '-Wl,--strip-all',
+    '-o',
+    resamplerWasm
+  ];
+  const files = [
+    path.join(here, 'src', 'resampler.cpp'),
+    path.join(here, 'vendor', 'r8brain', 'r8bbase.cpp')
+  ];
+  execFileSync(path.join(root, 'bin', 'clang++'), [...flags, ...files], { stdio: 'inherit' });
+  console.log(
+    `${path.relative(process.cwd(), resamplerWasm)}: ${statSync(resamplerWasm).size} bytes`
+  );
+}
+
 function buildNative() {
   const compiler = process.env.CXX ?? 'g++';
   const target = path.join(out, 'native-fixture');
@@ -109,4 +139,7 @@ function buildNative() {
 
 mkdirSync(out, { recursive: true });
 if (process.argv.includes('native')) buildNative();
-else buildWasm();
+else {
+  buildWasm();
+  buildResampler();
+}

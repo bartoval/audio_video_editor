@@ -5,11 +5,19 @@
  * folded below 24 kHz). The numbers go to .visual/measures/resampling.json; the checks are loose,
  * the numbers decide whether we need a resampler of our own. The stems' resampler (julius'
  * windowed sinc, ADR 011) is measured on the same tones, as a candidate for `decode()`.
+ *
+ * The import's resampler (r8brain-free-src, ADR 016) must pass C4 at each source rate: THD+N and
+ * images at or below −120 dB and a passband flat within 0.01 dB, for tones up to 20 kHz (up to
+ * 90% of the Nyquist of a source that cannot hold 20 kHz); when it downsamples, tones above
+ * 24 kHz leave nothing
+ * louder than −120 dB. Its numbers go to .visual/measures/resampling-r8brain.json.
  */
 import { describe, it, expect } from 'vitest';
 import { commands } from 'vitest/browser';
 import { decode, PROJECT_RATE } from '../../src/lib/audio/engine';
 import { createResampler } from '../../src/lib/stems/resample';
+import { loadResampler } from '../../src/lib/audio/resampler/resampler';
+import resamplerUrl from '../../src/lib/audio/resampler/resampler.wasm?url';
 import { db, powerAround, powerSpectrum, totalPower } from './signal';
 
 const SOURCE_RATE = 44100;
@@ -84,4 +92,99 @@ describe('resampling a 44.1 kHz source to 48 kHz', () => {
     // Loose: a resampler worse than this would be broken, not just mediocre
     [...browser, ...julius].forEach(({ thdN }) => expect(thdN).toBeLessThan(-40));
   });
+});
+
+/** A sine at −6 dBFS, `seconds` long, as float32 at `rate` */
+const tone = (frequency, rate, seconds) =>
+  Float32Array.from(
+    { length: rate * seconds },
+    (_, i) => 0.5 * Math.sin((2 * Math.PI * frequency * i) / rate)
+  );
+
+/** Half a second in, 65536 frames, 7-term window: leakage below −180 dB within 7 bins */
+const spectrumOf = samples =>
+  powerSpectrum(samples, { start: PROJECT_RATE / 2, length: 65536, terms: 7 });
+const WIDTH = 12;
+
+/** The power of every bin away from a tone, summed: no subtraction to lose it in */
+const powerBeside = (power, frequency) => {
+  const center = Math.round((frequency * (power.length - 1) * 2) / PROJECT_RATE);
+  return power.reduce(
+    (sum, value, bin) => (bin > 3 && Math.abs(bin - center) > WIDTH ? sum + value : sum),
+    0
+  );
+};
+
+describe('C4: the import resampler (r8brain-free-src)', () => {
+  const TONES = [100, 1000, 5000, 9000, 10000, 14000, 15000, 18000, 20000];
+  const ABOVE = [25000, 30000, 40000];
+  const results = {};
+
+  it.each([22050, 32000, 44100, 88200, 96000])(
+    'from %i Hz: THD+N and images at or below −120 dB, flat within 0.01 dB',
+    async from => {
+      const resampler = await loadResampler(await (await fetch(resamplerUrl)).arrayBuffer());
+      const run = input => {
+        const stream = resampler.open({ from, to: PROJECT_RATE, channels: 1 });
+        const head = stream.push([input]);
+        const tail = stream.finish();
+        stream.close();
+        const out = new Float32Array(head.length + tail.length);
+        out.set(head);
+        out.set(tail, head.length);
+        return out;
+      };
+
+      // Up to 20 kHz; a source that cannot hold it, up to 90% of its Nyquist
+      const top = from / 2 > 20000 ? 20000 : 0.9 * (from / 2);
+      const tones = TONES.filter(frequency => frequency <= top).map(frequency => {
+        const power = spectrumOf(run(tone(frequency, from, 3)));
+        const ideal = powerAround(
+          spectrumOf(tone(frequency, PROJECT_RATE, 3)),
+          frequency,
+          PROJECT_RATE,
+          WIDTH
+        );
+        const heard = powerAround(power, frequency, PROJECT_RATE, WIDTH);
+        // The image an upsampler leaves: the tone mirrored at the source rate, folded below 24 kHz
+        const mirrored = Math.abs(from - frequency);
+        const imageAt = mirrored > PROJECT_RATE / 2 ? PROJECT_RATE - mirrored : mirrored;
+        const image =
+          from < PROJECT_RATE && Math.abs(imageAt - frequency) > 200
+            ? db(powerAround(power, imageAt, PROJECT_RATE, WIDTH) / heard)
+            : null;
+        return {
+          frequency,
+          thdN: db(powerBeside(power, frequency) / heard),
+          image,
+          gainDb: db(heard / ideal)
+        };
+      });
+
+      // Downsampling: what a tone the output cannot hold leaves behind, against an in-band tone
+      const reference = powerAround(
+        spectrumOf(tone(1000, PROJECT_RATE, 3)),
+        1000,
+        PROJECT_RATE,
+        WIDTH
+      );
+      const above = ABOVE.filter(frequency => frequency < 0.9 * (from / 2)).map(frequency => ({
+        frequency,
+        leftDb: db(totalPower(spectrumOf(run(tone(frequency, from, 3)))) / reference)
+      }));
+
+      results[from] = { tones, above };
+      await commands.writeFile(
+        '.visual/measures/resampling-r8brain.json',
+        JSON.stringify(results, null, 2)
+      );
+      for (const { thdN, image, gainDb } of tones) {
+        expect(thdN).toBeLessThanOrEqual(-120);
+        if (image !== null) expect(image).toBeLessThanOrEqual(-120);
+        expect(Math.abs(gainDb)).toBeLessThanOrEqual(0.01);
+      }
+      for (const { leftDb } of above) expect(leftDb).toBeLessThanOrEqual(-120);
+    },
+    60000
+  );
 });

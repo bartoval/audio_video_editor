@@ -35,19 +35,32 @@ const fft = (re, im) => {
 };
 
 /**
- * The power of each bin of `length` samples from `start`, windowed (4-term Blackman–Harris:
- * leakage below −92 dB)
+ * Blackman–Harris windows' cosine terms: 4 terms leak below −92 dB, within 4 bins of a tone;
+ * 7 terms below −180 dB, within 7 bins (for measures down to −120 dB and beyond)
+ */
+const WINDOWS = {
+  4: [0.35875, 0.48829, 0.14128, 0.01168],
+  7: [
+    0.27105140069342, 0.43329793923448, 0.21812299954311, 0.06592544638803, 0.01081174209837,
+    0.00077658482522, 0.00001388721735
+  ]
+};
+
+/**
+ * The power of each bin of `length` samples from `start`, windowed (Blackman–Harris)
  * @param {Float32Array} samples
- * @param {{ start?: number, length: number }} range - length a power of two
+ * @param {{ start?: number, length: number, terms?: 4 | 7 }} range - length a power of two
  * @returns {Float64Array} power per bin, 0 to length / 2
  */
-export function powerSpectrum(samples, { start = 0, length }) {
+export function powerSpectrum(samples, { start = 0, length, terms = 4 }) {
   const re = new Float64Array(length);
   const im = new Float64Array(length);
   for (let i = 0; i < length; i++) {
     const x = (2 * Math.PI * i) / (length - 1);
-    const window =
-      0.35875 - 0.48829 * Math.cos(x) + 0.14128 * Math.cos(2 * x) - 0.01168 * Math.cos(3 * x);
+    const window = WINDOWS[terms].reduce(
+      (sum, a, k) => sum + (k % 2 ? -a : a) * Math.cos(k * x),
+      0
+    );
     re[i] = samples[start + i] * window;
   }
   fft(re, im);

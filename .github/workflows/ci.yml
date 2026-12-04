@@ -114,9 +114,10 @@ jobs:
         working-directory: studio
         run: npm run test:smoke
 
-  # The mixer's .wasm is committed (ADR 016): built again here, it must be the same bytes
-  mixer-module:
-    name: Mixer Module (WASM)
+  # The mixer's and the resampler's .wasm are committed (ADR 016): built again here, they must be
+  # the same bytes
+  wasm-modules:
+    name: WASM Modules
     runs-on: ubuntu-latest
 
     steps:
@@ -135,17 +136,20 @@ jobs:
           path: ~/.cache/wasi-sdk
           key: wasi-sdk-${{ runner.os }}-${{ hashFiles('studio/dsp/build.mjs') }}
 
-      - name: Build the mixer module
+      - name: Build the mixer and the resampler
         working-directory: studio
         run: npm run build:dsp
 
-      - name: Compare with the committed module
-        run: git diff --exit-code --stat -- studio/src/lib/audio/mixer/mixer.wasm
+      - name: Compare with the committed modules
+        run: >-
+          git diff --exit-code --stat --
+          studio/src/lib/audio/mixer/mixer.wasm
+          studio/src/lib/audio/resampler/resampler.wasm
 
   build:
     name: Build
     runs-on: ubuntu-latest
-    needs: [test-server, test-studio, test-studio-browser, mixer-module]
+    needs: [test-server, test-studio, test-studio-browser, wasm-modules]
 
     steps:
       - name: Checkout repository
