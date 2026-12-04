@@ -161,8 +161,8 @@ describe(`decoding for the import, in ${browser}`, () => {
         // What the container says of its length, as mediabunny reads it
         const { ALL_FORMATS, BlobSource, Input } = await import('mediabunny');
         const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
-        const track = await input.getPrimaryAudioTrack();
-        entry.containerSeconds = {
+        const track = await input.getPrimaryAudioTrack().catch(() => null);
+        entry.containerSeconds = track && {
           metadata: await track.getDurationFromMetadata(),
           lastPacketEnd: await track.computeDuration()
         };

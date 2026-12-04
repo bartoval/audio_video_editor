@@ -35,7 +35,7 @@ Busy: share of the block's 2.67 ms, mean of 60 s. Every realtime run (headless a
 ### 2. Media
 
 - **A conformed copy of every audio** in OPFS: PCM float32, interleaved, at the project rate (48 kHz, fixed), made once at import in a worker, in pieces (never the whole file in memory): decode at the file's own rate, resample, write; the peaks are computed in the same pass.
-  - Decoding: WebCodecs through mediabunny (already a dependency) for every container and codec it reads; PCM WAV and AIFF are read by mediabunny itself.
+  - Decoding: WebCodecs through mediabunny (already a dependency) for every container and codec it reads; PCM WAV is read by mediabunny itself. AIFF and AIFF-C are read by a small reader of ours (mediabunny has none): big-endian PCM of 8 to 32 bits, `sowt` and `fl32`; other encodings are refused with a message.
   - Fallback: a codec the browser's WebCodecs lacks is decoded by `decodeAudioData` on the main thread, in an `OfflineAudioContext` at the file's own rate (no resampling by the browser). That is the one case where a whole file is in memory; it is noted on the import.
 - **The original file is kept** as imported, in OPFS too. Stems and stretch/pitch renders are written conformed directly.
 - **Data safety:** the file is written first, then its record. A blob stored in IndexedDB is deleted only after its OPFS copy is verified (length and hash). Files without a record are cleaned at start.

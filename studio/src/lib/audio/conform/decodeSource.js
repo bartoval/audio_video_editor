@@ -1,10 +1,12 @@
 // @ts-check
 
+import { isAiff, readAiff } from './aiff';
+
 /**
  * An audio file decoded at its own rate, in pieces (ADR 016, section 2): mediabunny reads the
- * container, WebCodecs decodes (PCM WAV and AIFF are read by mediabunny itself). What the
- * container marks as priming (samples before time 0: an encoder's delay) is dropped. Works in a
- * worker; never holds the whole file decoded.
+ * container, WebCodecs decodes (PCM WAV is read by mediabunny itself, AIFF by our reader). What
+ * the container marks as priming (samples before time 0: an encoder's delay) is dropped. Works in
+ * a worker; never holds the whole file decoded.
  */
 
 /** No container we read, or a codec this browser's WebCodecs cannot decode: the caller falls back */
@@ -24,6 +26,8 @@ export class UndecodableError extends Error {}
  * @returns {Promise<SourceInfo & { frames: number }>}
  */
 export async function decodeSource(file, onPiece, onInfo) {
+  if (await isAiff(file)) return readAiff(file, onPiece, onInfo);
+
   const { ALL_FORMATS, AudioSampleSink, BlobSource, Input } = await import('mediabunny');
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
 
