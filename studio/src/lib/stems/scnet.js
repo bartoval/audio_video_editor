@@ -354,7 +354,7 @@ function suLayer(ops, weight, prefix, input, lengths, originalLengths) {
  *   levels, shallowest first
  * @param {(name: string, tensor: Tensor) => void} [inspect]
  */
-export function decoder(ops, weight, input, levels, inspect) {
+function decoder(ops, weight, input, levels, inspect) {
   let x = input;
   for (let index = 0; index < levels.length; index++) {
     const { skip, lengths, originalLengths } = levels[levels.length - 1 - index];

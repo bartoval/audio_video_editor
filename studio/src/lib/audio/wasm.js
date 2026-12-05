@@ -18,12 +18,3 @@ export const isParallelStretchEnabled = () => isWorkerEnabled();
 
 /** Get number of workers for parallel processing */
 export const getParallelWorkerCount = () => Math.min(navigator.hardwareConcurrency || 4, 6);
-
-export default {
-  isWasmSupported,
-  isWasmEnabled,
-  isWorkerSupported,
-  isWorkerEnabled,
-  isParallelStretchEnabled,
-  getParallelWorkerCount
-};

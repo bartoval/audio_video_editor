@@ -22,7 +22,7 @@ Use vanilla JavaScript with ES modules. Structure the code with the MVP pattern 
 ## Consequences
 
 - Full control over rendering timing and memory — no framework scheduler competing with RAF loops
-- Zero framework dependencies in production (4 prod deps: rubberband-wasm, mediabunny for the MP4 export (ADR 010) and two font packages)
+- Zero framework dependencies in production (3 prod deps: mediabunny for the MP4 export (ADR 010) and two font packages; Rubber Band's WASM build is vendored in `public/`)
 - Steeper onboarding for contributors used to component frameworks
 - MVP discipline must be enforced by convention (CONTRIBUTING.md) rather than by framework constraints
 - Bundle size stays small (~100KB gzipped for the main script)

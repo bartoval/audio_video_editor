@@ -18,5 +18,3 @@ export const createFromChannels = (channels, length, sampleRate) => {
 
   return buffer;
 };
-
-export default { extractChannels, createFromChannels };

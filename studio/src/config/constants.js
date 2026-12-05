@@ -48,7 +48,7 @@ export const TRACKS = {
  * Timeline length without a video: where the rightmost clip ends; DEFAULT_DURATION while
  * there are no clips.
  */
-export const AUDIO_ONLY = {
+const AUDIO_ONLY = {
   DEFAULT_DURATION: 600,
   MIN_DURATION: 10
 };

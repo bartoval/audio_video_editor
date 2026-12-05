@@ -46,5 +46,3 @@ export class AudioError extends Error {
     return new AudioError(`Audio is not on this device: ${trackId}`, ErrorCodes.MISSING_AUDIO);
   }
 }
-
-export default AudioError;

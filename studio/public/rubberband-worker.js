@@ -1,6 +1,9 @@
 /**
  * RubberBand Web Worker
  * Runs audio time-stretching and pitch-shifting in a background thread
+ *
+ * rubberband.umd.min.js and rubberband.wasm are rubberband-wasm 3.3.0's dist files, vendored
+ * unchanged (GPLv2: rubberband.LICENSE.txt)
  */
 
 let rbApi = null;

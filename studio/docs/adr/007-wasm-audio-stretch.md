@@ -16,7 +16,7 @@ The `rubberband-wasm` library compiles the industry-standard Rubber Band Library
 
 ## Decision
 
-Use `rubberband-wasm` as the only time-stretch engine, running in Web Workers to avoid blocking the main thread. Stretched results are stored on the device as derived audio, a cache keyed by audio, region, stretch and pitch (ADR 008); the export, in the browser (ADR 010), plays the same renders, made again from the region when missing. Clips longer than `AUDIO.MAX_DURATION_WASM` (900 seconds) are rejected with a message asking to split them first.
+Use `rubberband-wasm` (3.3.0's build, vendored in `public/` with its license) as the only time-stretch engine, running in Web Workers to avoid blocking the main thread. Stretched results are stored on the device as derived audio, a cache keyed by audio, region, stretch and pitch (ADR 008); the export, in the browser (ADR 010), plays the same renders, made again from the region when missing. Clips longer than `AUDIO.MAX_DURATION_WASM` (900 seconds) are rejected with a message asking to split them first.
 
 ## Consequences
 

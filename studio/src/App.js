@@ -190,5 +190,3 @@ document.addEventListener('DOMContentLoaded', async () => {
     await AppLoader.hide();
   }
 });
-
-export default App;
