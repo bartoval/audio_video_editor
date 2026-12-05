@@ -5,15 +5,25 @@
  * timeline clips the app saved until now (`tracks`), with `markers`; version 2 is the project
  * document with pan played by a PannerNode, version 3 by a StereoPannerNode; version 4 adds edge
  * fades, on for every project saved before (ADR 015); version 5 the clips' dynamics slots, empty
- * in every project saved before (ADR 017); version 6 their automation, none before (ADR 027).
+ * in every project saved before (ADR 017); version 6 their automation, none before (ADR 027);
+ * version 7 buses: Master alone, transparent, and every clip going to it (ADR 028).
  * @typedef {import('./model').Project} Project
  * @typedef {import('./model').Clip} Clip
  */
 import { DEFAULT_FADE_CURVE, fadesFromVolumeData, fitFades } from './fades';
 import { createProject, fitStretch, newId, PROJECT_VERSION } from './model';
+import { MASTER, createMaster } from './buses';
 
-/** A clip's effect slots and automation in a project saved before they existed */
-const EMPTY_SLOTS = { eq: null, gate: null, compressor: null, deesser: null, automation: {} };
+/** A clip's effect slots, automation and routing in a project saved before they existed */
+const EMPTY_SLOTS = {
+  eq: null,
+  gate: null,
+  compressor: null,
+  deesser: null,
+  automation: {},
+  output: MASTER,
+  sends: []
+};
 
 /**
  * A pan saved before version 3, which a PannerNode played at the position (x, 0, 1 − |x|):
@@ -95,7 +105,7 @@ const savedMarkers = (markers = []) =>
     .sort((a, b) => a.time - b.time);
 
 /**
- * @param {Record<string, any>} saved - the project as saved: version 1 to 6
+ * @param {Record<string, any>} saved - the project as saved: version 1 to 7
  * @param {{ video?: Project['video'] }} [facts] - what the loader knows about the video
  * @returns {{ project: Project }} - stored renders of version 1 (derivedId) are not kept:
  *   renders are a cache under ids of their own, made again when first played
@@ -125,6 +135,7 @@ export function migrateProject(saved = {}, { video } = {}) {
         ...document,
         version: PROJECT_VERSION,
         edgeFades: document.edgeFades ?? true,
+        buses: document.buses ?? [createMaster()],
         clips,
         markers,
         ...(video !== undefined && { video })

@@ -991,7 +991,8 @@ export class MixerEngine {
       edgeFade: this.#edgeFade,
       sources: { [entry.key]: entry.source },
       clips: { [clipId]: entry.clip },
-      buses: {}
+      buses: {},
+      busOrder: []
     };
     const { integrated } = await this.measure(alone, { start, end, target: clipId, signal });
     const ranges = this.#measured.get(entry.clip) ?? new Map();

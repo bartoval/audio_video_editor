@@ -7,6 +7,7 @@
  */
 import { TRACKS } from '../config/constants';
 import { DEFAULT_FADE_CURVE, FADE_CURVES } from './fades';
+import { MASTER, createMaster } from './buses';
 
 /** @typedef {import('./fades').FadeCurve} FadeCurve */
 
@@ -33,6 +34,9 @@ import { DEFAULT_FADE_CURVE, FADE_CURVES } from './fades';
  * @property {import('./dynamics').Deesser | null} deesser
  * @property {import('./automation').Automation} automation - lanes by parameter (ADR 027): the
  *   clip's values moved in time, anchored to its audio
+ * @property {string} output - the bus it goes to (ADR 028): Master by default
+ * @property {Array<{ to: string, gain: number }>} sends - part of it sent to other buses, dB,
+ *   taken after its effects and its pan (it has no fader after them)
  */
 
 /**
@@ -45,19 +49,21 @@ import { DEFAULT_FADE_CURVE, FADE_CURVES } from './fades';
 
 /**
  * @typedef {Object} Project
- * @property {6} version - 3: pan is a StereoPannerNode position; 4: edge fades (ADR 015);
- *   5: clips have gate, compressor and de-esser slots (ADR 017); 6: clips have automation (ADR 027)
+ * @property {7} version - 3: pan is a StereoPannerNode position; 4: edge fades (ADR 015);
+ *   5: clips have gate, compressor and de-esser slots (ADR 017); 6: clips have automation
+ *   (ADR 027); 7: buses, clips' outputs and sends (ADR 028)
  * @property {{ duration: number, displayAspectRatio: string } | null} video - facts of the
  *   video file, read from it when the project opens (not saved)
  * @property {number} bpm
  * @property {Array<{ id: string }>} rows - in display order
  * @property {Record<string, Clip>} clips
+ * @property {import('./buses').Bus[]} buses - in the Mixer's order, Master last (ADR 028)
  * @property {Marker[]} markers - by time
  * @property {boolean} edgeFades - a short fade at each clip edge with a shorter one, so that no
  *   cut clicks (ADR 015)
  */
 
-export const PROJECT_VERSION = 6;
+export const PROJECT_VERSION = 7;
 
 export const LIMITS = {
   MIN_STRETCH: TRACKS.MIN_STRETCH_FACTOR,
@@ -71,7 +77,14 @@ export const LIMITS = {
   /** Shortest piece a split or a cut leaves */
   MIN_CLIP_DURATION: TRACKS.MIN_CUT_DURATION,
   /** Markers closer than this are at the same place */
-  MARKER_SPACING: 0.1
+  MARKER_SPACING: 0.1,
+  /** Buses of a project, Master included; effects on a bus; sends of a clip or a bus */
+  MAX_BUSES: 64,
+  MAX_INSERTS: 8,
+  MAX_SENDS: 8,
+  /** A send's level, dB */
+  MIN_SEND_GAIN: -80,
+  MAX_SEND_GAIN: 12
 };
 
 /** @returns {Project} */
@@ -82,7 +95,8 @@ export const createProject = () => ({
   rows: [],
   clips: {},
   markers: [],
-  edgeFades: true
+  edgeFades: true,
+  buses: [createMaster()]
 });
 
 /**
@@ -107,6 +121,8 @@ export const createClip = fields => ({
   compressor: null,
   deesser: null,
   automation: {},
+  output: MASTER,
+  sends: [],
   ...fields,
   source: { ...fields.source }
 });

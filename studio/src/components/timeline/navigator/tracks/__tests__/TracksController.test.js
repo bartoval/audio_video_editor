@@ -206,6 +206,21 @@ describe('TracksController', () => {
       ['vocals.wav', 4]
     ]);
     expect(rows()).toHaveLength(4);
+    // One bus per stem, shared by both pieces of the song
+    const busOf = audioId => [
+      ...new Set(
+        clips()
+          .filter(clip => clip.audioId === audioId)
+          .map(clip => clip.output)
+      )
+    ];
+    expect(busOf('vocals.wav')).toHaveLength(1);
+    expect(busOf('drums.wav')).toHaveLength(1);
+    expect(project.getProject().buses.map(bus => bus.id)).toEqual([
+      ...busOf('vocals.wav'),
+      ...busOf('drums.wav'),
+      'master'
+    ]);
 
     project.undo();
     expect(project.getProject()).toEqual(before);

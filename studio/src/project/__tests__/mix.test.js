@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { clipMix, mix, MASTER } from '../mix';
+import { createMaster } from '../buses';
 import { createClip, createProject } from '../model';
 import { createEq } from '../eq';
 import { createCompressor, createDeesser, createGate } from '../dynamics';
@@ -98,7 +99,14 @@ describe('mix', () => {
 
     expect(Object.keys(result.sources)).toEqual(['song.wav']);
     expect(Object.keys(result.clips)).toEqual(['a', 'b']);
-    expect(result.buses[MASTER]).toEqual({ gain: 1, pan: 0, inserts: [], output: null });
+    expect(result.buses[MASTER]).toMatchObject({
+      gain: 1,
+      pan: 0,
+      muted: false,
+      output: null,
+      sends: [],
+      inserts: createMaster().inserts.map(({ id, type, ...params }) => ({ id, type, params }))
+    });
     expect(result.version).toBe(1);
   });
 

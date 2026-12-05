@@ -37,6 +37,16 @@
  */
 
 /**
+ * Master's limiter (ADR 028): the last of its effects, so that no sample, and no peak between
+ * samples, goes over its ceiling
+ * @typedef {Object} Limiter
+ * @property {boolean} on
+ * @property {number} gain - dB into it
+ * @property {number} ceiling - dBTP: the most its output reaches
+ * @property {number} release - ms: how fast it lets go
+ */
+
+/**
  * A number a slot holds: its range, its value in a new slot, its unit and what it does
  * @typedef {{ min: number, max: number, value: number, unit: string, description: string }} Field
  */
@@ -111,8 +121,21 @@ export const DEESSER_FIELDS = {
   }
 };
 
+/** @type {Record<Exclude<keyof Limiter, 'on'>, Field>} */
+export const LIMITER_FIELDS = {
+  gain: { min: -12, max: 24, value: 0, unit: 'dB', description: 'gain into it' },
+  ceiling: {
+    min: -6,
+    max: 0,
+    value: -1,
+    unit: 'dBTP',
+    description: 'the most its output reaches, between samples too'
+  },
+  release: { min: 10, max: 1000, value: 100, unit: 'ms', description: 'how fast it lets go' }
+};
+
 /** @param {Record<string, Field>} fields */
-const values = fields =>
+export const values = fields =>
   Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.value]));
 
 /** @returns {Gate} */
@@ -124,6 +147,9 @@ export const createCompressor = () =>
 
 /** @returns {Deesser} */
 export const createDeesser = () => /** @type {Deesser} */ ({ on: true, ...values(DEESSER_FIELDS) });
+
+/** @returns {Limiter} */
+export const createLimiter = () => /** @type {Limiter} */ ({ on: true, ...values(LIMITER_FIELDS) });
 
 const CREATE = { gate: createGate, compressor: createCompressor, deesser: createDeesser };
 
@@ -141,7 +167,7 @@ export const restingSlot = type => ({ ...CREATE[type](), on: false });
  * @param {Record<string, Field>} fields
  * @returns {string | null}
  */
-const invalidSlot = (name, value, fields) => {
+export const invalidSlot = (name, value, fields) => {
   if (!value || typeof value !== 'object') return `${name} must be an object, or null to remove it`;
   if (typeof value.on !== 'boolean') return `${name}.on must be true or false`;
   for (const [key, { min, max, unit }] of Object.entries(fields)) {
@@ -171,7 +197,7 @@ export const invalidDeesser = deesser => invalidSlot('deesser', deesser, DEESSER
  * @param {Record<string, any>} value
  * @param {Record<string, Field>} fields
  */
-const cleanSlot = (value, fields) => ({
+export const cleanSlot = (value, fields) => ({
   on: value.on,
   ...Object.fromEntries(Object.keys(fields).map(key => [key, value[key]]))
 });

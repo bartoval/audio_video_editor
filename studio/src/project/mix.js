@@ -3,10 +3,13 @@
 import { renderId } from '../lib/audio/renderId';
 import { clipDuration } from './selectors';
 import { sourceToClip } from './automation';
+import { MASTER, busesOf, processingOrder, soloed } from './buses';
+
+export { MASTER };
 
 /**
- * The mix (ADR 015): a plain description of what to play, made from the project. The audio
- * engine reads only this, never the project.
+ * The mix (ADR 015): a plain description of what to play, made from the project and the
+ * session's solo. The audio engine reads only this, never the project.
  */
 
 /**
@@ -53,14 +56,24 @@ import { sourceToClip } from './automation';
  *   the parameter's scale (a switch: 0 or 1)]. The mixer resolves the values from them with its
  *   own math, the same bits in every runtime.
  * @property {string} output - a bus id
+ * @property {Array<{ to: string, gain: number }>} sends - to buses, dB, after its chain and pan
  */
 
 /**
+ * A bus as the mixer plays it (ADR 028)
  * @typedef {Object} BusMix
- * @property {number} gain
+ * @property {string} name
+ * @property {'master' | 'bus' | 'return'} kind
+ * @property {number} gain - linear
  * @property {number} pan
- * @property {Array<{ id: string, type: string, params: object }>} inserts
+ * @property {boolean} muted - its own mute, or muted by a solo elsewhere
+ * @property {Array<{ id: string, type: string, params: Record<string, any> }>} inserts - its
+ *   effects in order, each with its switch in `params.on`
+ * @property {Array<{ to: string, gain: number, pre: boolean }>} sends - dB
  * @property {string | null} output - null: the speakers
+ * @property {boolean} fed - a clip that plays reaches it, by routes no mute cuts
+ * @property {boolean} heard - what it plays can reach the speakers; a bus neither fed nor heard
+ *   can be skipped
  */
 
 /**
@@ -70,6 +83,13 @@ import { sourceToClip } from './automation';
  * @property {Record<string, SourceMix>} sources
  * @property {Record<string, ClipMix>} clips
  * @property {Record<string, BusMix>} buses
+ * @property {string[]} busOrder - the order buses are mixed in: each after those going into it
+ *   (ties by id), Master last
+ */
+
+/**
+ * What a mix plays besides the project: buses soloed in the session (ADR 018)
+ * @typedef {{ solo?: string[] }} Session
  */
 
 /** A clip of the mix with the source it plays, under that source's key */
@@ -133,13 +153,8 @@ const lanesOf = clip =>
     ])
   );
 
-export const MASTER = 'master';
-
 /** The edge fade, s: long enough to take a step's click away, short enough not to be heard */
 export const EDGE_FADE = 0.004;
-
-/** @type {BusMix} */
-const MASTER_BUS = Object.freeze({ gain: 1, pan: 0, inserts: [], output: null });
 
 /** Entries already made, by clip object: an unchanged clip keeps its entry */
 /** @type {WeakMap<Clip, ClipEntry>} */
@@ -181,7 +196,8 @@ export function clipMix(clip) {
       },
       inserts: insertsOf(clip),
       automation: lanesOf(clip),
-      output: MASTER
+      output: clip.output ?? MASTER,
+      sends: clip.sends ?? []
     }
   };
   entries.set(clip, entry);
@@ -189,21 +205,106 @@ export function clipMix(clip) {
   return entry;
 }
 
+/** Clips muted by a solo, by their entry: the same object while that lasts */
+/** @type {WeakMap<ClipMix, ClipMix>} */
+const soloMuted = new WeakMap();
+
+/** Buses as the mix plays them, by bus object and what the rest of the mix made of them */
+/** @type {WeakMap<import('./buses').Bus, Map<string, BusMix>>} */
+const busEntries = new WeakMap();
+
 /**
- * The project's mix
+ * A bus as the mix plays it; an unchanged bus with the same flags keeps its entry
+ * @param {import('./buses').Bus} bus
+ * @param {{ muted: boolean, fed: boolean, heard: boolean }} flags
+ * @returns {BusMix}
+ */
+function busMix(bus, { muted, fed, heard }) {
+  const key = `${muted}${fed}${heard}`;
+  const known = busEntries.get(bus) ?? new Map();
+  busEntries.set(bus, known);
+  const entry = known.get(key);
+  if (entry) return entry;
+  /** @type {BusMix} */
+  const made = {
+    name: bus.name,
+    kind: bus.kind,
+    gain: bus.gain,
+    pan: bus.pan,
+    muted,
+    inserts: bus.inserts.map(({ id, type, ...params }) => ({ id, type, params })),
+    sends: bus.sends,
+    output: bus.output,
+    fed,
+    heard
+  };
+  known.set(key, made);
+  return made;
+}
+
+/**
+ * The project's mix; with buses soloed, what the solo leaves unheard is muted (ADR 018)
  * @param {Project} project
+ * @param {Session} [session]
  * @returns {Mix}
  */
-export function mix(project) {
+export function mix(project, { solo } = {}) {
   /** @type {Record<string, SourceMix>} */
   const sources = {};
   /** @type {Record<string, ClipMix>} */
   const clips = {};
+  const solos = soloed(project, solo);
 
   for (const [id, clip] of Object.entries(project.clips)) {
     const entry = clipMix(clip);
     sources[entry.key] ??= entry.source;
-    clips[id] = entry.clip;
+    let played = entry.clip;
+    if (solos && !solos.clips.has(id) && !played.muted) {
+      const muted = soloMuted.get(played) ?? { ...played, muted: true };
+      soloMuted.set(played, muted);
+      played = muted;
+    }
+    clips[id] = played;
+  }
+
+  const list = busesOf(project);
+  const byId = new Map(list.map(bus => [bus.id, bus]));
+  const busOrder = processingOrder(list);
+  const muted = (/** @type {import('./buses').Bus} */ bus) =>
+    bus.muted || Boolean(solos && !solos.buses.has(bus.id));
+  /** Where a bus's signal goes on: all its routes, or only its pre-fader sends while muted */
+  const routes = (/** @type {import('./buses').Bus} */ bus) =>
+    muted(bus)
+      ? bus.sends.filter(send => send.pre).map(send => send.to)
+      : [...(bus.output === null ? [] : [bus.output]), ...bus.sends.map(send => send.to)];
+
+  // Fed: from the clips that play, through the buses in their order
+  const fed = new Set(
+    Object.values(clips)
+      .filter(clip => !clip.muted)
+      .flatMap(clip => [clip.output, ...clip.sends.map(send => send.to)])
+  );
+  for (const id of busOrder) {
+    const bus = byId.get(id);
+    if (bus && fed.has(id)) routes(bus).forEach(to => fed.add(to));
+  }
+  // Heard: back from the speakers, through the buses in reverse
+  /** @type {Set<string>} */
+  const heard = new Set();
+  for (const id of [...busOrder].reverse()) {
+    const bus = /** @type {import('./buses').Bus} */ (byId.get(id));
+    const toSpeakers = bus.output === null && !muted(bus);
+    if (toSpeakers || routes(bus).some(to => heard.has(to))) heard.add(id);
+  }
+
+  /** @type {Record<string, BusMix>} */
+  const buses = {};
+  for (const bus of list) {
+    buses[bus.id] = busMix(bus, {
+      muted: muted(bus),
+      fed: fed.has(bus.id),
+      heard: heard.has(bus.id)
+    });
   }
 
   return {
@@ -211,6 +312,7 @@ export function mix(project) {
     edgeFade: project.edgeFades === false ? 0 : EDGE_FADE,
     sources,
     clips,
-    buses: { [MASTER]: MASTER_BUS }
+    buses,
+    busOrder
   };
 }

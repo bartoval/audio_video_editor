@@ -102,6 +102,8 @@ export const WARNING = {
 
 /** UI Labels */
 export const LABEL = {
+  MASTER_BUS: 'Master',
+  STEM: 'Stem',
   UNDO: 'Undo',
   REDO: 'Redo',
   SAVE: 'Save',

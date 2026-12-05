@@ -190,7 +190,8 @@ export default class TracksController {
 
   /**
    * A song's stems, made: each of its clips on the timeline gives way to them (aligned, each as
-   * the clip was, ADR 018); a song not on the timeline gets them on rows of their own. One step.
+   * the clip was, ADR 018), each stem going to a bus of its own, shared by the song's clips; a
+   * song not on the timeline gets them on rows of their own. One step.
    * @param {string} audioId - the song
    * @param {Array<{ id: string, label: string, duration: number }>} stems
    */
@@ -200,13 +201,15 @@ export default class TracksController {
       clip => clip.audioId === audioId
     );
     if (clips.length === 0) return this.addFromLibrary(stems);
+    const busIds = stems.map(() => newId());
 
     return this.#change(LABEL.SEPARATE_STEMS, () => {
       for (const clip of clips) {
         project.execute({
           type: 'clip.toStems',
           clipId: clip.id,
-          stems: stems.map(stem => ({ audioId: stem.id, label: stem.label }))
+          stems: stems.map(stem => ({ audioId: stem.id, label: stem.label })),
+          busIds
         });
       }
     });

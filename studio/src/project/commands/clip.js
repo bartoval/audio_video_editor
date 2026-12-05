@@ -9,7 +9,7 @@
  * @typedef {import('./helpers').CommandDef} CommandDef
  */
 import { fitFades } from '../fades';
-import { EQ_BAND_TYPES, EQ_LIMITS, EQ_SLOPES, cleanEq, invalidEq } from '../eq';
+import { cleanEq, invalidEq } from '../eq';
 import {
   COMPRESSOR_FIELDS,
   COMPRESSOR_PLACES,
@@ -38,8 +38,12 @@ import {
   withoutLanes,
   writeRange
 } from '../automation';
+import { LABEL } from '../../config/constants';
+import { busOf, busesOf, createBus, invalidSendGain, invalidSends } from '../buses';
 import { clipDuration, clipEnd, isRowFree, rowIndex } from '../selectors';
+import { defaultBusIndex } from './bus';
 import { dropClip, hasRow, missingClip, putClip } from './helpers';
+import { EQ, slotSchema } from './effects';
 import { boolean, list, number, object, oneOf, string } from './schema';
 
 const CLIP_ID = string('id of the clip');
@@ -56,70 +60,13 @@ const GAIN = number('linear: 0 (silent), 1 (as recorded), up to 3.981 (+12 dB)',
 });
 const PAN = number('-1 (left) to 1 (right)', { minimum: -1, maximum: 1 });
 const PIECE_IDS = list('optional: ids for the two new clips', string('id'));
-const EQ = {
-  anyOf: [
-    object({
-      on: boolean('false bypasses the EQ'),
-      bands: list(
-        `filter bands in order, 1 to ${EQ_LIMITS.MAX_BANDS}`,
-        object(
-          {
-            type: oneOf('filter shape', EQ_BAND_TYPES),
-            frequency: number('Hz', {
-              minimum: EQ_LIMITS.MIN_FREQUENCY,
-              maximum: EQ_LIMITS.MAX_FREQUENCY
-            }),
-            gain: number('dB, for shelves and peaks', {
-              minimum: EQ_LIMITS.MIN_GAIN,
-              maximum: EQ_LIMITS.MAX_GAIN
-            }),
-            q: number('width of a peak, resonance of a cut', {
-              minimum: EQ_LIMITS.MIN_Q,
-              maximum: EQ_LIMITS.MAX_Q
-            }),
-            on: boolean('false leaves the band out'),
-            slope: {
-              type: 'number',
-              enum: EQ_SLOPES,
-              description: 'optional, cuts only: dB per octave (default 12)'
-            }
-          },
-          ['type', 'frequency', 'gain', 'q', 'on']
-        )
-      )
-    }),
-    { type: 'null' }
-  ],
-  description: 'its EQ, or null for none'
-};
-
-/**
- * A dynamics slot's schema: its switch and its numbers with their ranges and units, or null
- * @param {string} name
- * @param {Record<string, import('../dynamics').Field>} fields
- * @param {Record<string, import('./schema').JsonSchema>} [more]
- */
-const slot = (name, fields, more = {}) => ({
-  anyOf: [
-    object({
-      on: boolean(`false bypasses the ${name}`),
-      ...Object.fromEntries(
-        Object.entries(fields).map(([key, { min, max, unit, description }]) => [
-          key,
-          number(`${unit}: ${description}`, { minimum: min, maximum: max })
-        ])
-      ),
-      ...more
-    }),
-    { type: 'null' }
-  ],
-  description: `its ${name}, or null for none`
-});
-const GATE = slot('gate', GATE_FIELDS);
-const COMPRESSOR = slot('compressor', COMPRESSOR_FIELDS, {
+const OUTPUT = string('the bus it goes to (ADR 028)');
+const SEND_GAIN = number('dB', { minimum: LIMITS.MIN_SEND_GAIN, maximum: LIMITS.MAX_SEND_GAIN });
+const GATE = slotSchema('gate', GATE_FIELDS);
+const COMPRESSOR = slotSchema('compressor', COMPRESSOR_FIELDS, {
   place: oneOf('after the EQ, or before it', COMPRESSOR_PLACES)
 });
-const DEESSER = slot('de-esser', DEESSER_FIELDS);
+const DEESSER = slotSchema('de-esser', DEESSER_FIELDS);
 
 const PARAM = oneOf(
   "what to automate: gain, pan, a slot's switch (gate.on) or one of its numbers (gate.threshold)",
@@ -268,6 +215,8 @@ const invalidClip = (project, clip) => {
     (typeof clip.muted === 'boolean' ? null : 'muted must be true or false') ??
     invalidFades(clip) ??
     invalidAutomation(clip) ??
+    (busOf(project, clip.output) ? null : `No bus with id "${clip.output}" to go to`) ??
+    invalidSends(project, clip.sends, null) ??
     (clip.eq == null ? null : invalidEq(clip.eq)) ??
     (clip.gate == null ? null : invalidGate(clip.gate)) ??
     (clip.compressor == null ? null : invalidCompressor(clip.compressor)) ??
@@ -361,7 +310,7 @@ const replaceWithPieces = (project, clip, pieces) => {
  * A command that sets some fields of a clip; undone by restoring the clip as it was
  * @param {string} description
  * @param {Record<string, import('./schema').JsonSchema>} properties - arguments besides the clip id
- * @param {(command: Command, clip: Clip) => string | null} invalid
+ * @param {(command: Command, clip: Clip, project: Project) => string | null} invalid
  * @param {(clip: Clip, command: Command) => Clip} change
  * @returns {CommandDef}
  */
@@ -375,7 +324,7 @@ const clipSetter = (
   description,
   schema: object({ clipId: CLIP_ID, ...properties }, ['clipId', ...required]),
   validate: (project, command) =>
-    missingClip(project, command) ?? invalid(command, project.clips[command.clipId]),
+    missingClip(project, command) ?? invalid(command, project.clips[command.clipId], project),
   apply: (project, command) => {
     const clip = project.clips[command.clipId];
 
@@ -419,7 +368,12 @@ export const clipCommands = {
             type: 'object',
             description: 'optional: its lanes, by parameter (clip.setAutomation)',
             propertyNames: { enum: AUTOMATION_PARAMS }
-          }
+          },
+          output: { ...OUTPUT, description: 'optional: the bus it goes to (default Master)' },
+          sends: list(
+            `optional: part of it sent to other buses, after its effects, at most ${LIMITS.MAX_SENDS}`,
+            object({ to: string('the bus it goes to'), gain: SEND_GAIN })
+          )
         },
         ['rowId', 'audioId', 'source', 'start']
       )
@@ -625,7 +579,7 @@ export const clipCommands = {
 
   'clip.toStems': {
     description:
-      "Put a song's stems in place of one of its clips: the first in its row, the others in new rows right below, each as the clip was (region, time, stretch, pitch, volume, fades, effects)",
+      "Put a song's stems in place of one of its clips: the first in its row, the others in new rows right below, each as the clip was (region, time, stretch, pitch, volume, fades, effects), each going to a bus of its own (one per stem of a separation: give the same busIds for each clip of the song)",
     schema: object(
       {
         clipId: CLIP_ID,
@@ -640,7 +594,11 @@ export const clipCommands = {
           )
         ),
         ids: list("optional: ids for the stems' clips", string('id')),
-        rowIds: list('optional: ids for the rows of all but the first', string('id'))
+        rowIds: list('optional: ids for the rows of all but the first', string('id')),
+        busIds: list(
+          'optional: the bus of each stem: one there, or a new one named after the stem, going where the clip went',
+          string('id')
+        )
       },
       ['clipId', 'stems']
     ),
@@ -649,7 +607,8 @@ export const clipCommands = {
       return {
         ...command,
         ids: command.ids ?? Array.from({ length: count }, () => newId()),
-        rowIds: command.rowIds ?? Array.from({ length: Math.max(0, count - 1) }, () => newId())
+        rowIds: command.rowIds ?? Array.from({ length: Math.max(0, count - 1) }, () => newId()),
+        busIds: command.busIds ?? Array.from({ length: count }, () => newId())
       };
     },
     validate: (project, command) => {
@@ -662,32 +621,55 @@ export const clipCommands = {
       }
       if (ids.length !== stems.length) return 'ids must be one per stem';
       if (rowIds.length !== stems.length - 1) return 'rowIds must be one per stem but the first';
+      if (command.busIds.length !== stems.length) return 'busIds must be one per stem';
       const taken = ids.find(id => project.clips[id]);
       if (taken) return `A clip with id "${taken}" exists`;
       const row = rowIds.find(id => hasRow(project, id));
-      return row ? `A row with id "${row}" exists` : null;
+      if (row) return `A row with id "${row}" exists`;
+      const made = new Set(command.busIds.filter(id => !busOf(project, id))).size;
+      return busesOf(project).length + made > LIMITS.MAX_BUSES
+        ? `At most ${LIMITS.MAX_BUSES} buses, Master included: the stems need ${made} more`
+        : null;
     },
-    apply: (project, { clipId, stems, ids, rowIds }) => {
+    apply: (project, { clipId, stems, ids, rowIds, busIds }) => {
       const clip = project.clips[clipId];
       const rows = [...project.rows];
       rows.splice(rowIndex(project, clip.rowId) + 1, 0, ...rowIds.map(id => ({ id })));
       let next = dropClip({ ...project, rows }, clipId);
+      /** @type {string[]} */
+      const made = [];
       stems.forEach(({ audioId, label }, index) => {
+        const busId = busIds[index];
+        // One bus per stem of the separation, going where the clip went
+        if (!busOf(next, busId)) {
+          const buses = [...busesOf(next)];
+          const name = label || `${LABEL.STEM} ${index + 1}`;
+          buses.splice(
+            defaultBusIndex(next, 'bus'),
+            0,
+            createBus({ id: busId, name, output: clip.output })
+          );
+          next = { ...next, buses };
+          made.push(busId);
+        }
         next = putClip(next, {
           ...clip,
           id: ids[index],
           rowId: index === 0 ? clip.rowId : rowIds[index - 1],
           audioId,
-          label: label ?? clip.label
+          label: label ?? clip.label,
+          output: busId
         });
       });
 
-      // Undone: the stems go, then their empty rows, then the clip is back in its row
+      // Undone: the stems go, then their empty rows and the buses made for them, then the clip
+      // is back in its row
       return {
         project: next,
         inverse: [
           ...ids.map(id => ({ type: 'clip.remove', clipId: id })),
           ...rowIds.map(rowId => ({ type: 'row.remove', rowId })),
+          ...made.map(busId => ({ type: 'bus.remove', busId })),
           { type: 'clip.add', clip }
         ]
       };
@@ -816,6 +798,39 @@ export const clipCommands = {
     { label: string('the new name') },
     ({ label }) => (typeof label === 'string' ? null : 'label must be text'),
     (clip, { label }) => ({ ...clip, label })
+  ),
+
+  'clip.setOutput': clipSetter(
+    'Send a clip to a bus (Master by default)',
+    { output: OUTPUT },
+    ({ output }, _clip, project) =>
+      busOf(project, output) ? null : `No bus with id "${output}" to go to`,
+    (clip, { output }) => ({ ...clip, output })
+  ),
+
+  'clip.setSend': clipSetter(
+    'Send part of a clip, after its effects and pan, to a bus; or stop it with gain: null',
+    {
+      to: string('the bus it goes to'),
+      gain: { anyOf: [SEND_GAIN, { type: 'null' }], description: 'dB, or null to remove it' }
+    },
+    ({ to, gain }, clip, project) => {
+      const sends = clip.sends ?? [];
+      if (gain === null)
+        return sends.some(send => send.to === to) ? null : `The clip sends nothing to "${to}"`;
+      const others = sends.filter(send => send.to !== to);
+      return invalidSendGain(gain) ?? invalidSends(project, [...others, { to, gain }], null);
+    },
+    (clip, { to, gain }) => {
+      const sends = clip.sends ?? [];
+      const was = sends.find(send => send.to === to);
+      if (gain === null) return { ...clip, sends: sends.filter(send => send !== was) };
+      const send = { to, gain };
+      return {
+        ...clip,
+        sends: was ? sends.map(each => (each === was ? send : each)) : [...sends, send]
+      };
+    }
   ),
 
   'clip.setFades': clipSetter(
