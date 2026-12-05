@@ -116,6 +116,17 @@ export const LABEL = {
   EXPORTING: 'Exporting...',
   EXPORTING_SUBTEXT: 'This may take a few minutes',
   EXPORT_FAILED: 'Export failed',
+  EXPORT_PRESETS: {
+    streaming: 'Streaming',
+    cd: 'CD',
+    broadcast: 'Broadcast',
+    archive: 'Archive',
+    custom: 'Custom'
+  },
+  DIRECT_STEM: 'Direct',
+  EXPORT_NO_STEMS: 'Nothing reaches Master: there are no stems to export.',
+  EXPORT_TOO_LARGE: (/** @type {string} */ filename) =>
+    `"${filename}" would be over 4 GB, more than a WAV file holds: export a shorter range or fewer bits.`,
   TRY_AGAIN: 'Please try again',
   DOWNLOAD: 'Download',
   CLOSE: 'Close',

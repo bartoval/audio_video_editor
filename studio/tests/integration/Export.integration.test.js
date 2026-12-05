@@ -216,7 +216,7 @@ describe('Export', () => {
     await expect(root.getDirectoryHandle('exports')).rejects.toThrow();
   });
 
-  it('writes the WAV as the mix is rendered: the samples of the offline render', async () => {
+  it('writes the WAV as the mix is rendered: the offline render at 16 bits, dithered', async () => {
     const clips = project([
       { id: 'a', audioId: 'level.wav', start: 0.25, source: { start: 0, end: 1 }, fadeIn: 0.3 }
     ]);
@@ -224,14 +224,16 @@ describe('Export', () => {
     const result = await exportProject({ project: clips, duration: 1.5, withVideo: false });
 
     const samples = new Int16Array((await (await fetch(result.url)).arrayBuffer()).slice(44));
-    const expected = new Int16Array(samples.length);
+    // Within TPDF dither's ±1 LSB and rounding's half (ADR 022)
+    let largest = 0;
     for (let frame = 0; frame < rendered.length; frame++) {
       for (let channel = 0; channel < 2; channel++) {
-        const sample = Math.max(-1, Math.min(1, rendered.getChannelData(channel)[frame]));
-        expected[frame * 2 + channel] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+        const expected = rendered.getChannelData(channel)[frame] * 0x8000;
+        largest = Math.max(largest, Math.abs(samples[frame * 2 + channel] - expected));
       }
     }
-    expect(samples).toEqual(expected);
+    expect(samples.length).toBe(rendered.length * 2);
+    expect(largest).toBeLessThan(1.5);
     await discardExport();
   });
 

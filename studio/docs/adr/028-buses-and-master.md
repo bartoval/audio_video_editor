@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-05). Built: the project's buses and their commands, the solo in the session, the mix, and the buses, sends and Master's limiter in the mixer. Still to build: the Mixer drawer and a bus's Inspector (another session wires them to what this exposes), a bus's automation, Before/After on a bus or Master, Match target (with the export, ADR 022), the reference track, reverb and delay. Corrects ADR 015, ADR 016 (Not decided yet) and ADR 018 (§3, §5, §5b) where they differ.
+Proposed (2026-12-05). Built: the project's buses and their commands, the solo in the session, the mix, and the buses, sends and Master's limiter in the mixer; Match target on Master's limiter with the export (ADR 022 §5). Still to build: the Mixer drawer and a bus's Inspector (another session wires them to what this exposes), a bus's automation, Before/After on a bus or Master, the reference track, reverb and delay. Corrects ADR 015, ADR 016 (Not decided yet) and ADR 018 (§3, §5, §5b) where they differ.
 
 ## Context
 

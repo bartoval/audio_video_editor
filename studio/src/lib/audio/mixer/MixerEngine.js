@@ -5,6 +5,9 @@ import { AudioError } from '../errors/AudioError';
 import { PROJECT_RATE, audioContext, resume, toFrames } from '../engine/context';
 import { regionOf } from '../engine/sources';
 import { MASTER, eqOf, insertOf } from '../../../project/mix';
+import { stemMix } from '../../../project/mixStems';
+import { LIMITER_FIELDS } from '../../../project/dynamics';
+import { findGain } from './matchTarget';
 import { mediaBands } from '../engine/media';
 import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
 import { renderId } from '../renderId';
@@ -64,6 +67,13 @@ import WORKLET_URL from './mixer-worklet.js?worker&url';
  * @typedef {import('../engine/types').CompareLoudness} CompareLoudness
  * @typedef {import('../engine/types').Recording} Recording
  * @typedef {import('../../../ui/waveform/Waveform').WaveformSource} WaveformSource
+ *
+ * What to render (ADR 022): a range, seconds; the mix (`master`, by default) or one of its
+ * stems, through Master's chain alone with `masterChain`; the signal stops it (the generator
+ * then throws its reason); `onLoudness` gets Master's meter over the range
+ * @typedef {{ start?: number, end: number, target?: 'master' | import('../../../project/mixStems').Stem,
+ *   masterChain?: boolean, signal?: AbortSignal,
+ *   onLoudness?: (loudness: Loudness) => void }} RenderOptions
  */
 
 /**
@@ -549,7 +559,7 @@ export class MixerEngine {
   /**
    * Render a mix offline (ADR 016, section 7): renderPieces gathered into one buffer
    * @param {Mix} mix
-   * @param {{ start?: number, end: number, signal?: AbortSignal }} range - seconds
+   * @param {RenderOptions} range
    * @returns {Promise<AudioBuffer>}
    */
   async renderOffline(mix, range) {
@@ -570,23 +580,72 @@ export class MixerEngine {
    * through rings as playback does (ADR 016, section 7), handed on in pieces of about a second:
    * [left, right] at the project's rate. Exactly the range asked for: a tail still ringing at its
    * end fades out over the edge rule's 4 ms. The whole mix is never in memory.
+   *
+   * The mix, or one of its stems (ADR 022, `stemsOf`): that bus's signal as it reaches Master,
+   * with what feeds it, through Master's chain alone with `masterChain`. Master's meter measures
+   * what is rendered, before the edge rule's fade, as `measure()` does: `onLoudness` gets it
+   * before the last piece.
    * @param {Mix} mix
-   * @param {{ start?: number, end: number, signal?: AbortSignal }} range - seconds; the signal
-   *   stops the render (the generator then throws its reason)
+   * @param {RenderOptions} range
    * @returns {AsyncGenerator<[Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>]>}
    */
   async *renderPieces(mix, range) {
-    const { worker, answer } = await this.#startExport(mix, range, null);
+    const { target = 'master', masterChain = false, onLoudness } = range;
+    const rendered = target === 'master' ? mix : stemMix(mix, target, { masterChain });
+    const { worker, answer } = await this.#startExport(rendered, range, null);
     try {
+      worker.postMessage({ type: 'next' });
       for (let done = false; !done;) {
-        worker.postMessage({ type: 'next' });
         const piece = await answer();
         done = piece.done;
+        // The next piece renders while this one is written: two at most in memory
+        if (!done) worker.postMessage({ type: 'next' });
+        else onLoudness?.(loudnessOf(piece.master, PROJECT_RATE));
         yield [piece.left, piece.right];
       }
     } finally {
       worker.terminate();
     }
+  }
+
+  /**
+   * Match target (ADR 018 §5b): the gain into Master's limiter, on with its ceiling kept, that
+   * brings a range's integrated loudness to `target`, found by measuring it in the export's
+   * worker (`findGain`). The mix and the project stay as they are: applying it is the caller's
+   * command (`bus.setInsert` on Master's limiter: on, gain).
+   * @param {Mix} mix
+   * @param {{ target: number, range: { start?: number, end: number },
+   *   maxReduction?: number, signal?: AbortSignal }} options - target: LUFS; range: seconds;
+   *   maxReduction: LU (MAX_REDUCTION by default); the signal stops it (it then throws its reason)
+   * @returns {Promise<import('./matchTarget').MatchResult>}
+   */
+  async matchTarget(mix, { target, range: { start = 0, end }, maxReduction, signal }) {
+    const master = mix.buses[MASTER];
+    const limiter = master.inserts.find(insert => insert.type === 'limiter');
+    if (!limiter) throw new Error('Master has no limiter');
+    const { gain } = LIMITER_FIELDS;
+    /** The mix with Master's limiter off, or on at a gain */
+    const limited = (/** @type {number | null} */ at) => ({
+      ...mix,
+      buses: {
+        ...mix.buses,
+        [MASTER]: {
+          ...master,
+          inserts: master.inserts.map(insert =>
+            insert === limiter
+              ? { ...insert, params: { ...insert.params, on: at !== null, gain: at ?? 0 } }
+              : insert
+          )
+        }
+      }
+    });
+    return findGain({
+      target,
+      ceiling: limiter.params.ceiling,
+      gains: { min: gain.min, max: gain.max, current: limiter.params.gain },
+      maxReduction,
+      measure: at => this.measure(limited(at), { start, end, signal })
+    });
   }
 
   /**
@@ -624,21 +683,43 @@ export class MixerEngine {
     signal?.throwIfAborted();
 
     const worker = new Worker(new URL('./export.worker.js', import.meta.url), { type: 'module' });
+    // Its answers in order, kept until asked for: one may come before it is awaited
+    /** @type {Array<{ data?: any, error?: Error }>} */
+    const answers = [];
+    /** @type {((answer: { data?: any, error?: Error }) => void) | null} */
+    let waiting = null;
+    const arrive = (/** @type {{ data?: any, error?: Error }} */ arrived) => {
+      if (waiting) waiting(arrived);
+      else answers.push(arrived);
+    };
+    worker.onmessage = ({ data }) =>
+      arrive(data.type === 'failed' ? { error: new Error(data.message) } : { data });
+    worker.onerror = event =>
+      arrive({ error: new Error(event.message || 'The export did not start') });
     /** The worker's next answer; a failure, or the signal (also one given already), rejects it */
     const answer = () =>
       new Promise((resolve, reject) => {
-        const aborted = () => reject(signal?.reason);
+        const aborted = () => {
+          waiting = null;
+          reject(signal?.reason);
+        };
         if (signal?.aborted) {
           aborted();
           return;
         }
-        signal?.addEventListener('abort', aborted, { once: true });
-        worker.onmessage = ({ data }) => {
+        const settle = (/** @type {{ data?: any, error?: Error }} */ { data, error }) => {
+          waiting = null;
           signal?.removeEventListener('abort', aborted);
-          if (data.type === 'failed') reject(new Error(data.message));
+          if (error) reject(error);
           else resolve(data);
         };
-        worker.onerror = event => reject(new Error(event.message || 'The export did not start'));
+        const ready = answers.shift();
+        if (ready) {
+          settle(ready);
+          return;
+        }
+        signal?.addEventListener('abort', aborted, { once: true });
+        waiting = settle;
       });
     try {
       worker.postMessage({
