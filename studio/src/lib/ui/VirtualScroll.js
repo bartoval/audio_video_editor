@@ -232,21 +232,6 @@ export default class VirtualScroll {
     this._update();
   }
 
-  removeItem(id) {
-    const index = this.items.findIndex(item => item.id === id);
-
-    if (index === -1) {
-      return;
-    }
-
-    this.items.splice(index, 1);
-    this._clearItems();
-    this.startIndex = 0;
-    this.endIndex = -1;
-    this._calculateOffsets();
-    this._update();
-  }
-
   scrollToIndex(index, align = 'start') {
     const offset = index * this.itemHeight;
 

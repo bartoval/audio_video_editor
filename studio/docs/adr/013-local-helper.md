@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-03). Built: the helper, Studio's routing and the stems protocol (sections 1, 3 and 4); not yet the pairing token and the CORS allow-list (section 2). Amends ADR 010 (no server) and moves the host of ADR 009's agent bridge.
+Accepted (2026-12-03). Built: the helper, Studio's routing and the stems protocol (sections 1, 3 and 4); not yet the pairing token and the CORS allow-list (section 2). Amends ADR 010 (no server) and moves the host of ADR 009's agent bridge. Amended by ADR 026 (2026-12-05): Studio no longer sends stems to the helper; it separates them in the browser, on the GPU or the CPU. Then removed from the repository the same day, the agent bridge (ADR 009) with it: Studio has no server.
 
 ## Context
 
@@ -35,7 +35,7 @@ It keeps nothing: no workspaces, library, uploads, sync, video, export or scenes
 ### 3. In Studio
 
 - **Settings → Local helper**, off by default. On: Studio looks for the helper (`GET /api/v1/health` at the configured port) and shows "Helper connected" in the status bar, as it does for the agent.
-- **Stems are routed** (built 2026-12-03, `StemsService.availableEngine()`), checked on each separation:
+- **Stems are routed** (built 2026-12-03, `StemsService.availableEngine()`; replaced by the stems dialog's choice of GPU or CPU, ADR 026), checked on each separation:
   1. helper running and offering stems (`/api/v1/health` says `"stems": true`) → the helper: running it is the opt-in, and with CUDA it is faster (a 3:50 song in under 30 s, against 50 s in the browser);
   2. otherwise, WebGPU on a real GPU → the browser engine;
   3. otherwise the command says what to enable (WebGPU, or the helper).

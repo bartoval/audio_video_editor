@@ -39,13 +39,13 @@ describe('PlayerPresenter', () => {
     expect(timerText()).toBe('01:05.50');
   });
 
-  it('is a compact bar over the timeline, a window of its own, with its progress bar and controls', () => {
+  it('is a compact bar under what it plays, a window of its own, with its progress bar and controls', () => {
     player.destroy?.();
-    document.body.innerHTML = '<div class="studio-timeline"></div>';
-    player = new PlayerPresenter(document.querySelector('.studio-timeline'));
+    document.body.innerHTML = '<div class="studio-transport"></div>';
+    player = new PlayerPresenter(document.querySelector('.studio-transport'));
 
     expect(
-      document.querySelector('.studio-timeline > .player-panel.surface--window')
+      document.querySelector('.studio-transport > .player-panel.surface--window')
     ).not.toBeNull();
     // Where it plays, and a place to drag it to: the timeline may be zoomed elsewhere
     expect(document.querySelector('.transport-scrubber')).not.toBeNull();

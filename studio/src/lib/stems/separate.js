@@ -1,9 +1,10 @@
 // @ts-check
 /**
  * Stem separation of a whole track, chunk by chunk, the way steammeros' separator.cpp runs
- * SCNet: normalize by the mono downmix, cut into overlapping chunks, run the model on each
- * chunk's spectrum, blend the chunks with triangular weights, undo the normalization.
- * The model itself is a callback, so this module knows nothing about the GPU.
+ * SCNet and demucs' apply_model() runs HT Demucs: normalize by the mono downmix, cut into
+ * overlapping chunks, run the model on each chunk (its spectrum for SCNet, its waveform for
+ * HT Demucs), blend the chunks with triangular weights, undo the normalization.
+ * The model itself is a callback, so this module knows nothing about the GPU or the CPU.
  */
 import { createResampler, resamplingPractical } from './resample';
 import { BINS, HOP, FFT_SIZE, frameCount, istftPair, stftPair } from './spectrogram';
@@ -14,10 +15,16 @@ const SIGNALS = STEMS.length * 2;
 
 /**
  * @callback RunChunk
- * @param {Float32Array} spectrum [1, 4, BINS, frames]: left re, left im, right re, right im
- * @param {number} frames
- * @returns {Promise<Float32Array>} [1, 16, BINS, frames]: 4 * stem + 2 * channel + re/im
+ * @param {Float32Array} input the chunk as the model takes it (ChunkInput):
+ *   spectrum: [1, 4, BINS, frames], left re, left im, right re, right im;
+ *   waveform: [1, 2, frames], left and right
+ * @param {number} frames STFT frames of a spectrum, samples of a waveform
+ * @returns {Promise<Float32Array>} the stems in the same form:
+ *   spectrum: [1, 16, BINS, frames], 4 * stem + 2 * channel + re/im;
+ *   waveform: [1, 4, 2, frames], stem, channel
  */
+
+/** @typedef {'spectrum' | 'waveform'} ChunkInput what the model takes for a chunk */
 
 /**
  * SCNet.forward()'s padding: up to a multiple of the hop, with an odd frame count before
@@ -49,9 +56,63 @@ export function chunkOffsets(samples, segment, stride, alignLast) {
   return offsets;
 }
 
-/** Samples a chunk of `length` is padded to before its STFT. @param {number} length */
-const paddedLength = length =>
-  Math.max(length + modelPadding(length), FFT_SIZE + modelPadding(FFT_SIZE));
+/**
+ * A chunk in the form its model takes. `padded`: the samples a chunk of `length` is zero-padded
+ * to; `encode`: the model's input from the normalized, padded channels; `decode`: hands each of
+ * the stems' 8 signals (2 * stem + channel), `length` samples, to `add`.
+ * @typedef {{
+ *   padded: (length: number, segment: number) => number,
+ *   encode: (first: Float32Array, second: Float32Array, padded: number) =>
+ *     { input: Float32Array, frames: number },
+ *   decode: (output: Float32Array, frames: number, length: number,
+ *     add: (signal: number, values: Float32Array) => void) => void
+ * }} ChunkCodec
+ */
+
+/** @type {Record<ChunkInput, ChunkCodec>} */
+const CODECS = {
+  // SCNet: the STFT of the chunk, padded as SCNet.forward() pads it
+  spectrum: {
+    padded: length => Math.max(length + modelPadding(length), FFT_SIZE + modelPadding(FFT_SIZE)),
+    encode(first, second, padded) {
+      const frames = frameCount(padded);
+      const plane = BINS * frames;
+      const input = new Float32Array(4 * plane);
+      stftPair(first, second, padded, input, [0, plane, 2 * plane, 3 * plane]);
+      return { input, frames };
+    },
+    decode(output, frames, length, add) {
+      // Signal s has its re/im planes at 2s and 2s + 1; two signals per iSTFT
+      const plane = BINS * frames;
+      const first = new Float32Array(length);
+      const second = new Float32Array(length);
+      for (let signal = 0; signal < SIGNALS; signal += 2) {
+        const planes = [2 * signal, 2 * signal + 1, 2 * signal + 2, 2 * signal + 3].map(
+          index => index * plane
+        );
+        istftPair(output, planes, frames, first, second, length);
+        add(signal, first);
+        add(signal + 1, second);
+      }
+    }
+  },
+  // HT Demucs: always a whole segment, its training length; a shorter chunk ends in zeros, as
+  // HTDemucs.forward() pads it
+  waveform: {
+    padded: (_length, segment) => segment,
+    encode(first, second, padded) {
+      const input = new Float32Array(2 * padded);
+      input.set(first);
+      input.set(second, padded);
+      return { input, frames: padded };
+    },
+    decode(output, frames, length, add) {
+      for (let signal = 0; signal < SIGNALS; signal++) {
+        add(signal, output.subarray(signal * frames, signal * frames + length));
+      }
+    }
+  }
+};
 
 /**
  * @typedef {{ start: number, stems: Float32Array[][] }} Output a final stretch of the stems from
@@ -64,17 +125,26 @@ const paddedLength = length =>
  * @param {Float32Array[]} channels one or two channels of `samples` each, at 44.1 kHz
  * @param {RunChunk} runChunk
  * @param {{ onOutput: (output: Output) => void | Promise<void>, segmentSeconds?: number,
- *   overlap?: number, alignLast?: boolean, onProgress?: (done: number, total: number) => void,
- *   signal?: AbortSignal }} options
- *   defaults: steammeros' 20 s chunks with 50% overlap, the last one shorter. With `alignLast`
- *   the last chunk ends at the end of the track instead, so every chunk has the same length
- *   (one compiled plan for the whole track) unless the track is shorter than a chunk
+ *   overlap?: number, alignLast?: boolean, input?: ChunkInput,
+ *   onProgress?: (done: number, total: number) => void, signal?: AbortSignal }} options
+ *   defaults: steammeros' 20 s chunks with 50% overlap, the last one shorter, as spectra. With
+ *   `alignLast` the last chunk ends at the end of the track instead, so every chunk has the same
+ *   length (one compiled plan for the whole track) unless the track is shorter than a chunk
  */
 export async function separate(
   channels,
   runChunk,
-  { onOutput, segmentSeconds = 20, overlap = 0.5, alignLast = false, onProgress, signal }
+  {
+    onOutput,
+    segmentSeconds = 20,
+    overlap = 0.5,
+    alignLast = false,
+    input = 'spectrum',
+    onProgress,
+    signal
+  }
 ) {
+  const codec = CODECS[input];
   const samples = channels[0].length;
   const [left, right = left] = channels; // mono runs as stereo, then is downmixed
   const segment = Math.round(segmentSeconds * SAMPLE_RATE);
@@ -127,52 +197,39 @@ export async function separate(
 
   const offsets = chunkOffsets(samples, segment, stride, alignLast);
 
-  /** The normalized chunk at `offsets[index]` and its spectrum. @param {number} index */
+  /** The normalized chunk at `offsets[index]`, as the model takes it. @param {number} index */
   const prepare = index => {
     const offset = offsets[index];
     const length = Math.min(segment, samples - offset);
-    const padded = paddedLength(length);
-    const frames = frameCount(padded);
-    const plane = BINS * frames;
+    const padded = codec.padded(length, segment);
     const [first, second] = [left, right].map(channel => {
       const chunk = new Float32Array(padded); // zeros after the audio, like F.pad
       for (let at = 0; at < length; at++) chunk[at] = (channel[offset + at] - mean) / deviation;
       return chunk;
     });
-    const spectrum = new Float32Array(4 * plane);
-    stftPair(first, second, padded, spectrum, [0, plane, 2 * plane, 3 * plane]);
-    return { offset, length, frames, plane, spectrum };
+    return { offset, length, ...codec.encode(first, second, padded) };
   };
 
   /** Adds a chunk's stems to the running sums. @param {ReturnType<typeof prepare>} chunk @param {Float32Array} stems */
-  const accumulate = ({ offset, length, frames, plane }, stems) => {
-    // Signal s = 2 * stem + channel has its re/im planes at 2s and 2s + 1; two signals per iSTFT
-    const outFirst = new Float32Array(length);
-    const outSecond = new Float32Array(length);
+  const accumulate = ({ offset, length, frames }, stems) => {
     const at = offset - windowStart;
-    for (let signal = 0; signal < SIGNALS; signal += 2) {
-      const planes = [2 * signal, 2 * signal + 1, 2 * signal + 2, 2 * signal + 3].map(
-        p => p * plane
-      );
-      istftPair(stems, planes, frames, outFirst, outSecond, length);
-      for (const [pair, output] of [outFirst, outSecond].entries()) {
-        const target = sums[signal + pair];
-        for (let index = 0; index < length; index++)
-          target[at + index] += weights[index] * output[index];
-      }
-    }
+    codec.decode(stems, frames, length, (signal, values) => {
+      const target = sums[signal];
+      for (let index = 0; index < length; index++)
+        target[at + index] += weights[index] * values[index];
+    });
     for (let index = 0; index < length; index++) weightSums[at + index] += weights[index];
   };
 
   // A pipeline: while the model runs chunk k, the CPU prepares chunk k + 1, and while the model
   // runs k + 1, it reconstructs k. The model never has two chunks at once.
   let current = prepare(0);
-  let running = runChunk(current.spectrum, current.frames);
+  let running = runChunk(current.input, current.frames);
   for (let index = 0; index < offsets.length; index++) {
     const upcoming = index + 1 < offsets.length ? prepare(index + 1) : null;
     const stems = await running;
     signal?.throwIfAborted();
-    if (upcoming) running = runChunk(upcoming.spectrum, upcoming.frames);
+    if (upcoming) running = runChunk(upcoming.input, upcoming.frames);
     accumulate(current, stems);
     onProgress?.(index + 1, offsets.length);
     await emit(upcoming ? upcoming.offset : samples);

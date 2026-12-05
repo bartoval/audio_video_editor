@@ -28,7 +28,6 @@ studio/.visual/
 studio/.stems/
 studio/.vitest/
 studio/.smoke/
-server/server
 __pycache__/
 
 # Media files (in case any slip through)

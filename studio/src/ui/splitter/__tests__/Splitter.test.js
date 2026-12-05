@@ -65,6 +65,38 @@ describe('createSplitter', () => {
     expect(onChange).toHaveBeenLastCalledWith(400);
   });
 
+  it('says when a move is over, and gives back its reset size on a double click', () => {
+    const onEnd = vi.fn();
+    const onReset = vi.fn();
+    splitter = createSplitter({
+      label: 'Resize',
+      value: 500,
+      reset: 400,
+      min: 300,
+      max: () => 600,
+      onChange: vi.fn(),
+      onEnd,
+      onReset
+    });
+    const el = splitter.el;
+    document.body.append(el);
+
+    pointer('pointerdown', el, 100);
+    pointer('pointermove', window, 120);
+    pointer('pointermove', window, 140);
+    expect(onEnd).not.toHaveBeenCalled();
+    pointer('pointerup', window, 140);
+    expect(onEnd).toHaveBeenCalledOnce();
+    expect(onEnd).toHaveBeenLastCalledWith(540);
+
+    key(el, 'ArrowLeft');
+    expect(onEnd).toHaveBeenLastCalledWith(524);
+
+    el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(el.getAttribute('aria-valuenow')).toBe('400');
+    expect(onReset).toHaveBeenCalledOnce();
+  });
+
   it('stops answering once destroyed', () => {
     const el = make();
     splitter.destroy();

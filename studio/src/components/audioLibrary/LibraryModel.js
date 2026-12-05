@@ -18,7 +18,8 @@ export default class LibraryModel {
   #sortField = 'name';
   #sortDesc = false;
   /** Songs whose stems are shown under them */
-  #openStems = new Set();
+  /** Songs whose stems are hidden: a song's stems show under it until closed */
+  #closedStems = new Set();
   #listeners = new Map();
 
   on(event, callback) {
@@ -59,12 +60,36 @@ export default class LibraryModel {
     return this.#items.find(item => item.id === id);
   }
 
+  /** The audios listed, a closed song's stems included, the songs made into stems not */
   getItemCount() {
-    return this.#filteredItems.length;
+    const listed = new Set(this.#filteredItems.map(item => item.id));
+    return this.#countable().filter(item => listed.has(item.id) || listed.has(item.stemOf)).length;
   }
 
   getTotalCount() {
     return this.#items.length;
+  }
+
+  /**
+   * Whether a song was made into stems: it counts as gone, its row only heads its stems. Its file
+   * stays, so that Undo on the timeline can bring the song back
+   * @param {string} id
+   */
+  isReplaced(id) {
+    return this.#items.some(item => item.stemOf === id);
+  }
+
+  /** What the library holds for the user: its audios, not the songs made into stems */
+  #countable() {
+    return this.#items.filter(item => !this.isReplaced(item.id));
+  }
+
+  /**
+   * What selecting an item selects: a song made into stems stands for its stems
+   * @param {string} id
+   */
+  #groupOf(id) {
+    return this.isReplaced(id) ? this.stemsOf(id).map(stem => stem.id) : [id];
   }
 
   isEmpty() {
@@ -122,7 +147,7 @@ export default class LibraryModel {
 
   /** @param {string} id - a song */
   areStemsOpen(id) {
-    return this.#openStems.has(id);
+    return !this.#closedStems.has(id);
   }
 
   /**
@@ -130,8 +155,8 @@ export default class LibraryModel {
    * @param {string} id
    */
   toggleStems(id) {
-    if (this.#openStems.has(id)) this.#openStems.delete(id);
-    else this.#openStems.add(id);
+    if (this.#closedStems.has(id)) this.#closedStems.delete(id);
+    else this.#closedStems.add(id);
     this.#applyFilterAndSort();
 
     return this.#filteredItems;
@@ -165,8 +190,11 @@ export default class LibraryModel {
       return result * dir;
     });
 
+    // Under its song a stem is marked so: there its row names only the stem
     this.#filteredItems = items.flatMap(item =>
-      this.#openStems.has(item.id) ? [item, ...this.stemsOf(item.id)] : [item]
+      this.areStemsOpen(item.id)
+        ? [item, ...this.stemsOf(item.id).map(stem => ({ ...stem, underSong: true }))]
+        : [item]
     );
   }
 
@@ -178,24 +206,33 @@ export default class LibraryModel {
     return this.#selectedIds.size;
   }
 
+  /**
+   * Whether an item is selected; a song made into stems while all its stems are
+   * @param {string} id
+   */
   isSelected(id) {
-    return this.#selectedIds.has(id);
+    return this.#groupOf(id).every(member => this.#selectedIds.has(member));
   }
 
   isAllSelected() {
-    return this.#selectedIds.size === this.#items.length && this.#items.length > 0;
+    const count = this.#countable().length;
+    return count > 0 && this.#selectedIds.size === count;
   }
 
+  /**
+   * Select or deselect an item; a song made into stems selects its stems
+   * @param {string} id
+   */
   toggleSelection(id) {
-    if (this.#selectedIds.has(id)) {
-      this.#selectedIds.delete(id);
-    } else {
-      this.#selectedIds.add(id);
+    const select = !this.isSelected(id);
+    for (const member of this.#groupOf(id)) {
+      if (select) this.#selectedIds.add(member);
+      else this.#selectedIds.delete(member);
     }
   }
 
   selectAll() {
-    this.#items.forEach(({ id }) => this.#selectedIds.add(id));
+    this.#countable().forEach(({ id }) => this.#selectedIds.add(id));
   }
 
   deselectAll() {
@@ -231,6 +268,7 @@ export default class LibraryModel {
       throw new Error('No project selected');
     }
 
+    const song = this.getItemById(id)?.stemOf;
     const { status } = await deleteAudioLibraryItem(id);
 
     if (status !== 'deleted') {
@@ -239,6 +277,9 @@ export default class LibraryModel {
 
     this.removeItem(id);
     this.#emit('removed', { id });
+
+    // A song made into stems goes with the last of them: it counted as gone already
+    if (song && this.getItemById(song) && !this.isReplaced(song)) await this.deleteItem(song);
 
     return true;
   }

@@ -58,4 +58,26 @@ describe('JobTrackerService', () => {
     JobTrackerService.setProgress('unknown', 0.5);
     expect(JobTrackerService.getJobs()).toEqual([]);
   });
+
+  it('reports a download in whole megabytes, until the work starts', () => {
+    const megabyte = 2 ** 20;
+    const changes = [];
+    JobTrackerService.track('job', stems, { onCancel: vi.fn() });
+    const unsubscribe = JobTrackerService.subscribe(jobs => changes.push(jobs[0].download));
+
+    [0.2, 0.9, 1.1, 2].forEach(megabytes =>
+      JobTrackerService.setDownload('job', megabytes * megabyte, 3 * megabyte)
+    );
+    // The work starts at 0: the download is over
+    JobTrackerService.setProgress('job', 0);
+    unsubscribe();
+
+    // Whole megabytes as shown (rounded): 0.9 already reads 1, so 1.1 brings nothing new
+    expect(changes).toEqual([
+      { received: 0.2 * megabyte, total: 3 * megabyte },
+      { received: 0.9 * megabyte, total: 3 * megabyte },
+      { received: 2 * megabyte, total: 3 * megabyte },
+      undefined
+    ]);
+  });
 });

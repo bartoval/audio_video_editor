@@ -34,7 +34,7 @@ export async function loadReference(dir = '/.stems/reference') {
   };
 }
 
-/** The weights file and its manifest, for createStemSeparator(). */
+/** The weights file and its manifest, for createGpuStemSeparator(). */
 export async function fetchWeights(dir = '/.stems/scnet-large') {
   const manifest = await (await fetchOk(`${dir}/weights.json`)).json();
   const weights = await (await fetchOk(`${dir}/weights.bin`)).arrayBuffer();

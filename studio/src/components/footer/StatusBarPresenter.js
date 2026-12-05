@@ -1,6 +1,5 @@
 /** StatusBar presenter - orchestrates view and manages state from services/stores */
 import { Storage } from '../../services/local';
-import * as AgentBridge from '../../services/agentBridge';
 import { gpuStatus } from '../../services/GpuStatus';
 import audioEngine, { outputInfo } from '../../services/audioEngine';
 import { uiStore } from '../../store';
@@ -8,12 +7,9 @@ import { createStatusBarView } from './view';
 import { StoragePresenter } from '../storage';
 
 const STORAGE_REFRESH_MS = 30_000;
-// The agent bridge (ADR 009) is not ready for use: its switch shows only with VITE_AGENT=true
-const SHOW_AGENT = import.meta.env.VITE_AGENT === 'true';
 
 export default class StatusBarPresenter {
   #view = null;
-  #unsubscribeAgent = null;
   #unsubscribeAdvanced = null;
   #unsubscribeEngine = null;
   #storageTimer = null;
@@ -30,31 +26,20 @@ export default class StatusBarPresenter {
    */
   constructor($parent, { advanced = false } = {}) {
     this.#initView($parent);
-    this.#initState();
     this.#subscribeEvents();
     if (advanced) this.#followAdvanced();
   }
 
   #initView($parent) {
-    this.#view = createStatusBarView($parent, { showAgent: SHOW_AGENT });
+    this.#view = createStatusBarView($parent);
     this.#view.bind({
-      // An agent reaches this project only while the user allows it (ADR 009)
-      onAgentToggle: allowed => (allowed ? AgentBridge.allow() : AgentBridge.disallow()),
       onStorageDetails: () => this.#showStorageDetails(),
       onStorageCleanup: () => this.#storage.cleanup(),
       onStorageManage: () => this.#storage.openManager()
     });
   }
 
-  #initState() {
-    this.#view.setState({ agent: AgentBridge.getStatus() });
-  }
-
   #subscribeEvents() {
-    if (SHOW_AGENT) {
-      this.#unsubscribeAgent = AgentBridge.onStatus(agent => this.#view.setState({ agent }));
-    }
-
     // What the GPU does here does not change while the page is open: asked once
     gpuStatus().then(gpu => this.#view?.setState({ gpu }));
 
@@ -88,7 +73,6 @@ export default class StatusBarPresenter {
   }
 
   destroy() {
-    this.#unsubscribeAgent?.();
     this.#unsubscribeAdvanced?.();
     this.#unsubscribeEngine?.();
     clearInterval(this.#storageTimer);

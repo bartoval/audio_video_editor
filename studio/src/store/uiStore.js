@@ -3,7 +3,7 @@
 /**
  * UI Store - the session state of the editor (ADR 008): not saved, not undoable.
  * The active tool, snapping and SuperZoom on or off, Advanced on or off, library audio being
- * dragged, the side column's width, and toasts. Services such as
+ * dragged, the side column's width, whether the Inspector has changes not applied, and toasts. Services such as
  * ToolMode, SnappingService and SuperZoomService are facades over it.
  */
 import { createStore } from './createStore';
@@ -20,7 +20,9 @@ const initialState = {
   /** Audio from the library is being dragged: the timeline shows where it can drop */
   draggingAudio: false,
   /** The side column's width as dragged, px; null: the layout's own (--side-column-width) */
-  sideColumnWidth: null
+  sideColumnWidth: null,
+  /** The Inspector's draft changes the clip: not in the project yet, so not saved either */
+  inspectorDraft: false
 };
 
 let toastIdCounter = 0;
@@ -80,6 +82,11 @@ const uiStore = createStore(initialState, {
     /** @param {boolean} enabled */
     setAdvanced(state, enabled) {
       return state.advanced === enabled ? undefined : { advanced: enabled };
+    },
+
+    /** @param {boolean} pending */
+    setInspectorDraft(state, pending) {
+      return state.inspectorDraft === pending ? undefined : { inspectorDraft: pending };
     },
 
     /** @param {boolean} dragging */

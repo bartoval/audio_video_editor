@@ -9,15 +9,15 @@
   z-index: 95;
   height: 28px;
   cursor: crosshair;
-  /* A lit tube in the markers' colour, as the other neon parts: it stands apart from the ruler
-     and the rows */
-  background: color-mix(in srgb, var(--fn-marker) 20%, var(--surface-inset));
+  /* A lit outline in the markers' colour, empty inside: the clips below are filled, so the lane
+     never reads as one of them; a gap of its own keeps them apart */
+  background: transparent;
   border-radius: var(--radius-full);
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--fn-marker) 55%, transparent),
-    0 0 14px color-mix(in srgb, var(--fn-marker) 30%, transparent),
-    inset 0 0 12px color-mix(in srgb, var(--fn-marker) 22%, transparent);
+    0 0 0 1px var(--fn-marker),
+    0 0 12px color-mix(in srgb, var(--fn-marker) 35%, transparent);
   margin-top: 2px;
+  margin-bottom: var(--space-3);
 }
 
 /* Empty lane: what it is for, quiet until the pointer comes (then the ghost marker shows) */

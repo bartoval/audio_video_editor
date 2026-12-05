@@ -18,7 +18,9 @@ import * as EventService from '../../services/EventService';
 import * as JobTrackerService from '../../services/JobTrackerService';
 import * as StemsService from '../../services/StemsService';
 import { uiStore } from '../../store';
-import { ConfirmModal, Modal } from '../core';
+import { Modal } from '../core';
+import { openStemsDialog } from './stems/openStemsDialog';
+import { project } from '../../project';
 
 export default class LibraryPresenter {
   #model = null;
@@ -34,6 +36,8 @@ export default class LibraryPresenter {
   #unsubscribeRemoved = null;
   /** @type {Set<string>} library audio whose stems were being separated at the last change */
   #separating = new Set();
+  /** A separation is starting or running: the engines run one at a time */
+  #stemsBusy = false;
 
   constructor($parent, config = {}) {
     const { onEmpty, onLoad, onAddToTimeline } = config;
@@ -86,7 +90,7 @@ export default class LibraryPresenter {
     const running = new Set();
     for (const job of jobs.filter(item => item.type === 'stems')) {
       running.add(job.target);
-      this.#view.setStemsProgress(job.target, job.progress);
+      this.#view.setStemsProgress(job.target, job);
     }
     for (const id of this.#separating) {
       if (!running.has(id)) this.#view.setStemsProgress(id, null);
@@ -135,14 +139,16 @@ export default class LibraryPresenter {
       onDragStart: () => this.#actions.handleDragStart(),
       onDragEnd: () => this.#actions.handleDragEnd(),
       onGetSelectedTracks: () => this.#actions.getSelectedTracks(),
+      onGetStemTracks: id => this.#actions.getStemTracks(id),
       onSearch: query => this.#actions.handleSearch(query),
       onSort: field => this.#actions.handleSort(field),
       onToggleSortDir: () => this.#actions.handleToggleSortDir(),
       onInfo: item => this.#showInfo(item),
       onDownload: (item, format) => this.#handleDownload(item, format),
-      onGetStemsProgress: id => JobTrackerService.find('stems', id)?.progress ?? null,
+      onGetStemsProgress: id => JobTrackerService.find('stems', id) ?? null,
       onGetStemCount: id => this.#model.stemsOf(id).length,
       onAreStemsOpen: id => this.#model.areStemsOpen(id),
+      onIsStemsBusy: () => this.#stemsBusy,
       onToggleStems: id => this.#view.setItems(this.#model.toggleStems(id)),
       onSeparateStems: item => this.#handleStems(item),
       onCancelStems: id => {
@@ -227,26 +233,45 @@ export default class LibraryPresenter {
     }
   }
 
-  /** Stems added to the library, by the local server when it runs, otherwise in this browser. */
+  /**
+   * One separation at a time, as the engines run them: while one starts or runs, the Stems buttons
+   * are off and a click is skipped
+   */
   async #handleStems(item) {
-    const engine = await StemsService.availableEngine();
-
-    if (!engine) {
-      uiStore.actions.pushToast({ type: 'warning', msg: LABEL.STEMS_UNAVAILABLE });
-
-      return;
+    if (this.#stemsBusy) return;
+    this.#setStemsBusy(true);
+    try {
+      await this.#separateStems(item);
+    } finally {
+      this.#setStemsBusy(false);
     }
+  }
 
-    if (engine === 'browser' && (await StemsService.needsModelDownload())) {
-      const confirmed = await ConfirmModal.show({
-        title: LABEL.STEMS_MODEL_TITLE,
-        message: `${LABEL.STEMS_MODEL_MESSAGE} ${formatBytes(StemsService.MODEL_BYTES)}.`,
-        confirmText: LABEL.STEMS_MODEL_DOWNLOAD
+  /** @param {boolean} busy */
+  #setStemsBusy(busy) {
+    this.#stemsBusy = busy;
+    this.#view.setStemsBusy(busy);
+  }
+
+  /**
+   * A song's stems: added to the library, then on the timeline in place of the song's clips
+   * (TIMELINE_PLACE_STEMS). The GPU separates them when this browser has WebGPU, else the CPU.
+   * Only a first time, with a model to download, asks first
+   */
+  async #separateStems(item) {
+    const engine = await StemsService.pickEngine();
+    const download = await StemsService.modelDownload(engine);
+    if (download > 0) {
+      const clipCount = Object.values(project.getProject().clips).filter(
+        clip => clip.audioId === item.id
+      ).length;
+      const confirmed = await openStemsDialog({
+        name: item.name || 'audio',
+        clipCount,
+        engine,
+        download
       });
-
-      if (!confirmed) {
-        return;
-      }
+      if (!confirmed) return;
     }
 
     const jobId = crypto.randomUUID();
@@ -257,13 +282,13 @@ export default class LibraryPresenter {
       { type: 'stems', target: item.id },
       { onCancel: () => controller.abort() }
     );
-    const onProgress = progress => JobTrackerService.setProgress(jobId, progress);
-
     try {
       const stems = await StemsService.separateAudio(item, {
         engine,
         signal: controller.signal,
-        onProgress
+        // The model's download first, the first time, then the separation (two phases)
+        onDownload: (received, total) => JobTrackerService.setDownload(jobId, received, total),
+        onProgress: progress => JobTrackerService.setProgress(jobId, progress)
       });
       // On the timeline at once: in place of the song's clips, or on rows of their own
       EventService.emitLocal(EVENT.TIMELINE_PLACE_STEMS, { of: item.id, stems });

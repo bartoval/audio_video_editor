@@ -105,6 +105,7 @@ export const LABEL = {
   REDO: 'Redo',
   SAVE: 'Save',
   SAVED: 'Saved',
+  UNSAVED_CHANGES: 'Unsaved changes',
   PREVIEW: 'Preview',
   SERVER_UNREACHABLE: 'Server unreachable.',
   EXPORTING: 'Exporting...',
@@ -162,6 +163,7 @@ export const LABEL = {
   LIBRARY_ADD: 'Add',
   LIBRARY_STEMS: 'Stems',
   LIBRARY_STEMS_COUNT: (/** @type {number} */ count) => `${count} stems`,
+  COUNTED: (/** @type {string} */ label, /** @type {number} */ count) => `${label} (${count})`,
   LIBRARY_SELECTED: (/** @type {number} */ count, /** @type {number} */ total) =>
     `${count} of ${total} selected`,
   DOWNLOAD_WAV: 'Download WAV',
@@ -170,12 +172,18 @@ export const LABEL = {
   STEMS_RUNNING: 'Separating stems',
   STEM_NAMES: { drums: 'Drums', bass: 'Bass', other: 'Other', vocals: 'Vocals' },
   STEMS_ADDED: 'Stems on the timeline',
-  STEMS_UNAVAILABLE:
-    'Stem separation needs WebGPU (in Chrome on Linux: chrome://flags, Vulkan) or the local server running.',
-  STEMS_MODEL_TITLE: 'Download the stems model',
-  STEMS_MODEL_MESSAGE:
-    'Stem separation runs on this device. The first time, it downloads its model once; after that it works offline. Download size:',
-  STEMS_MODEL_DOWNLOAD: 'Download',
+  STEMS_WHAT: (/** @type {string} */ name) => `"${name}" into vocals, drums, bass and other.`,
+  STEMS_REPLACE: (/** @type {number} */ count) =>
+    `On the timeline the stems take the place of its ${count === 1 ? 'clip' : `${count} clips`}. Undo brings the song back.`,
+  STEMS_NOT_ON_TIMELINE: 'The song is not on the timeline: the stems go on rows of their own.',
+  STEMS_ON_CPU:
+    'No WebGPU here: it runs on the CPU, slower (about as long as the song) and a little less clean.',
+  STEMS_DOWNLOAD_FIRST: (/** @type {number} */ megabytes) =>
+    `First it downloads its model (${megabytes} MB), once; then it works offline.`,
+  STEMS_DOWNLOADING: 'Downloading model',
+  STEMS_DOWNLOADED: (/** @type {number} */ received, /** @type {number} */ total) =>
+    `${received} / ${total} MB`,
+  STEMS_SEPARATE: 'Separate',
   MORE_OPTIONS: 'More options',
   SCENE_DETECTION: 'Detect Scenes',
   SCENE_DETECTION_READY: 'Scene Detection Ready',
@@ -190,9 +198,7 @@ export const LABEL = {
   GPU_WEBGPU_DISABLED:
     'WebGPU is turned off in this browser, or the GPU is blocklisted (see chrome://gpu)',
   GPU_WEBGPU_UNSUPPORTED: 'This browser has no WebGPU',
-  GPU_STEMS: 'Stem separation needs WebGPU.',
-  GPU_DECODE_HARDWARE: 'Videos are decoded on the GPU.',
-  GPU_DECODE_SOFTWARE: 'Videos are decoded on the CPU.',
+  GPU_STEMS: 'Stems run on the CPU: slower.',
   STORAGE_USED: 'used',
   STORAGE_USED_OF: 'used of',
   STORAGE_FREE: 'free',
@@ -239,11 +245,6 @@ export const LABEL = {
   STORAGE_DELETE_FILE_PROMPT: 'Delete "{name}"? It cannot be brought back.',
   STORAGE_NOTHING: 'No project keeps files on this device.',
   GPU_DETAILS: 'GPU',
-  AGENT: 'Agent',
-  AGENT_CONNECTING: 'Agent: connecting…',
-  AGENT_CONNECTED: 'Agent connected',
-  AGENT_HINT:
-    'Let an agent (MCP) read and edit this project. Its changes can be undone and are not saved until you save.',
   ADVANCED: 'Advanced',
   ADVANCED_HINT: 'More controls where they belong; nothing moves',
   AUDIO_OUTPUT: '{rate} kHz · {latency} ms',
@@ -430,7 +431,6 @@ export const LABEL = {
   CLIP_MUTED: (/** @type {string} */ name) => `${name} (muted)`,
   SECTION_LIBRARY: 'Library',
   SECTION_INSPECTOR: 'Inspector',
-  STEMS_PROGRESS: 'Separating stems',
   TOOL_CUT: 'Cut',
   TOOL_SPLIT: 'Split',
   TOOL_DUPLICATE: 'Duplicate',

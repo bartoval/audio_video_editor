@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-02); steps 1 and 3 to 7 of the plan are done, step 2 (OPFS for `localMedia`) is open. Supersedes the sync part of ADR 006. Amended by ADR 013: an opt-in local helper for stems without WebGPU and for the agent bridge (section 7). Stems: SCNet-large on a dedicated WebGPU engine, compared with the alternatives (step 3 of the plan).
+Accepted (2026-12-02); steps 1 and 3 to 7 of the plan are done, step 2 (OPFS for `localMedia`) is open. Supersedes the sync part of ADR 006. Amended by ADR 013: an opt-in local helper for stems without WebGPU and for the agent bridge (section 7). Amended by ADR 026: stems without WebGPU run on the CPU in the browser (HT Demucs). Stems: SCNet-large on a dedicated WebGPU engine, compared with the alternatives (step 3 of the plan).
 
 ## Context
 

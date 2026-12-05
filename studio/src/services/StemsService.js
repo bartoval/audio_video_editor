@@ -1,50 +1,53 @@
 // @ts-check
 /**
- * Stem separation (ADR 010, ADR 011, ADR 013): the track decoded at its own rate, separated by
- * the local server when it runs (CUDA where it has it) or in this browser with WebGPU (the model
- * downloaded once from Hugging Face, the workers of lib/stems), and the four stems added to the
- * library as float32 WAV files at the track's rate. Both engines give the same stems.
+ * Stem separation in this browser (ADR 010, ADR 011, ADR 026): the track decoded at its own rate,
+ * separated on the GPU (SCNet on WebGPU) or, without WebGPU, on the CPU (HT Demucs on
+ * WebAssembly), each with its model downloaded once from Hugging Face. The four stems are added
+ * to the library as float32 WAV files at the track's rate.
  */
 import { ASSETS } from '../config/routes';
 import { decode } from '../lib/audio/engine';
 import { LABEL } from '../config/constants';
-import { SCNET_LARGE, isModelStored, loadModel } from '../lib/stems/model';
+import { HTDEMUCS, SCNET_LARGE, isModelStored, loadModel } from '../lib/stems/model';
 import { STEMS } from '../lib/stems/separate';
-import { createStemSeparator } from '../lib/stems/stems';
+import { createCpuStemSeparator, createGpuStemSeparator } from '../lib/stems/stems';
 import { gpuStatus } from './GpuStatus';
 import * as LocalMedia from './local/LocalMedia';
-import * as StemsServer from './StemsServer';
 import { clearTempFiles, createTempWav } from './local/TempWav';
 import { getUuid } from './workspace';
 
-/** Bytes of the first download. */
-export const MODEL_BYTES = SCNET_LARGE.bytes;
+/**
+ * @typedef {import('@types').StemsEngine} StemsEngine
+ * @typedef {ReturnType<typeof createGpuStemSeparator>} Separator
+ * @typedef {(channels: Float32Array[], sampleRate: number,
+ *   onOutput: (output: import('../lib/stems/separate').Output) => Promise<void>) => Promise<void>} Run
+ */
 
-/** Share of a separation's progress that a model download takes. */
-const DOWNLOAD_SHARE = 0.1;
+/** Each engine's model and where it is published. */
+const MODELS = {
+  gpu: { model: SCNET_LARGE, url: ASSETS.stemsModel },
+  cpu: { model: HTDEMUCS, url: ASSETS.stemsCpuModel }
+};
 
-/** @type {ReturnType<typeof createStemSeparator> | null} */
-let separator = null;
+/** @type {Separator | null} the GPU's, kept for the session once started */
+let gpuSeparator = null;
 
-/** Whether stems can be separated in this browser: WebGPU on a real GPU. */
-export async function canSeparateHere() {
-  return (await gpuStatus()).webgpu === 'on';
+/**
+ * Where stems run here: on the GPU with WebGPU; without, on the CPU (slower, ADR 026).
+ * @returns {Promise<StemsEngine>}
+ */
+export async function pickEngine() {
+  return (await gpuStatus()).webgpu === 'on' ? 'gpu' : 'cpu';
 }
 
 /**
- * Where stems can be separated now: the local server when it runs (opt-in, and faster with CUDA),
- * otherwise this browser with WebGPU; null when neither.
- * @returns {Promise<'server' | 'browser' | null>}
+ * What an engine downloads before its first separation: its model's bytes, 0 once the model is
+ * on this device.
+ * @param {StemsEngine} engine
  */
-export async function availableEngine() {
-  if (await StemsServer.isAvailable()) return 'server';
-  if (await canSeparateHere()) return 'browser';
-  return null;
-}
-
-/** Whether the first separation in this browser has to download the model. */
-export async function needsModelDownload() {
-  return !(await isModelStored());
+export async function modelDownload(engine) {
+  const { model } = MODELS[engine];
+  return (await isModelStored(model)) ? 0 : model.bytes;
 }
 
 /**
@@ -73,65 +76,72 @@ async function decodeAtOwnRate(blob) {
 }
 
 /**
- * The separator, created once per session (model loaded, workers started).
- * @param {{ onProgress?: (fraction: number) => void, signal?: AbortSignal }} options
+ * @typedef {{ onDownload?: (received: number, total: number) => void,
+ *   onProgress?: (fraction: number) => void, signal?: AbortSignal }} Progress onDownload: the
+ *   model's bytes, the first time; onProgress: the separation, from 0 to 1
  */
-async function getSeparator({ onProgress, signal }) {
-  if (separator) return separator;
-  const model = await loadModel(ASSETS.stemsModel, {
-    signal,
-    onProgress: (received, total) => onProgress?.(received / total)
-  });
-  const created = createStemSeparator(model);
+
+/**
+ * An engine's separator with its model loaded (downloaded first if needed) and its workers
+ * started. The GPU's is kept for the session.
+ * @param {StemsEngine} engine
+ * @param {Pick<Progress, 'onDownload' | 'signal'>} options
+ * @returns {Promise<Separator>}
+ */
+async function loadSeparator(engine, { onDownload, signal }) {
+  const { model, url } = MODELS[engine];
+  const weights = await loadModel(url, { model, signal, onProgress: onDownload });
+  const separator =
+    engine === 'gpu'
+      ? createGpuStemSeparator({ manifest: SCNET_LARGE.manifest, weights })
+      : createCpuStemSeparator(weights);
   try {
-    await created.ready;
+    await separator.ready;
   } catch (error) {
-    created.destroy();
+    separator.destroy();
     throw error;
   }
-  separator = created;
+  if (engine === 'gpu') gpuSeparator = separator;
   return separator;
 }
 
 /**
- * The engine's separation of one track, handing its output stretches to `onOutput`.
- * @param {'server' | 'browser'} engine
- * @param {{ onProgress?: (fraction: number) => void, signal?: AbortSignal }} options
- * @returns {Promise<(channels: Float32Array[], sampleRate: number,
- *   onOutput: (output: import('../lib/stems/separate').Output) => Promise<void>) => Promise<void>>}
+ * The engine's separation of one track, handing its output stretches to `onOutput`. The CPU's
+ * engine stops after each track: its model holds about 1.5 GB of memory.
+ * @param {StemsEngine} engine
+ * @param {Progress} options
+ * @returns {Run}
  */
-async function engineRun(engine, { onProgress, signal }) {
-  if (engine === 'server') {
-    return (channels, sampleRate, onOutput) =>
-      StemsServer.separate(channels, sampleRate, { signal, onOutput, onProgress });
-  }
-  const share = !separator && (await needsModelDownload()) ? DOWNLOAD_SHARE : 0;
-  const active = await getSeparator({
-    signal,
-    onProgress: fraction => onProgress?.(fraction * share)
-  });
-  return (channels, sampleRate, onOutput) =>
-    active.separate(channels, sampleRate, {
-      signal,
-      onOutput,
-      onProgress: (done, total) => onProgress?.(share + (1 - share) * (done / total))
-    });
+function engineRun(engine, { onDownload, onProgress, signal }) {
+  return async (channels, sampleRate, onOutput) => {
+    const separator =
+      (engine === 'gpu' && gpuSeparator) || (await loadSeparator(engine, { onDownload, signal }));
+    try {
+      onProgress?.(0);
+      await separator.separate(channels, sampleRate, {
+        signal,
+        onOutput,
+        onProgress: (done, total) => onProgress?.(done / total)
+      });
+    } finally {
+      if (engine === 'cpu') separator.destroy();
+    }
+  };
 }
 
 /**
  * Separates a library audio into four new library audios ("<name> – Vocals", ...), and
  * returns them for the timeline.
  * @param {{ id: string, name?: string }} item
- * @param {{ engine?: 'server' | 'browser', onProgress?: (fraction: number) => void,
- *   signal?: AbortSignal }} [options] engine: from availableEngine(), the browser by default;
- *   onProgress: 0 to 1 over the whole job, model download included
+ * @param {{ engine?: StemsEngine } & Progress} [options] engine: pickEngine()'s, the GPU by
+ *   default
  */
-export async function separateAudio(item, { engine = 'browser', onProgress, signal } = {}) {
+export async function separateAudio(item, { engine = 'gpu', onDownload, onProgress, signal } = {}) {
   const uuid = getUuid();
   const audio = await LocalMedia.audioFile(uuid, item.id);
   if (!audio) throw new Error(LABEL.AUDIO_MISSING);
 
-  const run = await engineRun(engine, { onProgress, signal });
+  const run = engineRun(engine, { onDownload, onProgress, signal });
   signal?.throwIfAborted();
 
   const { channels, sampleRate } = await decodeAtOwnRate(audio);

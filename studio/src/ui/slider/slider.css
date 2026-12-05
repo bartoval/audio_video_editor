@@ -260,12 +260,47 @@
   filter: drop-shadow(0 0 6px color-mix(in srgb, var(--fader-color) 45%, transparent));
 }
 
+/* Alive: a fader that sets what is heard breathes slowly in its colour, as a lamp that is on;
+   not while bypassed, off, or in the hand (it is lit then): those states stop it. The halo is a
+   layer of its own whose opacity alone changes, so the beat stays smooth */
+.fader__fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--fader-color) 70%, transparent);
+  opacity: 0;
+  animation: fader-alive var(--motion-pulse) var(--ease-breathe) infinite alternate;
+  pointer-events: none;
+}
+
+.fader.is-dragging .fader__fill::after,
+.fader__input:disabled ~ .fader__fill::after {
+  animation: none;
+}
+
+@keyframes fader-alive {
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fader__fill::after {
+    animation: none;
+  }
+}
+
 /* Bypassed (setBypassed): what it sets is not heard. The bar is empty, an outline, also in the
    hand; it can still be set. What holds it fades it (--state-off), once. */
 .fader.is-bypassed .fader__fill {
   background: transparent;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-faint) 45%, transparent);
   filter: none;
+}
+
+.fader.is-bypassed .fader__fill::after {
+  animation: none;
 }
 
 .fader.is-bypassed .fader__edge {

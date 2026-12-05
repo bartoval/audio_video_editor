@@ -7,19 +7,6 @@
  */
 
 // ============================================================================
-// Global Declarations
-// ============================================================================
-
-// Vite environment variables
-interface ImportMetaEnv {
-  readonly VITE_API_URL?: string;
-}
-
-interface ImportMeta {
-  readonly env: ImportMetaEnv;
-}
-
-// ============================================================================
 // Store Types
 // ============================================================================
 
@@ -59,3 +46,10 @@ export interface VolumeConfig {
   /** 0-2, default 1 */
   gain?: number;
 }
+
+// ============================================================================
+// Stems Types
+// ============================================================================
+
+/** Where this browser separates stems: on the GPU (SCNet) or the CPU (HT Demucs). */
+export type StemsEngine = 'gpu' | 'cpu';

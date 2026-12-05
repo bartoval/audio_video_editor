@@ -129,8 +129,9 @@
   --fn-marker: var(--amber-400);
   /* The zoom: the part of the timeline on screen, in the minimap */
   --fn-zoom: var(--amber-400);
-  /* Stems: what makes and shows them (the library's Stems button) */
+  /* Stems: what makes them (the library's Stems button), and a song whose stems are made */
   --fn-stems: var(--amber-400);
+  --fn-stems-made: var(--green-400);
   /* A song's stems, one hue each: their dot in the library */
   --stem-vocals: var(--rose-400);
   --stem-drums: var(--blue-400);
@@ -331,6 +332,10 @@
   --motion-base: 200ms;
   --motion-slow: 280ms;
   --motion-elastic: 380ms;
+  /* A slow beat for what is alive (work going on, a lamp or fader on), never for a reaction:
+     one way per --motion-pulse, back and forth with --ease-breathe */
+  --motion-pulse: 1600ms;
+  --ease-breathe: cubic-bezier(0.45, 0, 0.55, 1);
   --ease-enter: cubic-bezier(0.3, 0.7, 0.4, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   /* A damped spring (damping 0.5): overshoots 16% and settles */

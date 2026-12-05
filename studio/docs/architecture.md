@@ -20,7 +20,7 @@ Where state lives and how the parts talk. Why: [adr/](adr/).
 - **Audio** (ADR 015): `project/mix.js` turns the project into a mix (plain data); the engine (`lib/audio/engine`, one instance in `services/audioEngine.js`) plays it in the app's one `AudioContext` at 48 kHz, renders it offline for the export and plays the Inspector's draft as a preview over it. Outside `lib/audio/` nothing touches Web Audio (a test checks). Stretch and pitch render in a worker (rubberband WASM), cached by `renderId`. The engine is the WASM mixer in `lib/audio/mixer` (ADR 016), the only one: it holds no decoded audio, a reader worker fills its rings from the conformed files as it plays. Its loudness meters and a clip's gate, compressor and de-esser run in the module (ADR 024): `tap(…, 'loudness')` and `tap(clipId, 'reduction')` live, `measure()` offline.
 - **Export**: Preview → `HeaderActionsService` → `services/local/LocalExport.js`: the engine's `renderPieces` (the mixer's module in a worker, reading the files through rings) hands the mix on a second at a time to the WAV writer, or to the MP4 muxer with the video copied (`lib/export/muxVideo`, mediabunny), written to OPFS. An MP4's sound lasts as long as its picture; closing the preview stops the export and leaves no file.
 - **Scenes**: video menu → `VideoPresenter` → `lib/video/detectScenes` (frames converted on workers) → `EVENT.SCENE_DETECTION_READY` → `MarkerController` → `marker.setScenes`; the thumbnail strip starts a tile at each scene marker.
-- **Agent**: MCP → Go server → `services/agentBridge.js` → the same commands (ADR 009).
+- **Stems** (ADR 026): library → stems dialog (GPU or CPU) → `services/StemsService.js` → `lib/stems` workers → four stems in the library → `clip.toStems` on the timeline.
 
 ## Channels
 
@@ -28,4 +28,4 @@ Stores for shared state, direct calls for actions (`PlaybackController`, `Mediat
 
 ## Server
 
-`server/` is the opt-in local helper (ADR 013): stems with CUDA (`POST /api/v1/stems`, `services/StemsServer.js`) and the agent bridge. It stores nothing; projects never leave the browser (no sync since 2026-12-03, ADR 010).
+None since 2026-12-05: the local helper (ADR 013), with its stems and the agent bridge (ADR 009), left the repository. Studio separates stems in the browser, on the GPU or the CPU (ADR 026); projects never leave the browser (ADR 010).

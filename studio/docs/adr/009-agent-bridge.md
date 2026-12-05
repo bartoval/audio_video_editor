@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted and implemented (2026-12-02). Builds on ADR 008. How to connect a client: README, "Agent (MCP)". The bridge's host becomes the opt-in local helper (ADR 013); the protocol does not change.
+Accepted and implemented (2026-12-02). Builds on ADR 008. The bridge's host becomes the opt-in local helper (ADR 013); the protocol does not change. Removed from the repository on 2026-12-05 with the helper: the agent is paused, and a later one may run inside the app (WebMCP or a local model) on the same commands and their JSON Schemas.
 
 ## Context
 

@@ -41,7 +41,7 @@ export default class SidePanel {
     this.#$stems = document.createElement('progress');
     this.#$stems.className = 'progress progress--sm side-panel__progress';
     this.#$stems.max = 1;
-    this.#$stems.setAttribute('aria-label', LABEL.STEMS_PROGRESS);
+    this.#$stems.setAttribute('aria-label', LABEL.STEMS_RUNNING);
     this.#$stems.hidden = true;
     $libraryHead.append(this.#$stems);
 
@@ -117,9 +117,17 @@ export default class SidePanel {
   #showStemsProgress(jobs) {
     const stems = jobs.filter(job => job.type === 'stems');
     this.#$stems.hidden = stems.length === 0;
-    this.#$stems.value = stems.length
-      ? stems.reduce((sum, job) => sum + job.progress, 0) / stems.length
-      : 0;
+    // A model downloading first: busy, as its bytes are not the separation's progress
+    const downloading = stems.some(job => job.download);
+    this.#$stems.setAttribute(
+      'aria-label',
+      downloading ? LABEL.STEMS_DOWNLOADING : LABEL.STEMS_RUNNING
+    );
+    if (downloading) this.#$stems.removeAttribute('value');
+    else
+      this.#$stems.value = stems.length
+        ? stems.reduce((sum, job) => sum + job.progress, 0) / stems.length
+        : 0;
   }
 
   destroy() {

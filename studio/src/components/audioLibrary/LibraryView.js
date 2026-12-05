@@ -148,12 +148,21 @@ export default class LibraryView extends View {
     return this.getItemsContainer()?.querySelector(`.library-item[data-id="${CSS.escape(id)}"]`);
   }
 
-  setItems(items) {
-    this.#virtualScroll?.setItems(items);
+  /**
+   * Whether a separation is starting or running: the buttons that separate are off meanwhile
+   * (a row drawn later asks the presenter itself)
+   * @param {boolean} busy
+   */
+  setStemsBusy(busy) {
+    this.getItemsContainer()
+      ?.querySelectorAll('.library-stems:not(.is-made)')
+      .forEach($button => {
+        /** @type {HTMLButtonElement} */ ($button).disabled = busy;
+      });
   }
 
-  removeItem(id) {
-    this.#virtualScroll?.removeItem(id);
+  setItems(items) {
+    this.#virtualScroll?.setItems(items);
   }
 
   getItemsContainer() {
@@ -202,19 +211,14 @@ export default class LibraryView extends View {
   /**
    * How far the stems of an item are; an item drawn later asks the presenter itself
    * @param {string} id
-   * @param {number | null} progress - 0 to 1, or null when none are being separated
+   * @param {import('./view/createItemRenderer').StemsJob | null} job - null when none are being
+   *   separated
    */
-  setStemsProgress(id, progress) {
+  setStemsProgress(id, job) {
     const $item = this.getItemsContainer()?.querySelector(
       `.library-item[data-id="${CSS.escape(id)}"]`
     );
-    if ($item) setStemsProgress(/** @type {HTMLElement} */ ($item), progress);
-  }
-
-  updateItemSelection(id, isSelected) {
-    const $item = this.getItemsContainer()?.querySelector(`[data-id="${id}"]`);
-    if (!$item) return;
-    $item.classList.toggle(CSS_CLASS.SELECTED, isSelected);
+    if ($item) setStemsProgress(/** @type {HTMLElement} */ ($item), job);
   }
 
   refreshVisibleSelections(selectedIds) {

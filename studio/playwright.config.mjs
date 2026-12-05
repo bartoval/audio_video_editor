@@ -7,7 +7,7 @@ import { defineConfig } from '@playwright/test';
  *   npm run visual:baseline   capture the reference screenshots (before a change)
  *   npm run visual:check      capture again and compare pixel by pixel
  *
- * Needs the dev servers running (Go API :8080, Vite :8081) and FFmpeg to generate
+ * Needs the dev server running (Vite :8081) and FFmpeg to generate
  * the test media. Baselines are local, not committed: rendering differs across
  * operating systems, so only same-machine comparisons are reliable.
  *

@@ -94,7 +94,8 @@
 /* Row: [drag] [play] [name / meta] [level] [time] [actions] */
 .library-item-inner {
   display: grid;
-  grid-template-columns: auto 32px minmax(0, 1fr) 48px 76px auto;
+  /* The actions' slot fits "4 stems" and the menu: every row's columns line up */
+  grid-template-columns: auto 32px minmax(0, 1fr) 48px 76px 116px;
   align-items: center;
   gap: 0 var(--space-3);
   width: 100%;
@@ -155,9 +156,15 @@
   --button-tone: var(--fn-stems);
 }
 
+/* Made: the button now opens and closes them, in another hue than the one that makes them */
+.library-stems.is-made {
+  --button-tone: var(--fn-stems-made);
+}
+
 /* A stem, under its song: set in, with a dot in its hue before its name */
-.library-item--stem .library-item-inner {
-  margin-left: var(--space-6);
+/* Set in by its own padding: the row keeps the list's width */
+.library-item--stem {
+  padding-left: var(--space-6);
 }
 
 .library-item--stem .library-track-name::before {
@@ -190,20 +197,77 @@
   display: none;
 }
 
+/* The job's status also takes the bars' column: its phase, bar, amount and cancel fit */
+.is-separating .library-title-col {
+  grid-column: span 2;
+}
+
+.is-separating .library-wave-col {
+  display: none;
+}
+
+/* Work going on catches the eye, over a selection too: the row's rim and its progress lit in the
+   stems' colour, and a glow beating slowly (still while the system asks for less motion). The
+   glow is a layer of its own whose opacity alone changes, so the beat stays smooth */
+.library-item.is-separating .library-item-inner {
+  position: relative;
+  border-color: var(--fn-stems);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--fn-stems) 35%, transparent);
+}
+
+.library-item.is-separating .library-item-inner::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--fn-stems) 10%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--fn-stems) 70%, transparent),
+    0 0 24px color-mix(in srgb, var(--fn-stems) 60%, transparent);
+  opacity: 0;
+  animation: library-working var(--motion-pulse) var(--ease-breathe) infinite alternate;
+  pointer-events: none;
+}
+
+@keyframes library-working {
+  to {
+    opacity: 1;
+  }
+}
+
 .library-item-progress {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
   height: 18px;
-  color: var(--text-faint);
+  color: var(--fn-stems);
   font-size: var(--font-size-1);
   white-space: nowrap;
 }
 
+.library-item-progress > .icon {
+  animation: library-working-icon var(--motion-pulse) ease-in-out infinite;
+}
+
+@keyframes library-working-icon {
+  50% {
+    opacity: var(--state-off);
+  }
+}
+
 .library-item-progress .progress {
+  --progress-color: var(--fn-stems);
+
   flex: 1;
   min-width: 40px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .library-item.is-separating .library-item-inner::after,
+  .library-item-progress > .icon {
+    animation: none;
+  }
 }
 
 .library-item-progress small {
@@ -224,8 +288,14 @@
   white-space: nowrap;
 }
 
+/* Where a song with stems has no menu: its stems button stays where the others are */
+.library-menu-slot {
+  width: 28px;
+}
+
 .library-actions-col {
   display: flex;
+  justify-content: flex-end;
   align-items: center;
   gap: 2px;
 }
@@ -253,6 +323,8 @@
 .library-item-inner .audio-info {
   width: 18px;
   height: 18px;
+  /* Its own size, not a control's: the meta row and the progress taking its place line up */
+  min-height: 0;
   padding: 0;
   background: transparent;
   border: 0;
@@ -529,4 +601,34 @@
 .track-info dd {
   color: var(--text-default);
   overflow-wrap: anywhere;
+}
+
+/* ----------------------------------------------------------------------------
+ * Stems dialog: what separating will do; on the CPU, that it is slower
+ * ---------------------------------------------------------------------------- */
+.stems-dialog__what,
+.stems-dialog__timeline {
+  margin: 0;
+}
+
+.stems-dialog__timeline {
+  color: var(--text-subtle);
+}
+
+/* A note led by its icon: the model to download, or the CPU's warning */
+.stems-dialog__note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--text-subtle);
+}
+
+.stems-dialog__note-icon {
+  flex: none;
+  margin-top: calc((1lh - var(--icon-size-sm)) / 2);
+}
+
+.stems-dialog__note--warning {
+  color: var(--warning-default);
 }

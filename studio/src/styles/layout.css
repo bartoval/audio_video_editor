@@ -53,7 +53,8 @@ body {
 }
 
 /* ============================================================================
- * Studio Workspace: the side column, the video (Video projects) over the library and Inspector
+ * Studio Workspace: the side column, the video (Video projects) and its transport over the
+ * library and Inspector
  * ============================================================================ */
 .studio-header,
 .studio-footer {
@@ -70,8 +71,13 @@ body {
   position: relative;
 }
 
+/* The transport keeps its height; the library and Inspector take the rest */
+.studio-transport {
+  flex: none;
+}
+
 /* ============================================================================
- * Studio Timeline: the transport bar, then the timeline taking the rest of the height
+ * Studio Timeline: the timeline, the column's whole height
  * ============================================================================ */
 .studio-timeline {
   position: relative;

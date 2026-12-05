@@ -101,6 +101,13 @@
   padding: var(--space-3);
 }
 
+/* Clip over Output, spaced as the body spaces its cards */
+.inspector-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
 .inspector-heading {
   margin: 0 0 var(--space-2);
   color: var(--text-subtle);
@@ -193,32 +200,31 @@
 /* A wide Inspector (the side panel in Video mode) puts the cards side by side in the order they
    read (Clip, Output, Effects), so a value stays near its name and nothing hides below the fold */
 @container inspector (min-width: 720px) {
+  /* One row under the strip, as tall as its taller side: every card holds all it shows */
   .inspector-body {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: auto auto 1fr;
+    grid-template-rows: auto 1fr;
     grid-template-areas:
       'strip strip'
-      'clip effects'
-      'output effects';
-    align-content: start;
+      'column effects';
   }
 
   .inspector-strip {
     grid-area: strip;
   }
 
-  .inspector-section--clip {
-    grid-area: clip;
+  .inspector-column {
+    grid-area: column;
   }
 
   .inspector-section--effects {
     grid-area: effects;
   }
 
+  /* Output takes the column's height, as tall as the effects beside it */
   .inspector-section--output {
-    grid-area: output;
-    align-self: start;
+    flex: 1;
   }
 
   /* The count beside the buttons it confirms */
@@ -232,13 +238,11 @@
   }
 }
 
+/* Wider still: the same two columns, the effects with more room (Output is too short to have a
+   column of its own) */
 @container inspector (min-width: 1100px) {
   .inspector-body {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-template-rows: auto auto;
-    grid-template-areas:
-      'strip strip strip'
-      'clip output effects';
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   }
 }
 

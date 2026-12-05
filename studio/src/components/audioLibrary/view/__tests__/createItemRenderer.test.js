@@ -54,6 +54,24 @@ describe('createItemRenderer stems', () => {
     return $item;
   };
 
+  it('drags the stems of a song made into stems, never the song', () => {
+    const stemTracks = [{ id: 'song-drums.wav', label: 'Song – Drums', duration: 12 }];
+    const $item = render(item, { onGetStemCount: () => 4, onGetStemTracks: () => stemTracks });
+    const setData = vi.fn();
+
+    const event = new Event('dragstart');
+    event.dataTransfer = { setData, effectAllowed: '' };
+    $item.dispatchEvent(event);
+
+    expect(JSON.parse(setData.mock.calls[0][1])).toEqual(stemTracks);
+  });
+
+  it('turns Stems off while a separation starts or runs, one at a time', () => {
+    const $item = render(item, { onGetStemCount: () => 0, onIsStemsBusy: () => true });
+
+    expect($item.querySelector('[data-ref="stems"]').disabled).toBe(true);
+  });
+
   it('separates a song from a button beside its menu, in sight', () => {
     const onSeparateStems = vi.fn();
     const $item = render(item, { onSeparateStems, onGetStemCount: () => 0 });
@@ -75,22 +93,43 @@ describe('createItemRenderer stems', () => {
     const $stems = $item.querySelector('[data-ref="stems"]');
 
     expect($stems.textContent.trim()).toBe(LABEL.LIBRARY_STEMS_COUNT(4));
+    // In the hue of made stems, not of the button that makes them
+    expect($stems.classList.contains('is-made')).toBe(true);
+    // Made into stems, the song counts as gone: no menu, nothing to play
+    expect($item.querySelector('.audio-menu')).toBeNull();
+    expect($item.querySelector('.library-menu-slot')).not.toBeNull();
+    expect($item.querySelector('.audio-play')).toBeNull();
     expect($stems.getAttribute('aria-expanded')).toBe('false');
     $stems.click();
     expect(onToggleStems).toHaveBeenCalledWith(item.id);
   });
 
-  it('has no stems button on a stem, which is marked as one', () => {
-    const $item = render({ ...item, stem: 'vocals', stemOf: 'song.wav' }, {});
+  it('has no stems button on a stem; under its song, set in and named only by its stem', () => {
+    const stem = { ...item, name: 'Song – Vocals', stem: 'vocals', stemOf: 'song.wav' };
+    const $item = render({ ...stem, underSong: true }, {});
+    const $name = $item.querySelector('.library-track-name');
 
     expect($item.querySelector('[data-ref="stems"]')).toBeNull();
     expect($item.classList.contains('library-item--stem')).toBe(true);
     expect($item.dataset.stem).toBe('vocals');
+    expect($name.textContent).toBe(LABEL.STEM_NAMES.vocals);
+    expect($name.dataset.tooltip).toBe('Song – Vocals');
+    // The song's format and length are not said again
+    expect($item.querySelector('.library-meta-row')).toBeNull();
+    expect($item.querySelector('.library-time-col').textContent).toBe('');
+  });
+
+  it('keeps the whole name of a stem whose song left the library, as a song', () => {
+    const $item = render({ ...item, name: 'Lost – Bass', stem: 'bass', stemOf: 'gone.wav' }, {});
+
+    expect($item.querySelector('[data-ref="stems"]')).toBeNull();
+    expect($item.classList.contains('library-item--stem')).toBe(false);
+    expect($item.querySelector('.library-track-name').textContent).toBe('Lost – Bass');
   });
 
   it('cancels a separation from its progress', () => {
     const onCancelStems = vi.fn();
-    const $item = render(item, { onCancelStems, onGetStemsProgress: () => 0.3 });
+    const $item = render(item, { onCancelStems, onGetStemsProgress: () => ({ progress: 0.3 }) });
 
     $item.querySelector('[data-ref="cancelStems"]').click();
     expect(onCancelStems).toHaveBeenCalledWith(item.id);
@@ -152,7 +191,7 @@ describe('stems progress on a library item', () => {
     const $item = createItemRenderer({}).render(item, 0, false);
     expect(progressOf($item).hidden).toBe(true);
 
-    setStemsProgress($item, 0.42);
+    setStemsProgress($item, { progress: 0.42 });
     expect(progressOf($item).hidden).toBe(false);
     expect($item.classList.contains('is-separating')).toBe(true);
     expect(progressOf($item).textContent.replace(/\s+/g, ' ').trim()).toBe(
@@ -165,8 +204,31 @@ describe('stems progress on a library item', () => {
     expect($item.classList.contains('is-separating')).toBe(false);
   });
 
+  it("shows the model's download first, in megabytes, then the separation", () => {
+    const $item = createItemRenderer({}).render(item, 0, false);
+    const megabyte = 2 ** 20;
+    const text = () => progressOf($item).textContent.replace(/\s+/g, ' ').trim();
+    const phaseIcon = () => progressOf($item).querySelector('[data-ref="phase-icon"]');
+
+    setStemsProgress($item, {
+      progress: 0,
+      download: { received: 120 * megabyte, total: 290 * megabyte }
+    });
+    expect(text()).toBe(`${LABEL.STEMS_DOWNLOADING} 120 / 290 MB`);
+    expect(progressOf($item).querySelector('progress').value).toBeCloseTo(120 / 290);
+    expect(phaseIcon().classList.contains('icon-download')).toBe(true);
+
+    setStemsProgress($item, { progress: 0.1 });
+    expect(text()).toBe(`${LABEL.STEMS_RUNNING} 10%`);
+    expect(phaseIcon().classList.contains('icon-download')).toBe(false);
+  });
+
   it('is drawn with the progress the presenter knows, for items the list draws later', () => {
-    const $item = createItemRenderer({ onGetStemsProgress: () => 0.5 }).render(item, 0, false);
+    const $item = createItemRenderer({ onGetStemsProgress: () => ({ progress: 0.5 }) }).render(
+      item,
+      0,
+      false
+    );
 
     expect(progressOf($item).hidden).toBe(false);
   });

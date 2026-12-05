@@ -19,6 +19,19 @@
   cursor: pointer;
 }
 
+/* Save: a dot on its corner while there are changes not saved */
+.header-save {
+  position: relative;
+}
+
+.header-save__unsaved {
+  --dot-color: var(--warning-default);
+
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+}
+
 /* Between the history buttons and the project actions */
 .header-divider {
   width: 1px;

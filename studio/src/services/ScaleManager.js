@@ -180,6 +180,24 @@ class ScaleManager {
   }
 
   /**
+   * The lanes' width changed: the limits follow it, and a view that showed the whole timeline
+   * still does; another keeps its zoom, within the new limits
+   * @param {number} width - px
+   * @returns {boolean} whether anything changed
+   */
+  setViewportWidth(width) {
+    if (!this.#initialized || width <= 0 || width === this.#viewportWidth) return false;
+
+    const wasFit = this.#scale >= this.#maxScale * (1 - 1e-9);
+    this.#viewportWidth = width;
+    this.#calculateLimits();
+    this.#buildFilteredScaleList();
+    this.setScale(wasFit ? this.#maxScale : this.#scale);
+
+    return true;
+  }
+
+  /**
    * Update duration and recalculate limits
    * @param {number} duration - New duration in seconds
    */

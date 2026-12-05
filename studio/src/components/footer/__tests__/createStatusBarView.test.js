@@ -17,60 +17,40 @@ describe('createStatusBarView', () => {
     container.remove();
   });
 
-  it('has no agent switch unless asked for', () => {
-    view = createStatusBarView(container);
-
-    expect(container.querySelector('[data-ref="agent-toggle"]')).toBeNull();
-    expect(() => view.setState({ agent: 'connected' })).not.toThrow();
-  });
-
-  it('shows the agent switch and its status when asked for', () => {
-    view = createStatusBarView(container, { showAgent: true });
-    view.setState({ agent: 'connected' });
-
-    expect(container.querySelector('[data-ref="agent-toggle"]').checked).toBe(true);
-  });
-
   const gpuDetails = () =>
     Array.from(
       document.querySelectorAll('.statusbar-popover[aria-label="GPU"] p'),
       p => p.textContent
     );
 
-  it('says the GPU is on, with its name and the video decoding in its details', () => {
+  it('says the GPU is on, with its name in its details', () => {
     view = createStatusBarView(container);
     const $gpu = container.querySelector('[data-ref="gpu"]');
     expect($gpu.hidden).toBe(true);
 
-    view.setState({ gpu: { webgpu: 'on', adapter: 'nvidia ada', videoDecode: 'software' } });
+    view.setState({ gpu: { webgpu: 'on', adapter: 'nvidia ada' } });
 
     expect($gpu.hidden).toBe(false);
     expect($gpu.textContent.trim()).toBe(LABEL.GPU_ON);
+    expect($gpu.classList.contains('is-warning')).toBe(false);
     expect($gpu.getAttribute('aria-haspopup')).toBe('dialog');
-    expect(gpuDetails()).toEqual([
-      `${LABEL.GPU_WEBGPU_ON}: nvidia ada.`,
-      LABEL.GPU_DECODE_SOFTWARE
-    ]);
+    expect(gpuDetails()).toEqual([`${LABEL.GPU_WEBGPU_ON}: nvidia ada.`]);
   });
 
-  it('says WebGPU is off, as information, and in its details that stems need it', () => {
+  it('warns that WebGPU is off, and in its details that stems run on the CPU, slower', () => {
     view = createStatusBarView(container);
-    view.setState({ gpu: { webgpu: 'disabled', adapter: '', videoDecode: 'hardware' } });
+    view.setState({ gpu: { webgpu: 'disabled', adapter: '' } });
     const $gpu = container.querySelector('[data-ref="gpu"]');
 
     expect($gpu.textContent.trim()).toBe(LABEL.GPU_DISABLED);
-    // Not a warning: stems say so when asked for
-    expect($gpu.querySelector('.icon-info-circle')).not.toBeNull();
-    expect(gpuDetails()).toEqual([
-      `${LABEL.GPU_WEBGPU_DISABLED}.`,
-      LABEL.GPU_STEMS,
-      LABEL.GPU_DECODE_HARDWARE
-    ]);
+    expect($gpu.classList.contains('is-warning')).toBe(true);
+    expect($gpu.querySelector('.icon-exclamation-triangle')).not.toBeNull();
+    expect(gpuDetails()).toEqual([`${LABEL.GPU_WEBGPU_DISABLED}.`, LABEL.GPU_STEMS]);
   });
 
   it('tells a browser without WebGPU from one where it is turned off', () => {
     view = createStatusBarView(container);
-    view.setState({ gpu: { webgpu: 'unsupported', adapter: '', videoDecode: 'unknown' } });
+    view.setState({ gpu: { webgpu: 'unsupported', adapter: '' } });
 
     expect(container.querySelector('[data-ref="gpu"]').textContent.trim()).toBe(
       LABEL.GPU_UNSUPPORTED

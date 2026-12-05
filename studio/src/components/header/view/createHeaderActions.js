@@ -18,7 +18,8 @@ export function createHeaderActions($parent, { showAdvanced = false } = {}) {
     hasTracks: false,
     hasBackup: false,
     canUndo: false,
-    canRedo: false
+    canRedo: false,
+    isDirty: false
   };
 
   // On narrow windows the buttons show only their icon (header.css)
@@ -41,8 +42,9 @@ export function createHeaderActions($parent, { showAdvanced = false } = {}) {
         ${icon('arrow-clockwise')}
       </button>
       <span class="header-divider" aria-hidden="true"></span>
-      <button class="button" data-action="save" data-tooltip="${LABEL.SAVE}">
+      <button class="button header-save" data-action="save" data-tooltip="${LABEL.SAVE}">
         ${icon(ICON_SAVE)}<span class="header-label">${LABEL.SAVE}</span>
+        <span class="dot header-save__unsaved" data-ref="unsaved" role="img" aria-label="${LABEL.UNSAVED_CHANGES}" hidden></span>
       </button>
       <button class="button button--primary" data-action="preview" data-tooltip="${LABEL.PREVIEW}">
         ${icon(ICON_PREVIEW)}<span class="header-label">${LABEL.PREVIEW}</span>
@@ -56,6 +58,7 @@ export function createHeaderActions($parent, { showAdvanced = false } = {}) {
   const $saveBtn = $el.querySelector('[data-action="save"]');
   const $previewBtn = $el.querySelector('[data-action="preview"]');
   const $saveIcon = $saveBtn.querySelector('i');
+  const $unsaved = /** @type {HTMLElement} */ ($saveBtn.querySelector('[data-ref="unsaved"]'));
   const $previewIcon = $previewBtn.querySelector('i');
   const $advanced = /** @type {HTMLInputElement | null} */ (
     $el.querySelector('[data-ref="advanced"]')
@@ -108,7 +111,11 @@ export function createHeaderActions($parent, { showAdvanced = false } = {}) {
       if (state.advanced !== undefined && $advanced) $advanced.checked = state.advanced;
       currentState = { ...currentState, ...state };
 
-      const { isSaving, isExporting, hasTracks, hasBackup, canUndo, canRedo } = currentState;
+      const { isSaving, isExporting, hasTracks, hasBackup, canUndo, canRedo, isDirty } =
+        currentState;
+      // Changes not saved yet: a dot on Save's corner, so the header keeps its width
+      $unsaved.hidden = !isDirty;
+      $saveBtn.dataset.tooltip = isDirty ? `${LABEL.SAVE} · ${LABEL.UNSAVED_CHANGES}` : LABEL.SAVE;
       const isBusy = isSaving || isExporting;
       $undoBtn.disabled = isBusy || !canUndo;
       $redoBtn.disabled = isBusy || !canRedo;

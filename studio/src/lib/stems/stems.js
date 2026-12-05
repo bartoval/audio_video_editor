@@ -1,7 +1,8 @@
 // @ts-check
 /**
- * Stem separation off the page's thread (ADR 011): engine.worker.js runs the model on the GPU,
- * separate.worker.js the signal processing, and they talk to each other directly. The page only
+ * Stem separation off the page's thread (ADR 011, ADR 026): an engine worker runs the model,
+ * engine.worker.js SCNet on the GPU or demucs.worker.js HT Demucs on the CPU, while
+ * separate.worker.js does the signal processing; they talk to each other directly. The page only
  * gives the track and receives the stems, a stretch at a time.
  */
 
@@ -10,17 +11,43 @@
  * @typedef {{ onOutput: (output: Output) => void | Promise<void>,
  *   onProgress?: (done: number, total: number) => void, signal?: AbortSignal,
  *   segmentSeconds?: number, overlap?: number, alignLast?: boolean }} SeparateOptions
+ * @typedef {{ segmentSeconds: number, overlap: number, alignLast: boolean,
+ *   input: import('./separate').ChunkInput }} Chunking
  */
 
-/** The chunking the app uses (ADR 011, section 6). */
-const CHUNKING = Object.freeze({ segmentSeconds: 20, overlap: 0.5, alignLast: true });
-
 /**
+ * SCNet-large on the GPU (ADR 011), in 20 s chunks (section 6).
  * @param {{ manifest: import('./weights').WeightsManifest, weights: ArrayBuffer }} model
  *   the weights file (tools/stems/weights.py); its buffer is transferred to the engine worker
  */
-export function createStemSeparator({ manifest, weights }) {
-  const engine = new Worker(new URL('./engine.worker.js', import.meta.url), { type: 'module' });
+export function createGpuStemSeparator({ manifest, weights }) {
+  return startSeparator(
+    new Worker(new URL('./engine.worker.js', import.meta.url), { type: 'module' }),
+    { manifest, weights },
+    { segmentSeconds: 20, overlap: 0.5, alignLast: true, input: 'spectrum' }
+  );
+}
+
+/**
+ * HT Demucs on the CPU (ADR 026), in chunks of its training length, 7.8 s, with demucs' own
+ * overlap of a quarter.
+ * @param {ArrayBuffer} weights the ONNX model; transferred to the engine worker
+ */
+export function createCpuStemSeparator(weights) {
+  return startSeparator(
+    new Worker(new URL('./demucs.worker.js', import.meta.url), { type: 'module' }),
+    { weights },
+    { segmentSeconds: 7.8, overlap: 0.25, alignLast: true, input: 'waveform' }
+  );
+}
+
+/**
+ * @param {Worker} engine the model's worker
+ * @param {{ weights: ArrayBuffer, manifest?: import('./weights').WeightsManifest }} model its
+ *   init message; the weights are transferred
+ * @param {Chunking} chunking how the model's chunks are cut
+ */
+function startSeparator(engine, model, chunking) {
   const processing = new Worker(new URL('./separate.worker.js', import.meta.url), {
     type: 'module'
   });
@@ -38,16 +65,16 @@ export function createStemSeparator({ manifest, weights }) {
       }
     };
   });
-  engine.postMessage({ type: 'init', manifest, weights, port: channel.port1 }, [
+  engine.postMessage({ type: 'init', ...model, port: channel.port1 }, [
     channel.port1,
-    weights
+    model.weights
   ]);
   processing.postMessage({ type: 'connect', port: channel.port2 }, [channel.port2]);
 
   let busy = false;
 
   return {
-    /** Resolves when the GPU and the weights are ready; rejects without WebGPU. */
+    /** Resolves when the engine has the model ready; rejects when it cannot (no WebGPU). */
     ready,
 
     /**
@@ -58,7 +85,7 @@ export function createStemSeparator({ manifest, weights }) {
      * @param {number} sampleRate
      * @param {SeparateOptions} options
      */
-    async separate(channels, sampleRate, { onOutput, onProgress, signal, ...chunking }) {
+    async separate(channels, sampleRate, { onOutput, onProgress, signal, ...overrides }) {
       await ready;
       if (busy) throw new Error('A separation is already running');
       signal?.throwIfAborted();
@@ -83,7 +110,7 @@ export function createStemSeparator({ manifest, weights }) {
             type: 'separate',
             channels,
             sampleRate,
-            options: { ...CHUNKING, ...chunking }
+            options: { ...chunking, ...overrides }
           });
         });
       } finally {
@@ -93,7 +120,7 @@ export function createStemSeparator({ manifest, weights }) {
       }
     },
 
-    /** Stops both workers and frees the GPU. */
+    /** Stops both workers and frees what the engine holds (the GPU, or the CPU's memory). */
     destroy() {
       engine.terminate();
       processing.terminate();

@@ -263,9 +263,16 @@ export default class Navigator {
     return true;
   }
 
-  /** The lanes changed width: the ruler's playhead keeps its place */
+  /**
+   * The lanes changed width: the zoom's limits follow it (a whole timeline in view stays whole)
+   * and every lane redraws, the playhead keeping its time
+   */
   resize() {
     this.ruler?.resize();
+    if (!this.ruler || !scaleManager.isInitialized()) return;
+
+    const time = getTimeFromPosX(this.ruler.getAbsolutePosX());
+    if (scaleManager.setViewportWidth(this.ruler.getViewportWidth())) this.#redrawAt(time);
   }
 
   updateDuration(newDuration) {
@@ -374,15 +381,23 @@ export default class Navigator {
       return;
     }
 
-    this.ruler.zoomContinuous(newScale);
+    this.#redrawAt(time);
+
+    PlaybackController.pause();
+  }
+
+  /**
+   * Every lane at the scale in use, the playhead at `time`
+   * @param {number} time - seconds
+   */
+  #redrawAt(time) {
+    this.ruler.zoomContinuous(scaleManager.getScale());
     this.ruler.moveTo(getPosXFromTime(time));
     this.markers.zoom();
     this.tracks.zoom();
     this.thumbs.zoom(this.ruler.getMaxWidth(), this.ruler.getPosX());
     this.minimap.zoom();
     this.#updateMinimap();
-
-    PlaybackController.pause();
   }
 
   /**

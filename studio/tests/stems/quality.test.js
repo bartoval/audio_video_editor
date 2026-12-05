@@ -1,7 +1,7 @@
 import { describe, it, expect, inject } from 'vitest';
 import { commands } from 'vitest/browser';
 import { collectStems } from '../../src/lib/stems/separate';
-import { createStemSeparator } from '../../src/lib/stems/stems';
+import { createGpuStemSeparator } from '../../src/lib/stems/stems';
 import { fetchWeights } from './fixtures';
 
 // Separates the excerpts prepared by tools/stems/quality.py through the app's path (the two
@@ -37,7 +37,7 @@ const base64 = bytes => {
 
 describe('SCNet on WebGPU, whole tracks', () => {
   it('separates every excerpt for the quality gate', { timeout: 14_400_000 }, async () => {
-    const separator = createStemSeparator(await fetchWeights(`/${WEIGHTS}`));
+    const separator = createGpuStemSeparator(await fetchWeights(`/${WEIGHTS}`));
     await separator.ready;
 
     const manifest = await (await fetch(`${EXCERPTS}/manifest.json`)).json();

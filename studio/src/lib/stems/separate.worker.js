@@ -1,7 +1,8 @@
 // @ts-check
 /**
  * The signal processing of a separation in its own worker (ADR 011): normalization, chunking,
- * STFT, iSTFT, blending and resampling (separate.js), while engine.worker.js runs the model.
+ * STFT, iSTFT, blending and resampling (separate.js), while the engine worker runs the model:
+ * engine.worker.js (SCNet on the GPU) or demucs.worker.js (HT Demucs on the CPU, ADR 026).
  *
  * From the page: { type: 'connect', port } (to the engine worker), then
  * { type: 'separate', channels, sampleRate, options } -> { type: 'progress', done, total },
@@ -22,12 +23,12 @@ let nextId = 0;
 let controller = null;
 
 /** @type {import('./separate').RunChunk} */
-const runChunk = (spectrum, frames) =>
+const runChunk = (input, frames) =>
   new Promise((resolve, reject) => {
     if (!port) throw new Error('Not connected to the engine');
     const id = nextId++;
     pending.set(id, { resolve, reject });
-    port.postMessage({ id, spectrum, frames }, [spectrum.buffer]);
+    port.postMessage({ id, input, frames }, [input.buffer]);
   });
 
 scope.onmessage = async ({ data }) => {

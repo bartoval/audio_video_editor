@@ -15,10 +15,13 @@ const args = [
 ];
 
 export default defineConfig({
-  // The app's stems test downloads the model from the dev server, not from Hugging Face
+  // The app's stems test downloads the models from the dev server, not from Hugging Face
   define: {
-    'import.meta.env.VITE_STEMS_MODEL_URL': JSON.stringify('/.stems/publish/weights.bin')
+    'import.meta.env.VITE_STEMS_MODEL_URL': JSON.stringify('/.stems/publish/weights.bin'),
+    'import.meta.env.VITE_STEMS_CPU_MODEL_URL': JSON.stringify('/.stems/htdemucs/htdemucs.onnx')
   },
+  // As in vite.config.js: found only in the CPU worker, it would reload the test
+  optimizeDeps: { include: ['onnxruntime-web/wasm'] },
   test: {
     browser: {
       enabled: true,

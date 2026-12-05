@@ -129,3 +129,67 @@ describe('separate', () => {
     }
   });
 });
+
+describe('separate, waveforms (HT Demucs)', () => {
+  /**
+   * A "model" in HT Demucs' form, [1, 2, frames] in and [1, 4, 2, frames] out, that gives stem k
+   * the input channels swapped k times: each stem must come back as the mix, its channels
+   * swapped the same way.
+   */
+  const swapping = calls => async (input, frames) => {
+    calls?.push({ input: input.slice(), frames });
+    const stems = new Float32Array(STEMS.length * 2 * frames);
+    for (let stem = 0; stem < STEMS.length; stem++) {
+      for (let channel = 0; channel < 2; channel++) {
+        const from = (channel + stem) % 2;
+        stems.set(
+          input.subarray(from * frames, (from + 1) * frames),
+          (2 * stem + channel) * frames
+        );
+      }
+    }
+    return stems;
+  };
+
+  it('gives the model whole segments and reads the stems by stem, then channel', async () => {
+    const channels = [signal(2.3, 0), signal(2.3, 2)];
+    const calls = [];
+    const stems = await separateAll(channels, swapping(calls), {
+      segmentSeconds: 1,
+      overlap: 0.25,
+      alignLast: true,
+      input: 'waveform'
+    });
+
+    for (const { input, frames } of calls) {
+      expect(frames).toBe(SAMPLE_RATE);
+      expect(input).toHaveLength(2 * frames);
+    }
+    stems.forEach((stem, index) =>
+      stem.forEach((channel, at) =>
+        expect(largestDifference(channel, channels[(at + index) % 2])).toBeLessThan(1e-4)
+      )
+    );
+  });
+
+  it('pads a track shorter than a segment with zeros, and keeps only the track', async () => {
+    const channels = [signal(0.4, 0), signal(0.4, 1)];
+    const length = channels[0].length;
+    const calls = [];
+    const stems = await separateAll(channels, swapping(calls), {
+      segmentSeconds: 1,
+      input: 'waveform'
+    });
+
+    expect(calls).toHaveLength(1);
+    const [{ input, frames }] = calls;
+    expect(frames).toBe(SAMPLE_RATE);
+    for (const channel of [0, 1]) {
+      expect(
+        input.subarray(channel * frames + length, (channel + 1) * frames).every(v => v === 0)
+      ).toBe(true);
+    }
+    expect(stems[0][0]).toHaveLength(length);
+    expect(largestDifference(stems[0][1], channels[1])).toBeLessThan(1e-4);
+  });
+});

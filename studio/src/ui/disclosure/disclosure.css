@@ -1,5 +1,6 @@
-/* Disclosure: a button that opens and closes the part it controls (bindDisclosure), and the
-   chevron that turns while it is open (disclosureChevron). What holds the button lays it out. */
+/* Disclosure: a bare button that opens and closes the part it controls (bindDisclosure), and the
+   chevron that turns while its button is open (disclosureChevron), in a disclosure or in any
+   other button. What holds the button lays it out. */
 .disclosure {
   padding: 0;
   background: transparent;
@@ -21,6 +22,6 @@
   transition: transform var(--motion-elastic) var(--ease-spring);
 }
 
-.disclosure[aria-expanded='true'] .disclosure__chevron {
+[aria-expanded='true'] .disclosure__chevron {
   transform: rotate(90deg);
 }

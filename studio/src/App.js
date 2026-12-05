@@ -23,6 +23,11 @@ import { SIDE_COLUMN } from './config/ui';
 import { NAV } from './config/routes';
 import { isWasmSupported } from './lib/audio/wasm';
 import ErrorHandler from './services/ErrorHandler';
+import {
+  clearSideColumnWidth,
+  readSideColumnWidth,
+  saveSideColumnWidth
+} from './services/layoutPreferences';
 import { discardOldUiState, uiStore } from './store';
 import { initStoreConnectors } from './store/storeConnectors';
 import { createSplitter, installTooltips } from './ui';
@@ -73,20 +78,34 @@ class App {
       ErrorHandler.show(LABEL.NOT_ISOLATED);
     }
 
-    // The side column is as wide as it is dragged at its edge; the panels follow their room
-    const sideColumn = createSplitter({
-      label: LABEL.RESIZE_SIDE_COLUMN,
-      value: root.querySelector('.studio-workspace').getBoundingClientRect().width,
-      min: SIDE_COLUMN.MIN_WIDTH,
-      max: () => window.innerWidth * SIDE_COLUMN.MAX_SHARE,
-      onChange: width => uiStore.actions.setSideColumnWidth(width)
-    });
-    root.querySelector('.studio-workspace').after(sideColumn.el);
+    // The side column is as wide as it is dragged at its edge, also on the next visit on this
+    // device (within the window it opens in); a double click gives back the layout's width.
+    // The panels follow their room
     uiStore.subscribe(({ sideColumnWidth }) => {
       if (sideColumnWidth !== null) {
         root.style.setProperty('--side-column-width', `${sideColumnWidth}px`);
       }
     });
+    const $workspace = root.querySelector('.studio-workspace');
+    const layoutWidth = $workspace.getBoundingClientRect().width;
+    const maxWidth = () => window.innerWidth * SIDE_COLUMN.MAX_SHARE;
+    const kept = readSideColumnWidth();
+    const width =
+      kept === null
+        ? layoutWidth
+        : Math.round(Math.max(SIDE_COLUMN.MIN_WIDTH, Math.min(kept, maxWidth())));
+    if (kept !== null) uiStore.actions.setSideColumnWidth(width);
+    const sideColumn = createSplitter({
+      label: LABEL.RESIZE_SIDE_COLUMN,
+      value: width,
+      reset: layoutWidth,
+      min: SIDE_COLUMN.MIN_WIDTH,
+      max: maxWidth,
+      onChange: next => uiStore.actions.setSideColumnWidth(next),
+      onEnd: saveSideColumnWidth,
+      onReset: clearSideColumnWidth
+    });
+    $workspace.after(sideColumn.el);
 
     // Tabs first: the Navigator mounts the Inspector into the side panel's Inspector pane
     const sidePanel = new SidePanel(root.querySelector('.studio-library'));
@@ -97,7 +116,7 @@ class App {
     library.load();
 
     new Video(root.querySelector('.studio-preview'));
-    new Player(root.querySelector('.studio-timeline'));
+    new Player(root.querySelector('.studio-transport'));
     new Header(root.querySelector('.studio-header'), { advanced: layout.advanced });
     new StatusBarPresenter(root.querySelector('.studio-footer'), { advanced: layout.advanced });
     new Navigator(root.querySelector('.studio-timeline'), {

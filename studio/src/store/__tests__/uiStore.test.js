@@ -26,6 +26,18 @@ describe('uiStore', () => {
     });
   });
 
+  describe('inspectorDraft', () => {
+    it('says whether the Inspector has changes not applied', () => {
+      expect(uiStore.getState().inspectorDraft).toBe(false);
+
+      uiStore.actions.setInspectorDraft(true);
+      expect(uiStore.getState().inspectorDraft).toBe(true);
+
+      uiStore.actions.setInspectorDraft(false);
+      expect(uiStore.getState().inspectorDraft).toBe(false);
+    });
+  });
+
   describe('sideColumnWidth', () => {
     it("is the layout's own until dragged, then the width dragged to", () => {
       expect(uiStore.getState().sideColumnWidth).toBe(null);

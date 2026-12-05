@@ -268,32 +268,6 @@ describe('VirtualScroll', () => {
     });
   });
 
-  describe('removeItem', () => {
-    beforeEach(async () => {
-      virtualScroll = new VirtualScroll($container, { itemHeight: 50 });
-      virtualScroll.setItems(mockItems.slice(0, 10));
-      await flushRAF();
-    });
-
-    it('removes item by id', () => {
-      virtualScroll.removeItem('item-5');
-      expect(virtualScroll.getItemCount()).toBe(9);
-    });
-
-    it('updates total height after removal', async () => {
-      virtualScroll.removeItem('item-5');
-      await flushRAF();
-
-      const $content = $container.querySelector('.vs-content');
-      expect($content.style.height).toBe('450px'); // 9 * 50
-    });
-
-    it('does nothing for non-existent id', () => {
-      virtualScroll.removeItem('nonexistent');
-      expect(virtualScroll.getItemCount()).toBe(10);
-    });
-  });
-
   describe('getters', () => {
     beforeEach(async () => {
       virtualScroll = new VirtualScroll($container, { itemHeight: 50 });

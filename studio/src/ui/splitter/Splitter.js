@@ -12,17 +12,29 @@ const KEY_STEP = 16;
  * @property {number} min
  * @property {() => number} max - read when it moves: it may follow the window
  * @property {(value: number) => void} onChange - the panel's new size, px
+ * @property {number} [reset] - the size a double click gives back; `value` when not given
+ * @property {(value: number) => void} [onEnd] - a move is over (a drag let go, a key, a double
+ *   click): the size it left, e.g. to keep it
+ * @property {() => void} [onReset] - a double click gave back the `reset` size
  */
 
 /**
  * The gap between two panels as a handle: dragged, or moved with the arrow keys (a separator),
  * it sizes the panel before it; the others take the rest. A double click gives back the size
- * it started with.
+ * it started with, or `reset`.
  * @param {SplitterOptions} options
  * @returns {{ el: HTMLElement, destroy: () => void }}
  */
-export function createSplitter({ label, value, min, max, onChange }) {
-  const initial = value;
+export function createSplitter({
+  label,
+  value,
+  min,
+  max,
+  onChange,
+  reset = value,
+  onEnd,
+  onReset
+}) {
   let current = value;
 
   const el = document.createElement('div');
@@ -58,7 +70,10 @@ export function createSplitter({ label, value, min, max, onChange }) {
     startDrag(event, {
       cursor: 'col-resize',
       onMove: move => set(from + move.clientX - startX),
-      onEnd: () => el.classList.remove('is-dragging')
+      onEnd: () => {
+        el.classList.remove('is-dragging');
+        onEnd?.(current);
+      }
     });
   };
 
@@ -73,9 +88,13 @@ export function createSplitter({ label, value, min, max, onChange }) {
     if (!move) return;
     event.preventDefault();
     move();
+    onEnd?.(current);
   };
 
-  const handleDoubleClick = () => set(initial);
+  const handleDoubleClick = () => {
+    set(reset);
+    onReset?.();
+  };
 
   el.addEventListener('pointerdown', handlePointerDown);
   el.addEventListener('keydown', handleKeyDown);

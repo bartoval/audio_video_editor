@@ -18,6 +18,9 @@ export const formatBytes = bytes => {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 };
 
+/** Whole megabytes, as formatBytes counts them: a download's size at a glance */
+export const toMegabytes = bytes => Math.round(bytes / (1024 * 1024));
+
 export const formatSampleRate = rate => {
   if (!rate) {
     return '';

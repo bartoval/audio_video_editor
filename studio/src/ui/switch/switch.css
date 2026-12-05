@@ -54,7 +54,7 @@
 }
 
 /* Lamp: an effect's on/off as a glass key with a lamp in its colour (--lamp-color). It lights
-   with a flash when turned on, and stays dark but visible when off. */
+   with a flash when turned on, then breathes slowly while on; dark but visible when off. */
 .switch--lamp {
   --lamp-color: var(--accent-default);
 
@@ -95,15 +95,17 @@
   background: var(--glass-well);
   box-shadow:
     var(--glass-well-shadow),
-    0 0 0 1px color-mix(in srgb, var(--lamp-color) 55%, transparent),
-    0 0 10px color-mix(in srgb, var(--lamp-color) 30%, transparent);
+    0 0 0 1px color-mix(in srgb, var(--lamp-color) 70%, transparent),
+    0 0 14px color-mix(in srgb, var(--lamp-color) 45%, transparent);
 }
 
 .switch--lamp:checked::before {
   transform: none;
   background: var(--lamp-color);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--lamp-color) 70%, transparent);
-  animation: lamp-on var(--motion-elastic) var(--ease-spring);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--lamp-color) 85%, transparent);
+  animation:
+    lamp-on var(--motion-elastic) var(--ease-spring),
+    lamp-alive var(--motion-pulse) ease-in-out var(--motion-elastic) infinite;
 }
 
 .switch--lamp:focus-visible {
@@ -116,6 +118,14 @@
   from {
     transform: scale(1.8);
     box-shadow: 0 0 18px var(--lamp-color);
+  }
+}
+
+@keyframes lamp-alive {
+  50% {
+    box-shadow:
+      0 0 4px var(--lamp-color),
+      0 0 18px var(--lamp-color);
   }
 }
 

@@ -15,6 +15,7 @@ vi.mock('../../../config/constants', () => ({
     UNDO: 'Undo',
     REDO: 'Redo',
     SAVE: 'Save',
+    UNSAVED_CHANGES: 'Unsaved changes',
     PREVIEW: 'Preview',
     ADVANCED: 'Advanced',
     ADVANCED_HINT: 'More controls'
@@ -61,6 +62,23 @@ describe('createHeaderActions', () => {
   it('has no server sync: projects stay on this device', () => {
     headerActions = createHeaderActions(container);
     expect(container.querySelector('[data-action="sync"]')).toBeNull();
+  });
+
+  it('marks Save while there are changes not saved, without changing its width', () => {
+    headerActions = createHeaderActions(container);
+    const $save = container.querySelector('[data-action="save"]');
+    const $unsaved = $save.querySelector('[data-ref="unsaved"]');
+    headerActions.setState({ hasTracks: true });
+    expect($unsaved.hidden).toBe(true);
+
+    headerActions.setState({ isDirty: true });
+    expect($unsaved.hidden).toBe(false);
+    expect($unsaved.getAttribute('aria-label')).toBe('Unsaved changes');
+    expect($save.dataset.tooltip).toBe('Save · Unsaved changes');
+
+    headerActions.setState({ isDirty: false });
+    expect($unsaved.hidden).toBe(true);
+    expect($save.dataset.tooltip).toBe('Save');
   });
 
   it('blocks repeated save clicks while saving', () => {

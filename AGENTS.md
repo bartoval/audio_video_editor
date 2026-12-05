@@ -3,11 +3,10 @@
 ## Setup
 
 - Node 22.12+ (24 LTS recommended). For local development, run `npm install` in `studio/`. CI uses `npm ci`.
-- Go 1.26+ for `server/`. Running both: `README.md`.
 
 ## Overview
 
-- Browser-based video/audio editor. `studio/` is the app (vanilla JS ES modules, Vite, no framework); `server/` is an optional local helper (ADR 013): stems with CUDA and the agent bridge, nothing stored. Don't add other server features; the work goes into the browser.
+- Browser-based video/audio editor. `studio/` is the app (vanilla JS ES modules, Vite, no framework). There is no server: everything runs in the browser, stems included (ADR 026). Don't add server features.
 - The browser owns every project (local-first): projects, audio, renders, peaks and thumbnails live in IndexedDB (`studio/src/services/local/`).
 - The project (rows, clips, markers, bpm) lives in one store, `studio/src/project/`, and changes **only** through typed commands: `project.execute`, `project.transaction`. Commands validate their input, return a reason when they cannot run, and can be undone. A feature that edits the project starts with its command and the command's JSON Schema.
 - Session state (active tool, snap, SuperZoom) is in `uiStore`. Time, playing state and length belong to `MasterClock`; `playbackStore` mirrors it and never drives it.
@@ -37,15 +36,11 @@ Run every check before calling a change done; CI runs them all.
 
 ### Visual
 
-`npm run visual:check` with both servers running; `npm run visual:baseline` to record. Baselines are local (`.visual/`).
+`npm run visual:check` with the dev server running; `npm run visual:baseline` to record. Baselines are local (`.visual/`).
 
 ### In the app
 
 - A change the user can see (UI, playback, export) is also tried in the running app, not only in tests. Say plainly what was not tested.
-
-### Server
-
-`gofmt -l .`, `go vet ./...`, `go test ./...` in `server/`.
 
 ## Code Style Guidelines
 

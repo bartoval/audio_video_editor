@@ -19,7 +19,7 @@ vi.mock('../../../services/EventService', () => {
 
 import * as EventService from '../../../services/EventService';
 import * as JobTrackerService from '../../../services/JobTrackerService';
-import { EVENT } from '../../../config/constants';
+import { EVENT, LABEL } from '../../../config/constants';
 import SidePanel from '../SidePanel';
 
 describe('SidePanel', () => {
@@ -126,6 +126,19 @@ describe('SidePanel', () => {
     JobTrackerService.finish('s');
 
     expect(stems().hidden).toBe(true);
+  });
+
+  it('shows a busy bar while a model downloads before the separation', () => {
+    JobTrackerService.track('a', { type: 'stems', target: 'song-a' }, { onCancel: vi.fn() });
+    JobTrackerService.setDownload('a', 2 ** 20, 10 * 2 ** 20);
+
+    expect(stems().hasAttribute('value')).toBe(false);
+    expect(stems().getAttribute('aria-label')).toBe(LABEL.STEMS_DOWNLOADING);
+
+    JobTrackerService.setProgress('a', 0.3);
+    expect(stems().value).toBeCloseTo(0.3);
+    expect(stems().getAttribute('aria-label')).toBe(LABEL.STEMS_RUNNING);
+    JobTrackerService.finish('a');
   });
 
   it('stops listening and removes its heads on destroy', () => {

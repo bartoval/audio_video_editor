@@ -13,6 +13,9 @@ import PreviewModal from './PreviewModal';
 import { openNewProject } from '../newProject';
 import { createProjectSelector, createHeaderActions } from './view';
 
+/** Changes that a reload would lose: the project's since its last Save, or the Inspector's draft */
+const unsaved = () => projectStore.isDirty() || uiStore.getState().inspectorDraft;
+
 export default class HeaderPresenter {
   #projectSelector = null;
   #headerActions = null;
@@ -32,6 +35,11 @@ export default class HeaderPresenter {
   #hasTracks = false;
   #canUndo = false;
   #canRedo = false;
+  #isDirty = false;
+  /** Leaving with changes not saved: the browser asks first (Save stays manual, ADR 008) */
+  #confirmLeave = event => {
+    if (unsaved()) event.preventDefault();
+  };
   #hasBackup = false;
 
   /**
@@ -88,7 +96,10 @@ export default class HeaderPresenter {
     const hasClips = current => Object.keys(current.clips).length > 0;
 
     const showAdvanced = ({ advanced }) => this.#headerActions?.setState({ advanced });
-    this.#unsubscribeAdvanced = uiStore.subscribe(showAdvanced);
+    this.#unsubscribeAdvanced = uiStore.subscribe(state => {
+      showAdvanced(state);
+      this.#followUnsaved();
+    });
     showAdvanced(uiStore.getState());
 
     // A project deleted from the storage manager leaves the list
@@ -105,12 +116,23 @@ export default class HeaderPresenter {
         this.#canRedo = canRedo;
         this.#syncUIState();
       }
+      this.#followUnsaved();
     });
+    window.addEventListener('beforeunload', this.#confirmLeave);
 
     // Initial state
     this.#hasTracks = hasClips(projectStore.getProject());
     this.#canUndo = projectStore.canUndo();
     this.#canRedo = projectStore.canRedo();
+    this.#isDirty = unsaved();
+  }
+
+  /** Save shows whether anything is not saved: the project's changes or the Inspector's draft */
+  #followUnsaved() {
+    const isDirty = unsaved();
+    if (isDirty === this.#isDirty) return;
+    this.#isDirty = isDirty;
+    this.#syncUIState();
   }
 
   async #loadProjects() {
@@ -218,6 +240,7 @@ export default class HeaderPresenter {
 
     if (result.success) {
       this.#hasBackup = true;
+      this.#isDirty = unsaved();
       const project = this.#projects.find(project => project.uuid === this.#currentUuid);
       if (project) project.hasLocalState = true;
       uiStore.actions.pushToast({
@@ -274,7 +297,8 @@ export default class HeaderPresenter {
       hasTracks: this.#hasTracks,
       hasBackup: this.#hasBackup,
       canUndo: this.#canUndo,
-      canRedo: this.#canRedo
+      canRedo: this.#canRedo,
+      isDirty: this.#isDirty
     });
   }
 
@@ -286,6 +310,7 @@ export default class HeaderPresenter {
   }
 
   destroy() {
+    window.removeEventListener('beforeunload', this.#confirmLeave);
     this.#unsubscribeTimeline?.();
     this.#unsubscribeProjects?.();
     this.#unsubscribeAdvanced?.();

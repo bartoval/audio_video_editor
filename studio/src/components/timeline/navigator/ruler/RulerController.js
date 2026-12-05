@@ -91,6 +91,11 @@ export default class RulerController {
     this.#scrubberView.resize();
   }
 
+  /** The width the timeline shows, px: the zoom's limits follow it */
+  getViewportWidth() {
+    return this.#rulerView.getWidth();
+  }
+
   /** @param {number} scale - seconds per pixel; ScaleManager keeps it within its limits */
   zoomContinuous(scale) {
     if (this.getDuration() > 0) {

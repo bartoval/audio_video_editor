@@ -1,4 +1,5 @@
 // @ts-check
+import { toMegabytes } from '../lib/utils/format';
 
 /**
  * Long jobs that run while the tab is open: stem separation, scene detection. Each shows its
@@ -12,6 +13,8 @@
  * @property {JobType} type
  * @property {string} target - what it works on: the library audio (stems), the project (scenes)
  * @property {number} progress - 0 to 1
+ * @property {{ received: number, total: number }} [download] - bytes of what it downloads before
+ *   its work (the stems' model), while it does
  */
 
 /** @type {Map<string, TrackedJob>} */
@@ -47,15 +50,31 @@ export const track = (jobId, { type, target }, { onCancel }) => {
 };
 
 /**
- * A job's progress, in whole percents: finer steps would redraw its bar for nothing
+ * A job's progress, in whole percents: finer steps would redraw its bar for nothing. Its
+ * download, if any, is over.
  * @param {string} jobId
  * @param {number} progress 0 to 1
  */
 export const setProgress = (jobId, progress) => {
   const job = jobs.get(jobId);
   const rounded = Math.round(progress * 100) / 100;
-  if (!job || rounded === job.progress) return;
-  jobs.set(jobId, { ...job, progress: rounded });
+  if (!job || (rounded === job.progress && !job.download)) return;
+  jobs.set(jobId, { ...job, progress: rounded, download: undefined });
+  notify();
+};
+
+/**
+ * What a job downloads before its work, in whole megabytes: finer steps would redraw its bar
+ * for nothing
+ * @param {string} jobId
+ * @param {number} received
+ * @param {number} total
+ */
+export const setDownload = (jobId, received, total) => {
+  const job = jobs.get(jobId);
+  if (!job || (job.download && toMegabytes(job.download.received) === toMegabytes(received)))
+    return;
+  jobs.set(jobId, { ...job, download: { received, total } });
   notify();
 };
 

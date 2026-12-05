@@ -68,7 +68,7 @@
     <!-- Header: project selector, then the actions -->
     <header class="studio-header level"></header>
 
-    <!-- Side column: the video (Video projects), then the library and the Inspector -->
+    <!-- Side column: the video (Video projects), its transport, then the library and the Inspector -->
     <section class="studio-workspace" aria-label="Workspace">
 
         <!-- The video, over the library -->
@@ -76,6 +76,9 @@
             <h2 id="preview-title" class="visually-hidden">Video</h2>
             <!-- Video component injected here -->
         </section>
+
+        <!-- The transport, under what it plays: the Player component injected here -->
+        <div class="studio-transport"></div>
 
         <!-- Library and Inspector -->
         <aside class="studio-library surface surface--window" aria-label="Audio library" aria-labelledby="library-title">
@@ -85,10 +88,10 @@
 
     </section>
 
-    <!-- Timeline, with the transport bar over it -->
+    <!-- Timeline, the whole height beside the side column -->
     <section class="studio-timeline" aria-label="Timeline" aria-labelledby="timeline-title">
         <h2 id="timeline-title" class="visually-hidden">Timeline</h2>
-        <!-- Player and timeline components injected here -->
+        <!-- Timeline component injected here -->
     </section>
 
     <!-- Status Bar -->

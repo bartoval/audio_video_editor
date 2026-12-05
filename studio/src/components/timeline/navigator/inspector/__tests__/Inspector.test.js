@@ -5,7 +5,7 @@ import * as EventService from '../../../../../services/EventService';
 import { EVENT, LABEL } from '../../../../../config/constants';
 import { project } from '../../../../../project';
 import audioEngine from '../../../../../services/audioEngine';
-import { playbackStore } from '../../../../../store';
+import { playbackStore, uiStore } from '../../../../../store';
 import { createEq } from '../../../../../project/eq';
 import { createClip } from '../../../../../project/model';
 import { COMPRESSOR_FIELDS, createCompressor, createGate } from '../../../../../project/dynamics';
@@ -382,6 +382,16 @@ describe('Inspector', () => {
       expect(sent()).toEqual([{ type: 'clip.setPitch', clipId: 'clip-1', pitch: 5 }]);
       expect(mockZone.revert).toHaveBeenCalled();
       expect(canApply()).toBe(false);
+    });
+
+    it('tells the app while its draft has changes not applied: they are not saved either', () => {
+      expect(uiStore.getState().inspectorDraft).toBe(false);
+
+      fireEvent.change(document.querySelector('[data-ref="pan"]'), { target: { value: '-50' } });
+      expect(uiStore.getState().inspectorDraft).toBe(true);
+
+      apply();
+      expect(uiStore.getState().inspectorDraft).toBe(false);
     });
 
     it('keeps every change of the draft in one undo step', () => {

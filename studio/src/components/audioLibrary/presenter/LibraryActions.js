@@ -6,6 +6,9 @@ import ErrorHandler from '../../../services/ErrorHandler';
 import { uiStore } from '../../../store';
 import { ERROR_CONTEXT, LABEL } from '../../../config/constants';
 
+/** A library audio as the timeline takes it */
+const toTrack = item => ({ id: item.id, label: item.name, duration: item.duration / 1000 });
+
 export default class LibraryActions {
   #model = null;
   #view = null;
@@ -44,7 +47,8 @@ export default class LibraryActions {
   toggleSelection(id) {
     this.#model.toggleSelection(id);
     this.#updateSelection();
-    this.#view?.updateItemSelection(id, this.#model.isSelected(id));
+    // A song's stems go with it
+    this.#view?.refreshVisibleSelections(this.#model.getSelectedIds());
   }
 
   async confirmDeleteItem(id, name) {
@@ -81,16 +85,12 @@ export default class LibraryActions {
     const currentPlayingId = this.#playback?.getCurrentPlayingId();
     const results = await this.#model.deleteSelected();
 
-    results.forEach(({ id, success }) => {
-      if (success) {
-        if (currentPlayingId === id) {
-          this.#playback?.stop();
-        }
+    if (results.some(({ id, success }) => success && id === currentPlayingId)) {
+      this.#playback?.stop();
+    }
 
-        this.#view?.removeItem(id);
-      }
-    });
-
+    // Drawn again: a song's stems button counts what is left, its last stem takes it along
+    this.#view?.setItems(this.#model.getItems());
     this.#updateSelection();
     this.#checkEmptyState();
   }
@@ -102,7 +102,7 @@ export default class LibraryActions {
       }
 
       await this.#model.deleteItem(id);
-      this.#view?.removeItem(id);
+      this.#view?.setItems(this.#model.getItems());
       this.#updateSelection();
       this.#checkEmptyState();
     } catch (error) {
@@ -149,15 +149,7 @@ export default class LibraryActions {
       return;
     }
 
-    const tracks = selectedIds.map(id => {
-      const item = this.#model.getItemById(id);
-
-      return {
-        id: item.id,
-        label: item.name,
-        duration: item.duration / 1000
-      };
-    });
+    const tracks = selectedIds.map(id => toTrack(this.#model.getItemById(id)));
 
     this.#onAddToTimeline?.(tracks);
     this.#model.deselectAll();
@@ -165,34 +157,16 @@ export default class LibraryActions {
     this.#view?.refreshVisibleSelections(this.#model.getSelectedIds());
   }
 
-  addSingleToTimeline(id) {
-    const item = this.#model.getItemById(id);
-
-    if (!item) {
-      return;
-    }
-
-    const track = {
-      id: item.id,
-      label: item.name,
-      duration: item.duration / 1000
-    };
-
-    this.#onAddToTimeline?.([track]);
+  getSelectedTracks() {
+    return this.#model.getSelectedIds().map(id => toTrack(this.#model.getItemById(id)));
   }
 
-  getSelectedTracks() {
-    const selectedIds = this.#model.getSelectedIds();
-
-    return selectedIds.map(id => {
-      const item = this.#model.getItemById(id);
-
-      return {
-        id: item.id,
-        label: item.name,
-        duration: item.duration / 1000
-      };
-    });
+  /**
+   * A song made into stems as the timeline takes it: its stems
+   * @param {string} id
+   */
+  getStemTracks(id) {
+    return this.#model.stemsOf(id).map(toTrack);
   }
 
   updateSelection() {

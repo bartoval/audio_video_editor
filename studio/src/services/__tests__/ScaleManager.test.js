@@ -14,6 +14,40 @@ describe('ScaleManager', () => {
     scaleManager.reset();
   });
 
+  describe('setViewportWidth', () => {
+    const init = () =>
+      scaleManager.init({ duration: 60, availableScales: [0.01, 0.02, 0.05], viewportWidth: 1000 });
+
+    it('keeps a whole timeline in view when the lanes change width', () => {
+      init();
+      scaleManager.setScale(scaleManager.getLimits().max);
+      expect(scaleManager.getScale()).toBeCloseTo(0.06);
+
+      expect(scaleManager.setViewportWidth(600)).toBe(true);
+      expect(scaleManager.getScale()).toBeCloseTo(0.1);
+      expect(scaleManager.getLimits().max).toBeCloseTo(0.1);
+
+      scaleManager.setViewportWidth(1500);
+      expect(scaleManager.getScale()).toBeCloseTo(0.04);
+    });
+
+    it('keeps a zoom in, within the new limits, and does nothing for the same width', () => {
+      init();
+      scaleManager.setScale(0.02);
+
+      expect(scaleManager.setViewportWidth(1000)).toBe(false);
+      scaleManager.setViewportWidth(600);
+      expect(scaleManager.getScale()).toBeCloseTo(0.02);
+      // Wider, the whole timeline needs less than 0.02 s per pixel: the scale is clamped to it
+      scaleManager.setViewportWidth(4000);
+      expect(scaleManager.getScale()).toBeCloseTo(0.015);
+    });
+
+    it('waits for the timeline to have a length', () => {
+      expect(scaleManager.setViewportWidth(800)).toBe(false);
+    });
+  });
+
   // ============================================================================
   // Initialization
   // ============================================================================

@@ -150,6 +150,8 @@ const template = () => `
         <div data-ref="waveformContainer" class="inspector-waveform-container surface surface--well surface--tinted"></div>
       </div>
       <!-- The clip and where it goes, at hand; then its effects, in the order the sound goes through -->
+      <!-- Clip over Output: one column beside the effects when the Inspector is wide -->
+      <div class="inspector-column">
       <section class="inspector-section inspector-section--clip surface surface--card" aria-labelledby="inspector-clip-heading">
         <h2 class="inspector-heading" id="inspector-clip-heading">${LABEL.INSPECTOR_CLIP}</h2>
         ${faderRow(CLIP_FIELDS.pitch)}
@@ -175,6 +177,7 @@ const template = () => `
           <span data-ref="levelValue" class="setting__value"></span>
         </div>
       </section>
+      </div>
       <section class="inspector-section inspector-section--effects surface surface--card" aria-labelledby="inspector-effects-heading">
         <div class="inspector-heading-row">
           <h2 class="inspector-heading" id="inspector-effects-heading">${LABEL.INSPECTOR_EFFECTS}</h2>

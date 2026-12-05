@@ -69,8 +69,10 @@
   cursor: pointer;
 }
 
-/* Player panel: a bar of controls over the timeline, a window of its own, compact */
+/* Player panel: the transport under what it plays, a window of its own, compact; its bar follows
+   its own width (transport.css) */
 .player-panel {
+  container: player / inline-size;
   flex-shrink: 0;
   width: 100%;
   padding: var(--space-2) var(--space-3);

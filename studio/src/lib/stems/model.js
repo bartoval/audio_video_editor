@@ -1,23 +1,26 @@
 // @ts-check
 /**
- * The SCNet weights on this device (ADR 010, section 6): downloaded once from where they are
+ * The models on this device (ADR 010, section 6; ADR 026): downloaded once from where they are
  * published, checked against their SHA-256, and kept in the origin private file system (OPFS).
  * A file that is incomplete or does not match is never used.
  */
 import manifest, { SHA256 } from './scnet-large.manifest';
 
-/**
- * @typedef {{ name: string, bytes: number, sha256: string,
- *   manifest: import('./weights').WeightsManifest }} Model
- * @typedef {{ manifest: import('./weights').WeightsManifest, weights: ArrayBuffer }} LoadedModel
- */
+/** @typedef {{ name: string, bytes: number, sha256: string }} Model */
 
-/** The model the app uses: fp16 weights (ADR 011, section 7). */
+/** The GPU's model: SCNet-large, fp16 weights (ADR 011, section 7), with their manifest. */
 export const SCNET_LARGE = Object.freeze({
   name: 'scnet-large-f16-v1',
   bytes: manifest.bytes,
   sha256: SHA256,
   manifest
+});
+
+/** The CPU's model: HT Demucs v4 exported to ONNX, smank/htdemucs-onnx (ADR 026). */
+export const HTDEMUCS = Object.freeze({
+  name: 'htdemucs-v4-onnx',
+  bytes: 304321552,
+  sha256: 'd2b401f322558cd57d67a752ed7be3fa55178a0626011eda8ac7bb74e17280c0'
 });
 
 const FOLDER = 'models';
@@ -51,9 +54,18 @@ async function readStored(model) {
   }
 }
 
-/** Whether the weights are already on this device (no download needed). @param {Model} [model] */
+/**
+ * Whether the weights are already on this device (no download needed), told by their size
+ * without reading them: loadModel() checks them and downloads them again if they do not match.
+ * @param {Model} [model]
+ */
 export async function isModelStored(model = SCNET_LARGE) {
-  return (await readStored(model)) !== null;
+  try {
+    const handle = await (await folder(false)).getFileHandle(model.name);
+    return (await handle.getFile()).size === model.bytes;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -61,11 +73,11 @@ export async function isModelStored(model = SCNET_LARGE) {
  * @param {string} url
  * @param {{ model?: Model, onProgress?: (received: number, total: number) => void,
  *   signal?: AbortSignal }} [options]
- * @returns {Promise<LoadedModel>}
+ * @returns {Promise<ArrayBuffer>}
  */
 export async function loadModel(url, { model = SCNET_LARGE, onProgress, signal } = {}) {
   const stored = await readStored(model);
-  if (stored) return { manifest: model.manifest, weights: stored };
+  if (stored) return stored;
 
   const response = await fetch(url, { signal });
   if (!response.ok || !response.body) throw new Error(`Model download failed: ${response.status}`);
@@ -89,7 +101,7 @@ export async function loadModel(url, { model = SCNET_LARGE, onProgress, signal }
   const writable = await handle.createWritable();
   await writable.write(data);
   await writable.close();
-  return { manifest: model.manifest, weights: data.buffer };
+  return data.buffer;
 }
 
 /** Removes the stored weights, e.g. to free space. @param {Model} [model] */

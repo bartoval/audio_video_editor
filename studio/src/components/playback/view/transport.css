@@ -50,8 +50,8 @@
   margin: 0 var(--space-1);
 }
 
-/* Too narrow for the timecode beside the buttons: one over the other */
-@media (max-width: 1100px) {
+/* Too narrow for the timecode beside the buttons (the side column): one over the other */
+@container player (max-width: 620px) {
   .transport-controls {
     grid-template-columns: 1fr;
     justify-items: center;
@@ -64,6 +64,7 @@
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }

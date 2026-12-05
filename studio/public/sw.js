@@ -1,8 +1,7 @@
 /**
  * Service Worker - keeps the app shell available offline
  *
- * Projects and media live in IndexedDB, so API requests always go to the
- * network. Only the app itself is cached:
+ * Projects and media live in IndexedDB. Only the app itself is cached:
  * - Static assets, workers and WASM: cache-first
  * - Navigation: network-first, falling back to the cached index.html
  */
@@ -65,7 +64,6 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
 
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(handleNavigation(request));

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   formatBytes,
+  toMegabytes,
   formatSampleRate,
   formatBitrate,
   formatTime,
@@ -20,6 +21,12 @@ describe('format utilities', () => {
       expect(formatBytes(1536)).toBe('1.5 KB');
       expect(formatBytes(1048576)).toBe('1.0 MB');
       expect(formatBytes(1073741824)).toBe('1.00 GB');
+    });
+
+    it('rounds to whole megabytes, counted as formatBytes counts them', () => {
+      expect(toMegabytes(304321552)).toBe(290);
+      expect(toMegabytes(81209856)).toBe(77);
+      expect(toMegabytes(0)).toBe(0);
     });
 
     it('returns empty string for falsy values', () => {

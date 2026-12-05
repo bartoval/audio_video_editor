@@ -39,8 +39,7 @@ const bytes = Uint8Array.from({ length: 5000 }, (_, index) => index % 251);
 const model = {
   name: 'test-model',
   bytes: bytes.length,
-  sha256: createHash('sha256').update(bytes).digest('hex'),
-  manifest: { align: 256, bytes: bytes.length, tensors: {} }
+  sha256: createHash('sha256').update(bytes).digest('hex')
 };
 
 /** A response that streams `data` in small pieces. */
@@ -77,12 +76,12 @@ describe('model', () => {
       model,
       onProgress: received => progress.push(received)
     });
-    expect(new Uint8Array(first.weights)).toEqual(bytes);
+    expect(new Uint8Array(first)).toEqual(bytes);
     expect(progress.at(-1)).toBe(bytes.length);
     expect(await isModelStored(model)).toBe(true);
 
     const second = await loadModel('/weights.bin', { model });
-    expect(new Uint8Array(second.weights)).toEqual(bytes);
+    expect(new Uint8Array(second)).toEqual(bytes);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -102,9 +101,16 @@ describe('model', () => {
   it('downloads again when the stored file was damaged', async () => {
     await loadModel('/weights.bin', { model });
     storage.folders.get('models').get('test-model')[0] ^= 1;
-    expect(await isModelStored(model)).toBe(false);
-    await loadModel('/weights.bin', { model });
+    const loaded = await loadModel('/weights.bin', { model });
+    expect(new Uint8Array(loaded)).toEqual(bytes);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells a stored model by its size, without reading it', async () => {
+    await loadModel('/weights.bin', { model });
+    const files = storage.folders.get('models');
+    files.set('test-model', files.get('test-model').slice(0, 4000));
+    expect(await isModelStored(model)).toBe(false);
   });
 
   it('removes the stored weights', async () => {

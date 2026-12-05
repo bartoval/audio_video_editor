@@ -12,29 +12,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test-server:
-    name: Go Server Tests
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
-
-      - name: Install native dependencies
-        run: sudo apt-get update && sudo apt-get install -y g++ ffmpeg
-
-      - name: Run tests and vet
-        working-directory: server
-        run: |
-          go test -race ./...
-          go vet ./...
-
   test-studio:
     name: Studio Tests
     runs-on: ubuntu-latest
@@ -162,7 +139,7 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
-    needs: [test-server, test-studio, test-studio-browser, wasm-modules]
+    needs: [test-studio, test-studio-browser, wasm-modules]
 
     steps:
       - name: Checkout repository

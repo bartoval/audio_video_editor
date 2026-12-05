@@ -15,29 +15,13 @@ const GPU_STATES = {
 /** Free space below this share of the quota is running out */
 const LOW_SPACE = 0.1;
 
-/**
- * @param {HTMLElement} $parent
- * @param {{ showAgent?: boolean }} [options] - showAgent: the switch that lets an agent in
- */
-export function createStatusBarView($parent, { showAgent = false } = {}) {
-  let $agentCheckbox = null;
-  let $agentLabel = null;
-
+/** @param {HTMLElement} $parent */
+export function createStatusBarView($parent) {
   let handlers = {};
 
   const $el = createElement('div', {
     className: 'studio-statusbar',
     html: `
-      <div class="statusbar-left">
-        ${
-          showAgent
-            ? `<label class="statusbar-toggle" data-tooltip="${LABEL.AGENT_HINT}">
-                <input type="checkbox" class="switch" data-ref="agent-toggle">
-                <span data-ref="agent-label">${LABEL.AGENT}</span>
-              </label>`
-            : ''
-        }
-      </div>
       <div class="statusbar-right">
         <span class="statusbar-warning" data-ref="behind" data-tooltip="${LABEL.PLAYBACK_BEHIND_HINT}" hidden>
           ${icon('exclamation-triangle')}
@@ -56,9 +40,6 @@ export function createStatusBarView($parent, { showAgent = false } = {}) {
     `,
     parent: $parent
   });
-
-  $agentCheckbox = $el.querySelector('[data-ref="agent-toggle"]');
-  $agentLabel = $el.querySelector('[data-ref="agent-label"]');
 
   const $storage = $el.querySelector('[data-ref="storage"]');
   const $storageWarning = $el.querySelector('[data-ref="storage-warning"]');
@@ -96,30 +77,21 @@ export function createStatusBarView($parent, { showAgent = false } = {}) {
     hover: true
   });
 
-  const handleAgentChange = event => {
-    handlers.onAgentToggle?.(event.target.checked);
-  };
-
-  $agentCheckbox?.addEventListener('change', handleAgentChange);
-
   /** @param {import('../../../services/GpuStatus').GpuStatus | null} gpu */
   const renderGpu = gpu => {
     $gpu.hidden = !gpu;
     if (!gpu) return;
 
     const { text, detail } = GPU_STATES[gpu.webgpu];
-    // Information, not a warning: a GPU off matters only for stems, which say so when asked
-    $gpuIcon.innerHTML = icon(gpu.webgpu === 'on' ? 'check-circle' : 'info-circle');
+    // Without WebGPU the app works, slower: stems run on the CPU
+    const isOn = gpu.webgpu === 'on';
+    $gpu.classList.toggle('is-warning', !isOn);
+    $gpuIcon.innerHTML = icon(isOn ? 'check-circle' : 'exclamation-triangle');
     $gpuText.textContent = text;
-    const decode =
-      { hardware: LABEL.GPU_DECODE_HARDWARE, software: LABEL.GPU_DECODE_SOFTWARE }[
-        gpu.videoDecode
-      ] ?? '';
     gpuPopover.el.innerHTML = `
       <h3 class="statusbar-popover__title">${LABEL.GPU_DETAILS}</h3>
       <p>${escapeHtml(gpu.adapter ? `${detail}: ${gpu.adapter}.` : `${detail}.`)}</p>
-      ${gpu.webgpu === 'on' ? '' : `<p>${LABEL.GPU_STEMS}</p>`}
-      ${decode ? `<p>${decode}</p>` : ''}
+      ${isOn ? '' : `<p>${LABEL.GPU_STEMS}</p>`}
     `;
     gpuPopover.position();
   };
@@ -132,16 +104,6 @@ export function createStatusBarView($parent, { showAgent = false } = {}) {
     },
 
     setState(state) {
-      if (state.agent !== undefined && $agentCheckbox) {
-        $agentCheckbox.checked = state.agent !== 'off';
-        $agentLabel.textContent =
-          state.agent === 'connected'
-            ? LABEL.AGENT_CONNECTED
-            : state.agent === 'connecting'
-              ? LABEL.AGENT_CONNECTING
-              : LABEL.AGENT;
-      }
-
       if (state.storage !== undefined) {
         const storage = state.storage;
         $storage.hidden = !storage;
@@ -186,7 +148,6 @@ export function createStatusBarView($parent, { showAgent = false } = {}) {
     },
 
     destroy() {
-      $agentCheckbox?.removeEventListener('change', handleAgentChange);
       storagePopover.destroy();
       gpuPopover.destroy();
       $el.remove();
