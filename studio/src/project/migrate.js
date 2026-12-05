@@ -5,15 +5,15 @@
  * timeline clips the app saved until now (`tracks`), with `markers`; version 2 is the project
  * document with pan played by a PannerNode, version 3 by a StereoPannerNode; version 4 adds edge
  * fades, on for every project saved before (ADR 015); version 5 the clips' dynamics slots, empty
- * in every project saved before (ADR 017).
+ * in every project saved before (ADR 017); version 6 their automation, none before (ADR 027).
  * @typedef {import('./model').Project} Project
  * @typedef {import('./model').Clip} Clip
  */
 import { DEFAULT_FADE_CURVE, fadesFromVolumeData, fitFades } from './fades';
 import { createProject, fitStretch, newId, PROJECT_VERSION } from './model';
 
-/** A clip's effect slots in a project saved before they existed */
-const EMPTY_SLOTS = { eq: null, gate: null, compressor: null, deesser: null };
+/** A clip's effect slots and automation in a project saved before they existed */
+const EMPTY_SLOTS = { eq: null, gate: null, compressor: null, deesser: null, automation: {} };
 
 /**
  * A pan saved before version 3, which a PannerNode played at the position (x, 0, 1 − |x|):
@@ -95,7 +95,7 @@ const savedMarkers = (markers = []) =>
     .sort((a, b) => a.time - b.time);
 
 /**
- * @param {Record<string, any>} saved - the project as saved: version 1 to 5
+ * @param {Record<string, any>} saved - the project as saved: version 1 to 6
  * @param {{ video?: Project['video'] }} [facts] - what the loader knows about the video
  * @returns {{ project: Project }} - stored renders of version 1 (derivedId) are not kept:
  *   renders are a cache under ids of their own, made again when first played
@@ -108,8 +108,8 @@ export function migrateProject(saved = {}, { video } = {}) {
     // Saved while markers were still kept beside the document
     const markers = document.markers?.length ? document.markers : savedMarkers(saved.markers);
 
-    // Clips saved before clips had an EQ (ADR 014) or dynamics (ADR 017) have none; before
-    // version 3 their pan was played by a PannerNode
+    // Clips saved before clips had an EQ (ADR 014), dynamics (ADR 017) or automation (ADR 027)
+    // have none; before version 3 their pan was played by a PannerNode
     const clips = Object.fromEntries(
       Object.entries(document.clips ?? {}).map(([id, clip]) => [
         id,

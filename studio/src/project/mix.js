@@ -2,6 +2,7 @@
 
 import { renderId } from '../lib/audio/renderId';
 import { clipDuration } from './selectors';
+import { sourceToClip } from './automation';
 
 /**
  * The mix (ADR 015): a plain description of what to play, made from the project. The audio
@@ -46,7 +47,11 @@ import { clipDuration } from './selectors';
  * @property {boolean} muted
  * @property {{ in: number, out: number, inCurve: FadeCurve, outCurve: FadeCurve }} fades
  * @property {Insert[]} inserts - gate, EQ, compressor (or compressor, EQ), de-esser: those that
- *   are set and on, and the EQ whenever it is set
+ *   are set and on (or whose switch is automated), and the EQ whenever it is set
+ * @property {Record<string, Array<[number, number]>>} automation - lanes by parameter (ADR 027),
+ *   their points in clip seconds: [seconds from the clip's start, offset from the clip's value in
+ *   the parameter's scale (a switch: 0 or 1)]. The mixer resolves the values from them with its
+ *   own math, the same bits in every runtime.
  * @property {string} output - a bus id
  */
 
@@ -93,11 +98,14 @@ export const insertOf = (clip, type) =>
  * @param {Clip} clip
  * @returns {Insert[]}
  */
-const insertsOf = ({ gate, eq, compressor, deesser }) => {
+const insertsOf = ({ gate, eq, compressor, deesser, automation = {} }) => {
   /** @type {Insert[]} */
   const inserts = [];
-  const compressing = compressor?.on ? compressor : null;
-  if (gate?.on) inserts.push({ id: 'gate', type: 'gate', params: gate });
+  // A slot whose switch is automated plays all the time: its lane turns it on and off
+  const plays = (/** @type {{ on: boolean } | null} */ slot, /** @type {string} */ name) =>
+    Boolean(slot && (slot.on || automation[`${name}.on`]));
+  const compressing = plays(compressor, 'compressor') ? compressor : null;
+  if (gate && plays(gate, 'gate')) inserts.push({ id: 'gate', type: 'gate', params: gate });
   if (compressing?.place === 'beforeEq') {
     inserts.push({ id: 'compressor', type: 'compressor', params: compressing });
   }
@@ -105,9 +113,25 @@ const insertsOf = ({ gate, eq, compressor, deesser }) => {
   if (compressing && compressing.place !== 'beforeEq') {
     inserts.push({ id: 'compressor', type: 'compressor', params: compressing });
   }
-  if (deesser?.on) inserts.push({ id: 'deesser', type: 'deesser', params: deesser });
+  if (deesser && plays(deesser, 'deesser')) {
+    inserts.push({ id: 'deesser', type: 'deesser', params: deesser });
+  }
   return inserts;
 };
+
+/**
+ * A clip's lanes in clip seconds
+ * @param {Clip} clip
+ */
+const lanesOf = clip =>
+  Object.fromEntries(
+    Object.entries(clip.automation ?? {}).map(([param, lane]) => [
+      param,
+      lane.map(
+        ([time, offset]) => /** @type {[number, number]} */ ([sourceToClip(clip, time), offset])
+      )
+    ])
+  );
 
 export const MASTER = 'master';
 
@@ -156,6 +180,7 @@ export function clipMix(clip) {
         outCurve: clip.fadeOutCurve
       },
       inserts: insertsOf(clip),
+      automation: lanesOf(clip),
       output: MASTER
     }
   };

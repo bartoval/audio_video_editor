@@ -6,6 +6,14 @@
  * @typedef {import('./model').Clip} Clip
  */
 
+export {
+  automationAt,
+  clipToSource,
+  sourceToClip,
+  sourceToTimeline,
+  timelineToSource
+} from './automation';
+
 /**
  * Length of a clip on the timeline: its region times its stretch
  * @param {Clip} clip

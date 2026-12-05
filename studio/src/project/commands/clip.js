@@ -23,6 +23,21 @@ import {
   invalidGate
 } from '../dynamics';
 import { createClip, fitStretch, isFadeCurve, isFiniteNumber, LIMITS, newId } from '../model';
+import {
+  AUTOMATABLE,
+  AUTOMATION_PARAMS,
+  MAX_POINTS,
+  RANGE_RAMP,
+  baseOf,
+  cleanLane,
+  invalidAutomation,
+  invalidLane,
+  missingSlot,
+  offsetOf,
+  timelineToSource,
+  withoutLanes,
+  writeRange
+} from '../automation';
 import { clipDuration, clipEnd, isRowFree, rowIndex } from '../selectors';
 import { dropClip, hasRow, missingClip, putClip } from './helpers';
 import { boolean, list, number, object, oneOf, string } from './schema';
@@ -106,6 +121,107 @@ const COMPRESSOR = slot('compressor', COMPRESSOR_FIELDS, {
 });
 const DEESSER = slot('de-esser', DEESSER_FIELDS);
 
+const PARAM = oneOf(
+  "what to automate: gain, pan, a slot's switch (gate.on) or one of its numbers (gate.threshold)",
+  AUTOMATION_PARAMS
+);
+const LANE = {
+  anyOf: [
+    {
+      ...list(`the lane's points, in order of time, at most ${MAX_POINTS}`, {
+        type: 'array',
+        items: { type: 'number' },
+        minItems: 2,
+        maxItems: 2,
+        description:
+          "[seconds of the library audio, offset from the clip's value: dB for gain, octaves for the de-esser's frequency, the field's own unit otherwise; a switch: 0 off or 1 on]"
+      }),
+      minItems: 1,
+      maxItems: MAX_POINTS
+    },
+    { type: 'null' }
+  ],
+  description: 'the lane, or null to remove it'
+};
+const PARAM_VALUES = description => ({
+  type: 'object',
+  description,
+  propertyNames: { enum: AUTOMATION_PARAMS },
+  additionalProperties: { anyOf: [{ type: 'number' }, { type: 'boolean' }] }
+});
+
+/**
+ * The lanes a range writes: for each parameter, the value wanted inside (`fields`) or the
+ * deviation (`offsets`), as a plateau between `range`'s edges on the clip, or why it cannot be
+ * @param {Clip} clip
+ * @param {Command} command
+ * @returns {{ lanes: Record<string, import('../automation').Lane | null> } | { error: string }}
+ */
+const rangeLanes = (clip, { range, fields = {}, offsets = {} }) => {
+  if (
+    !range ||
+    !isFiniteNumber(range.start) ||
+    !isFiniteNumber(range.end) ||
+    range.end <= range.start
+  )
+    return { error: 'range must be { start, end }, timeline seconds, start before end' };
+  const start = Math.max(range.start, clip.start);
+  const end = Math.min(range.end, clipEnd(clip));
+  if (end <= start) return { error: 'The range does not cross the clip' };
+  if (!fields || typeof fields !== 'object' || !offsets || typeof offsets !== 'object')
+    return { error: 'fields and offsets must be objects' };
+  const params = [...new Set([...Object.keys(fields), ...Object.keys(offsets)])];
+  if (params.length === 0) return { error: 'Give fields or offsets: what changes in the range' };
+
+  const source = { start: timelineToSource(clip, start), end: timelineToSource(clip, end) };
+  const ramp = RANGE_RAMP / clip.stretch;
+  /** @type {Record<string, import('../automation').Lane | null>} */
+  const lanes = {};
+  for (const param of params) {
+    const automatable = AUTOMATABLE[param];
+    if (!automatable) return { error: `${param} cannot be automated` };
+    if (param in fields && param in offsets)
+      return { error: `${param}: give a field or an offset, not both` };
+    const missing = missingSlot(clip, param);
+    if (missing) return { error: missing };
+    const base = /** @type {number} */ (baseOf(clip, param));
+    const { kind, scale, min, max, unit } = automatable;
+    let value;
+    if (kind === 'switch') {
+      if (param in offsets || typeof fields[param] !== 'boolean')
+        return { error: `${param} is a switch: give fields.${param}, true or false` };
+      value = fields[param] ? 1 : 0;
+    } else if (param in offsets) {
+      value = offsets[param];
+      if (!isFiniteNumber(value)) return { error: `offsets.${param} must be a number` };
+    } else {
+      const wanted = fields[param];
+      if (!isFiniteNumber(wanted) || wanted < min || wanted > max)
+        return { error: `fields.${param} must be ${min} to ${max} ${unit}`.trim() };
+      value = offsetOf(base, wanted, scale);
+      if (value === null)
+        return { error: `${param}: the clip's value is 0, no offset gives another` };
+    }
+    const lane = writeRange(clip.automation?.[param], source, value, {
+      kind,
+      neutral: kind === 'switch' ? base : 0,
+      ramp
+    });
+    if (lane && lane.length > MAX_POINTS)
+      return { error: `${param}: at most ${MAX_POINTS} points` };
+    lanes[param] = lane;
+  }
+  return { lanes };
+};
+
+/**
+ * A slot emptied takes its lanes with it
+ * @param {Clip} clip
+ * @param {'eq' | 'gate' | 'compressor' | 'deesser'} owner
+ */
+const dropLanesOf = (clip, owner) =>
+  withoutLanes(clip.automation ?? {}, param => AUTOMATABLE[param].owner === owner);
+
 const EDGE = 0.001;
 
 /**
@@ -151,6 +267,7 @@ const invalidClip = (project, clip) => {
     invalidPan(clip.pan) ??
     (typeof clip.muted === 'boolean' ? null : 'muted must be true or false') ??
     invalidFades(clip) ??
+    invalidAutomation(clip) ??
     (clip.eq == null ? null : invalidEq(clip.eq)) ??
     (clip.gate == null ? null : invalidGate(clip.gate)) ??
     (clip.compressor == null ? null : invalidCompressor(clip.compressor)) ??
@@ -244,7 +361,7 @@ const replaceWithPieces = (project, clip, pieces) => {
  * A command that sets some fields of a clip; undone by restoring the clip as it was
  * @param {string} description
  * @param {Record<string, import('./schema').JsonSchema>} properties - arguments besides the clip id
- * @param {(command: Command) => string | null} invalid
+ * @param {(command: Command, clip: Clip) => string | null} invalid
  * @param {(clip: Clip, command: Command) => Clip} change
  * @returns {CommandDef}
  */
@@ -257,7 +374,8 @@ const clipSetter = (
 ) => ({
   description,
   schema: object({ clipId: CLIP_ID, ...properties }, ['clipId', ...required]),
-  validate: (project, command) => missingClip(project, command) ?? invalid(command),
+  validate: (project, command) =>
+    missingClip(project, command) ?? invalid(command, project.clips[command.clipId]),
   apply: (project, command) => {
     const clip = project.clips[command.clipId];
 
@@ -296,7 +414,12 @@ export const clipCommands = {
           eq: { ...EQ, description: 'optional: its EQ' },
           gate: { ...GATE, description: 'optional: its gate' },
           compressor: { ...COMPRESSOR, description: 'optional: its compressor' },
-          deesser: { ...DEESSER, description: 'optional: its de-esser' }
+          deesser: { ...DEESSER, description: 'optional: its de-esser' },
+          automation: {
+            type: 'object',
+            description: 'optional: its lanes, by parameter (clip.setAutomation)',
+            propertyNames: { enum: AUTOMATION_PARAMS }
+          }
         },
         ['rowId', 'audioId', 'source', 'start']
       )
@@ -606,28 +729,79 @@ export const clipCommands = {
     "Set a clip's EQ, or remove it with eq: null",
     { eq: EQ },
     ({ eq }) => (eq === null ? null : invalidEq(eq)),
-    (clip, { eq }) => ({ ...clip, eq: eq ? cleanEq(eq) : null })
+    (clip, { eq }) =>
+      eq ? { ...clip, eq: cleanEq(eq) } : { ...clip, eq: null, automation: dropLanesOf(clip, 'eq') }
   ),
   'clip.setGate': clipSetter(
     "Set a clip's gate (before its EQ), or remove it with gate: null",
     { gate: GATE },
     ({ gate }) => (gate === null ? null : invalidGate(gate)),
-    (clip, { gate }) => ({ ...clip, gate: gate ? cleanGate(gate) : null })
+    (clip, { gate }) =>
+      gate
+        ? { ...clip, gate: cleanGate(gate) }
+        : { ...clip, gate: null, automation: dropLanesOf(clip, 'gate') }
   ),
   'clip.setCompressor': clipSetter(
     "Set a clip's compressor (after its EQ, or before it), or remove it with compressor: null",
     { compressor: COMPRESSOR },
     ({ compressor }) => (compressor === null ? null : invalidCompressor(compressor)),
-    (clip, { compressor }) => ({
-      ...clip,
-      compressor: compressor ? cleanCompressor(compressor) : null
-    })
+    (clip, { compressor }) =>
+      compressor
+        ? { ...clip, compressor: cleanCompressor(compressor) }
+        : { ...clip, compressor: null, automation: dropLanesOf(clip, 'compressor') }
   ),
   'clip.setDeesser': clipSetter(
     "Set a clip's de-esser (last in its chain), or remove it with deesser: null",
     { deesser: DEESSER },
     ({ deesser }) => (deesser === null ? null : invalidDeesser(deesser)),
-    (clip, { deesser }) => ({ ...clip, deesser: deesser ? cleanDeesser(deesser) : null })
+    (clip, { deesser }) =>
+      deesser
+        ? { ...clip, deesser: cleanDeesser(deesser) }
+        : { ...clip, deesser: null, automation: dropLanesOf(clip, 'deesser') }
+  ),
+
+  'clip.setAutomation': clipSetter(
+    "Set one automation lane of a clip (ADR 027), or remove it with points: null. A point is [seconds of the library audio, offset from the clip's value], so it stays on the same sound through trims, splits and speed changes",
+    { param: PARAM, points: LANE },
+    ({ param, points }, clip) =>
+      !AUTOMATABLE[param]
+        ? `param must be one of ${AUTOMATION_PARAMS.join(', ')}`
+        : points === null
+          ? null
+          : (invalidLane(param, points) ?? missingSlot(clip, param)),
+    (clip, { param, points }) => ({
+      ...clip,
+      automation:
+        points === null
+          ? withoutLanes(clip.automation ?? {}, name => name === param)
+          : { ...clip.automation, [param]: cleanLane(points) }
+    })
+  ),
+  'clip.setInRange': clipSetter(
+    "Change a clip's parameters in a range of the timeline only (ADR 027): for each, fields (the value wanted inside, in the clip's units; a switch true or false) or offsets (the deviation: dB for gain, octaves for the de-esser's frequency, the field's unit otherwise). Outside the range the clip plays as it did, joined by 20 ms ramps outside it; the clip's own value inside clears the range",
+    {
+      range: object({
+        start: number('timeline seconds'),
+        end: number('timeline seconds, after start')
+      }),
+      fields: PARAM_VALUES('optional: the value wanted inside the range, by parameter'),
+      offsets: PARAM_VALUES('optional: the deviation inside the range, by parameter (numbers only)')
+    },
+    (command, clip) => {
+      const result = rangeLanes(clip, command);
+      return 'error' in result ? result.error : null;
+    },
+    (clip, command) => {
+      const result = rangeLanes(clip, command);
+      if ('error' in result) return clip;
+      const automation = { ...clip.automation };
+      for (const [param, lane] of Object.entries(result.lanes)) {
+        if (lane) automation[param] = lane;
+        else delete automation[param];
+      }
+      return { ...clip, automation };
+    },
+    ['range']
   ),
 
   'clip.setMuted': clipSetter(

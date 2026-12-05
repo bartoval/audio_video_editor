@@ -31,6 +31,8 @@ import { DEFAULT_FADE_CURVE, FADE_CURVES } from './fades';
  * @property {import('./dynamics').Gate | null} gate - its dynamics' slots, null for none (ADR 017)
  * @property {import('./dynamics').Compressor | null} compressor
  * @property {import('./dynamics').Deesser | null} deesser
+ * @property {import('./automation').Automation} automation - lanes by parameter (ADR 027): the
+ *   clip's values moved in time, anchored to its audio
  */
 
 /**
@@ -43,8 +45,8 @@ import { DEFAULT_FADE_CURVE, FADE_CURVES } from './fades';
 
 /**
  * @typedef {Object} Project
- * @property {5} version - 3: pan is a StereoPannerNode position; 4: edge fades (ADR 015);
- *   5: clips have gate, compressor and de-esser slots (ADR 017)
+ * @property {6} version - 3: pan is a StereoPannerNode position; 4: edge fades (ADR 015);
+ *   5: clips have gate, compressor and de-esser slots (ADR 017); 6: clips have automation (ADR 027)
  * @property {{ duration: number, displayAspectRatio: string } | null} video - facts of the
  *   video file, read from it when the project opens (not saved)
  * @property {number} bpm
@@ -55,7 +57,7 @@ import { DEFAULT_FADE_CURVE, FADE_CURVES } from './fades';
  *   cut clicks (ADR 015)
  */
 
-export const PROJECT_VERSION = 5;
+export const PROJECT_VERSION = 6;
 
 export const LIMITS = {
   MIN_STRETCH: TRACKS.MIN_STRETCH_FACTOR,
@@ -104,6 +106,7 @@ export const createClip = fields => ({
   gate: null,
   compressor: null,
   deesser: null,
+  automation: {},
   ...fields,
   source: { ...fields.source }
 });
