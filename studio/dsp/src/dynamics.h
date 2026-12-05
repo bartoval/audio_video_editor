@@ -52,7 +52,9 @@ class Compressor {
   void clear() { rest(); }
   // The other's reduction and makeup: where it moves to in the chain, it goes on from there
   void take_state(const Compressor &other);
-  double process(dynamics_v2d *buffer, int first, int end);
+  // With `makeup_offsets` (by buffer index), automation moves the makeup, kept in [low, high]
+  double process(dynamics_v2d *buffer, int first, int end, const double *makeup_offsets = nullptr,
+                 double low = 0, double high = 0);
 
  private:
   double threshold, knee, slope, knee_slope;  // slope: 1 - 1/ratio

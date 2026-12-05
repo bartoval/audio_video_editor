@@ -13,6 +13,7 @@ constexpr double HALF_PI = 1.57079632679489655800e+00;
 constexpr double SQRT2 = 1.41421356237309514547e+00;
 constexpr double SQRT1_2 = 7.07106781186547572737e-01;
 constexpr double LN10 = 2.30258509299404590109e+00;
+constexpr double LN2 = 6.93147180559945286227e-01;
 
 inline double floor(double x) { return __builtin_floor(x); }
 inline double sqrt(double x) { return __builtin_sqrt(x); }

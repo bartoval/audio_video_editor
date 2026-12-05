@@ -2,10 +2,12 @@
 // build) mixes exactly the same plan from exactly the same sources: what it renders is compared
 // byte for byte. It touches every feature: mono and stereo, every fade curve, edge fades, pans
 // left to right, clips starting and ending inside a block, every EQ band type and slope, tails,
-// gate, compressor (after and before the EQ) and de-esser, a compared clip's levels swapping.
+// gate, compressor (after and before the EQ) and de-esser, a compared clip's levels swapping;
+// and, rendered with automation, lanes on every parameter that has them (ADR 027).
 #include <stddef.h>
 #include <stdint.h>
 
+#include "automation.h"
 #include "dmath.h"
 #include "dynamics.h"
 #include "mixer.h"
@@ -42,7 +44,7 @@ void *take(size_t bytes) {
 }
 void release_all() { top = 0; }
 #else
-void *blocks[SOURCES + 3];  // the sources, the plan, the swap, the render
+void *blocks[SOURCES + 4];  // the sources, the plan, the lanes, the swap, the render
 int block_count = 0;
 void *take(size_t bytes) {
   void *block = aligned_alloc(16, (bytes + 15) & ~static_cast<size_t>(15));
@@ -112,10 +114,101 @@ inline int64_t frames_of(double seconds) {
   return static_cast<int64_t>(dmath::floor(seconds * RATE + 0.5));
 }
 
-}  // namespace
+// A lane: its parameter and its points, [seconds from the clip's start, offset]
+struct FixtureLane {
+  int32_t clip, param, count;
+  double points[6][2];
+};
 
-// The fixture mixed from `from` seconds for `seconds`: left then right, float32
-EXPORT(fx_render) uintptr_t fx_render(double from, double seconds) {
+// On the clips with the slots they move: ramps, plateaus, steps close together and far apart,
+// values clamped at their range's ends, points before a clip's start and past its end
+constexpr FixtureLane LANES[] = {
+    {0, mixer::AUTO_GAIN, 4, {{0.5, 0}, {0.52, -6}, {1.2, -6}, {1.22, 4}}},
+    {0, mixer::AUTO_COMPRESSOR_THRESHOLD, 3, {{0.2, 0}, {1.0, -20}, {2.0, 40}}},
+    {0, mixer::AUTO_COMPRESSOR_MAKEUP, 2, {{0.3, 0}, {0.9, 9}}},
+    {0, mixer::AUTO_COMPRESSOR_ON, 3, {{-0.1, 1}, {1.5, 0}, {1.505, 1}}},
+    {1, mixer::AUTO_GATE_ON, 3, {{0.1, 0}, {0.7, 1}, {2.0, 0}}},
+    {1, mixer::AUTO_GATE_THRESHOLD, 2, {{0.4, 0}, {1.4, -30}}},
+    {1, mixer::AUTO_PAN, 3, {{0.0, 0}, {1.0, 1.5}, {2.5, -0.4}}},
+    {2, mixer::AUTO_DEESSER_FREQUENCY, 3, {{0.0, 0}, {0.5, 1}, {1.5, -2}}},
+    {2, mixer::AUTO_DEESSER_AMOUNT, 2, {{0.2, -8}, {0.8, 4}}},
+    {2, mixer::AUTO_EQ_ON, 4, {{0.25, 0}, {0.6, 1}, {0.61, 0}, {1.0, 1}}},
+    {3, mixer::AUTO_GATE_DEPTH, 2, {{0.0, 0}, {1.5, 30}}},
+    {3, mixer::AUTO_GATE_ATTACK, 2, {{0.0, 0}, {2.0, 5}}},
+    {3, mixer::AUTO_GATE_HOLD, 2, {{0.5, 0}, {1.0, 40}}},
+    {3, mixer::AUTO_GATE_RELEASE, 2, {{0.0, 0}, {2.5, -70}}},
+    {3, mixer::AUTO_COMPRESSOR_RATIO, 2, {{0.3, 0}, {1.3, 6}}},
+    {3, mixer::AUTO_COMPRESSOR_ATTACK, 2, {{0.0, 0}, {1.0, 20}}},
+    {3, mixer::AUTO_COMPRESSOR_RELEASE, 2, {{0.0, 0}, {1.0, 300}}},
+    {3, mixer::AUTO_COMPRESSOR_KNEE, 2, {{0.0, 0}, {2.0, -6}}},
+    {3, mixer::AUTO_DEESSER_ON, 2, {{0.5, 1}, {2.2, 0}}},
+    {6, mixer::AUTO_EQ_ON, 2, {{0.1, 0}, {0.4, 1}}},
+    {5, mixer::AUTO_PAN, 4, {{0.0, -0.5}, {0.4, 0.5}, {0.8, -1.5}, {1.6, 0}}},
+    {5, mixer::AUTO_GAIN, 3, {{-0.2, -40}, {0.3, 0}, {1.9, 30}}},
+};
+constexpr int LANE_COUNT = static_cast<int>(sizeof LANES / sizeof LANES[0]);
+
+// The range a parameter's value is kept in (project/automation.js, AUTOMATABLE)
+void range_of(int32_t param, double &low, double &high) {
+  struct Range {
+    int32_t param;
+    double low, high;
+  };
+  constexpr Range RANGES[] = {
+      {mixer::AUTO_GAIN, 0, 3.981071705534973},  // +12 dB
+      {mixer::AUTO_PAN, -1, 1},
+      {mixer::AUTO_GATE_THRESHOLD, -80, 0},
+      {mixer::AUTO_GATE_DEPTH, -80, 0},
+      {mixer::AUTO_GATE_ATTACK, 0.05, 50},
+      {mixer::AUTO_GATE_HOLD, 0, 500},
+      {mixer::AUTO_GATE_RELEASE, 5, 2000},
+      {mixer::AUTO_COMPRESSOR_THRESHOLD, -48, 0},
+      {mixer::AUTO_COMPRESSOR_RATIO, 1, 20},
+      {mixer::AUTO_COMPRESSOR_ATTACK, 0.1, 100},
+      {mixer::AUTO_COMPRESSOR_RELEASE, 10, 1000},
+      {mixer::AUTO_COMPRESSOR_KNEE, 0, 24},
+      {mixer::AUTO_COMPRESSOR_MAKEUP, -12, 24},
+      {mixer::AUTO_DEESSER_FREQUENCY, 2000, 12000},
+      {mixer::AUTO_DEESSER_AMOUNT, 0, 12},
+  };
+  low = 0;
+  high = 1;
+  for (const Range &range : RANGES)
+    if (range.param == param) {
+      low = range.low;
+      high = range.high;
+    }
+}
+
+// The lanes of a clip, as the engine writes them (abi.h, VOICE_LANES): their count; `data`
+// null counts their doubles instead
+int32_t write_lanes(int clip, double *data, int32_t &doubles) {
+  int32_t count = 0;
+  doubles = 0;
+  for (const FixtureLane &lane : LANES) {
+    if (lane.clip != clip) continue;
+    count++;
+    if (data) {
+      double *at = data + doubles;
+      double low, high;
+      range_of(lane.param, low, high);
+      at[0] = lane.param;
+      at[1] = lane.count;
+      at[2] = low;
+      at[3] = high;
+      for (int k = 0; k < lane.count; k++) {
+        at[4 + 2 * k] = static_cast<double>(frames_of(lane.points[k][0]));
+        at[5 + 2 * k] = lane.points[k][1];
+      }
+    }
+    doubles += 4 + 2 * lane.count;
+  }
+  return count;
+}
+
+// The fixture mixed from `from` seconds for `seconds`, with or without its lanes: left then
+// right, float32
+uintptr_t render(double from, double seconds, bool automated) {
   release_all();
   mixer::init(RATE);
 
@@ -124,7 +217,7 @@ EXPORT(fx_render) uintptr_t fx_render(double from, double seconds) {
   for (int s = 0; s < SOURCES; s++) sources[s] = make_source(s, s == 5 ? 1 : 2, lengths[s]);
 
   // The plan: one group, as a whole plan is loaded
-  Record *plan = static_cast<Record *>(take(sizeof(Record) * (3 + COUNT * 13)));
+  Record *plan = static_cast<Record *>(take(sizeof(Record) * (3 + COUNT * 14)));
   int n = 0;
   plan[n++] = make(mixer::EDGE, -1, 0.004);
   for (int c = 0; c < COUNT; c++) {
@@ -160,6 +253,22 @@ EXPORT(fx_render) uintptr_t fx_render(double from, double seconds) {
     }
     if (c == 2 || c == 3) plan[n++] = make(mixer::VOICE_DEESSER, c, 1, 5000, 8);
   }
+  if (automated) {
+    int32_t all = 0, doubles = 0;
+    for (int c = 0; c < COUNT; c++) {
+      write_lanes(c, nullptr, doubles);
+      all += doubles;
+    }
+    double *lanes = static_cast<double *>(take(sizeof(double) * static_cast<size_t>(all)));
+    double *at = lanes;
+    for (int c = 0; c < COUNT; c++) {
+      int32_t count = write_lanes(c, at, doubles);
+      if (!count) continue;
+      plan[n++] = make(mixer::VOICE_LANES, c, static_cast<double>(reinterpret_cast<uintptr_t>(at)),
+                       count);
+      at += doubles;
+    }
+  }
   // A voice tapped (one with an EQ), so its meter runs too
   plan[n++] = make(mixer::TAP, 3);
   plan[n++] = Record{mixer::PLAY, -1, frames_of(from), {0, 0, 0, 0, 0, 0}};
@@ -184,7 +293,44 @@ EXPORT(fx_render) uintptr_t fx_render(double from, double seconds) {
   return reinterpret_cast<uintptr_t>(rendered);
 }
 
+}  // namespace
+
+// The fixture mixed from `from` seconds for `seconds`: left then right, float32
+EXPORT(fx_render) uintptr_t fx_render(double from, double seconds) {
+  return render(from, seconds, false);
+}
+
+// And with its lanes
+EXPORT(fx_render_automated) uintptr_t fx_render_automated(double from, double seconds) {
+  return render(from, seconds, true);
+}
+
 EXPORT(fx_frames) uint32_t fx_frames() { return rendered_frames; }
+
+// One lane at `lane`, as VOICE_LANES has it, read as the mixer reads it (ADR 027) at `frames`
+// frames of a voice from its frame `from`, its audio from frame `origin` of its file, into `out`:
+// a gain lane's factor, a pan or makeup lane's offset, a switch's share heard over `window`
+// frames, any other number's value held from `base`
+EXPORT(fx_lane) void fx_lane(uintptr_t lane, double base, double origin, double from,
+                             int32_t frames, int32_t window, uintptr_t out) {
+  const double *data = reinterpret_cast<const double *>(lane);
+  mixer::Lanes lanes;
+  mixer::read_lanes(lanes, data, 1);
+  int32_t param = static_cast<int32_t>(data[0]);
+  const mixer::Lane &read = lanes.lane[param];
+  double *values = reinterpret_cast<double *>(out);
+  int64_t first = static_cast<int64_t>(from), start = static_cast<int64_t>(origin);
+  if (param == mixer::AUTO_GAIN) {
+    mixer::gain_factors(read, first, start, 0, frames, values);
+  } else if (param == mixer::AUTO_PAN || param == mixer::AUTO_COMPRESSOR_MAKEUP) {
+    mixer::moving_offsets(read, first, start, 0, frames, values);
+  } else if (param >= mixer::AUTO_EQ_ON && param <= mixer::AUTO_DEESSER_ON) {
+    mixer::switch_wets(read, first, 0, frames, window, values);
+  } else {
+    for (int32_t i = 0; i < frames; i++)
+      values[i] = mixer::held_at(read, param, base, first + i, start);
+  }
+}
 
 EXPORT(fx_release) void fx_release() { release_all(); }
 

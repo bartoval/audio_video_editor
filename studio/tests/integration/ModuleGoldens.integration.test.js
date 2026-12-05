@@ -4,7 +4,8 @@
  * only, so every browser gives the same bytes: Chromium records them and the suite also runs this
  * file in Firefox, against the same snapshot. The loudness meters' readings too (ADR 024): the
  * fixtures measured offline, and the module's own fixture metered as Node and the native build
- * meter it (dsp/tests/mixer.test.js, the same file).
+ * meter it (dsp/tests/mixer.test.js, the same file); and that fixture with its lanes (ADR 027),
+ * the bytes Node and the native build render.
  *
  * Record again only after listening to the change: `npm run test:integration -- -u`.
  */
@@ -49,12 +50,41 @@ describe('Module loudness', () => {
     });
   }
 
-  it("meters the module's fixture as Node and the native build do", async () => {
+  /** The module's own fixtures, on an instance of their own */
+  const fixtures = async () => {
     const url = new URL('../../src/lib/audio/mixer/mixer.wasm', import.meta.url);
     const bytes = await (await fetch(url)).arrayBuffer();
-    const fixtures = createInstance(bytes, createMemory(256 << 20));
-    fixtures.exports.fx_render(0, 8);
-    const { master, voice } = new MixerLink(fixtures.memory, fixtures.layout).meters();
+    return createInstance(bytes, createMemory(256 << 20));
+  };
+
+  it("renders the module's fixture with its lanes to the bytes Node and the native build do", async () => {
+    const instance = await fixtures();
+    const hash = async (from, seconds) => {
+      const pointer = instance.exports.fx_render_automated(from, seconds) >>> 0;
+      const rendered = new Uint8Array(
+        instance.memory.buffer,
+        pointer,
+        instance.exports.fx_frames() * 8
+      );
+      const digest = await crypto.subtle.digest('SHA-256', rendered.slice());
+      return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join(
+        ''
+      );
+    };
+    const hashes = {
+      'automated 0-8 s': await hash(0, 8),
+      'automated 1.5-5.5 s': await hash(1.5, 4)
+    };
+
+    await expect(JSON.stringify(hashes, null, 2) + '\n').toMatchFileSnapshot(
+      '../../dsp/tests/__snapshots__/fixture-automated.json'
+    );
+  });
+
+  it("meters the module's fixture as Node and the native build do", async () => {
+    const instance = await fixtures();
+    instance.exports.fx_render(0, 8);
+    const { master, voice } = new MixerLink(instance.memory, instance.layout).meters();
 
     await expect(JSON.stringify({ master, voice }, null, 2) + '\n').toMatchFileSnapshot(
       '../../dsp/tests/__snapshots__/fixture-meters.json'

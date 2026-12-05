@@ -6,7 +6,7 @@
  * layout mirrors dsp/src/abi.h; ABI_VERSION must equal the module's.
  */
 
-export const ABI_VERSION = 8;
+export const ABI_VERSION = 9;
 export const BLOCK = 128;
 
 export const RECORD = Object.freeze({
@@ -36,7 +36,8 @@ export const RECORD = Object.freeze({
   VOICE_COMPRESSOR: 28,
   VOICE_MAKEUP: 29,
   VOICE_DEESSER: 30,
-  VOICE_LEVEL: 31
+  VOICE_LEVEL: 31,
+  VOICE_LANES: 32
 });
 
 /** The voice's dynamics records (abi.h): sent when their slot changes */
@@ -327,8 +328,9 @@ export function copySource(heap, memory, audio) {
 }
 
 /**
- * A voice's records: where it plays, its gain and pan, its fades, its EQ and the band heard
- * alone, its dynamics
+ * A voice's records: where it plays, its gain and pan, its lanes, its fades, its EQ and the band
+ * heard alone, its dynamics. A slot whose switch has a lane plays all the time (the lane turns it
+ * on and off), so it is sent as on.
  * @param {number} slot
  * @param {object} voice
  * @param {number} voice.start - timeline seconds
@@ -345,6 +347,8 @@ export function copySource(heap, memory, audio) {
  * @param {import('../../../project/dynamics').Gate | null} [voice.gate]
  * @param {import('../../../project/dynamics').Compressor | null} [voice.compressor]
  * @param {import('../../../project/dynamics').Deesser | null} [voice.deesser]
+ * @param {Record<string, unknown>} [voice.automation] - its lanes by parameter
+ * @param {{ address: number, count: number } | null} [voice.lanes] - where the mixer reads them
  * @returns {MixerRecord[]}
  */
 export function voiceRecords(
@@ -363,13 +367,17 @@ export function voiceRecords(
     solo,
     gate = null,
     compressor = null,
-    deesser = null
+    deesser = null,
+    automation = {},
+    lanes = null
   }
 ) {
-  const bands = eq?.on ? eq.bands : [];
+  const bands = eq && (eq.on || automation['eq.on']) ? eq.bands : [];
   return [
     record(RECORD.VOICE_PLACE, slot, [start, offset, length, duration, muted ? 1 : 0, order]),
     record(RECORD.VOICE_MIX, slot, [gain, pan]),
+    // Before the slots: a de-esser with no amount of its own plays when a lane may give it one
+    ...(lanes ? [lanesRecord(slot, lanes)] : []),
     record(RECORD.VOICE_FADES, slot, [
       fades.in,
       CURVES[/** @type {keyof typeof CURVES} */ (fades.inCurve)] ?? 1,
@@ -388,23 +396,35 @@ export function voiceRecords(
       ])
     ),
     listenRecord(slot, solo),
-    ...dynamicsRecords(slot, { gate, compressor, deesser })
+    ...dynamicsRecords(slot, { gate, compressor, deesser }, automation)
   ];
 }
 
 /**
+ * A voice's lanes (ADR 027), written at `address` (lanes.js); none: count 0
+ * @param {number} slot
+ * @param {{ address: number, count: number }} lanes
+ */
+export const lanesRecord = (slot, { address, count }) =>
+  record(RECORD.VOICE_LANES, slot, [count ? address : 0, count]);
+
+/**
  * A voice's dynamics: each slot on with its values, or off (a slot that is off keeps its values
- * in the mixer, for its fade-out; the compressor's makeup is sent only while it is on)
+ * in the mixer, for its fade-out; the compressor's makeup is sent only while it is on). A slot
+ * whose switch has a lane is on: the lane switches it.
  * @param {number} slot
  * @param {{ gate: import('../../../project/dynamics').Gate | null,
  *   compressor: import('../../../project/dynamics').Compressor | null,
  *   deesser: import('../../../project/dynamics').Deesser | null }} slots
+ * @param {Record<string, unknown>} [automation]
  * @returns {MixerRecord[]}
  */
-export function dynamicsRecords(slot, { gate, compressor, deesser }) {
-  const gateOn = gate?.on ? gate : null;
-  const compressorOn = compressor?.on ? compressor : null;
-  const deesserOn = deesser?.on ? deesser : null;
+export function dynamicsRecords(slot, { gate, compressor, deesser }, automation = {}) {
+  /** @template {{ on: boolean }} T @param {T | null} params @param {string} name */
+  const on = (params, name) => (params && (params.on || automation[`${name}.on`]) ? params : null);
+  const gateOn = on(gate, 'gate');
+  const compressorOn = on(compressor, 'compressor');
+  const deesserOn = on(deesser, 'deesser');
   return [
     record(
       RECORD.VOICE_GATE,

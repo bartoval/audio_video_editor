@@ -7,7 +7,7 @@
 
 namespace mixer {
 
-constexpr int32_t ABI_VERSION = 8;
+constexpr int32_t ABI_VERSION = 9;
 
 constexpr int BLOCK = 128;
 constexpr int MAX_VOICES = 1024;
@@ -67,7 +67,35 @@ enum RecordType : uint32_t {
   VOICE_DEESSER = 30,     // v0: 1 on, v1: frequency Hz, v2: amount dB (0: off)
   // A compared clip's two voices (ADR 017 §3), after their chain and before their pan, ramped
   // over 20 ms while heard: v0: 1 heard, 0 not (an equal-power fade), v1: its match, dB (0 or less)
-  VOICE_LEVEL = 31
+  VOICE_LEVEL = 31,
+  // A voice's automation (ADR 027): v0: the address of its lanes, v1: how many (0: none). The
+  // engine writes them and keeps them until a later group replaces them; the mixer only reads.
+  // Each lane: param, points, min, max, then [file frame, offset] for each point, all doubles.
+  VOICE_LANES = 32
+};
+
+// What a lane moves, in project/automation.js's order (AUTOMATION_PARAMS)
+enum AutomationParam : int32_t {
+  AUTO_GAIN = 0,             // dB: the clip's gain times 10^(offset/20), each frame
+  AUTO_PAN = 1,              // added, each frame
+  AUTO_EQ_ON = 2,            // switches: 0 or 1, a 30 ms crossfade at each step
+  AUTO_GATE_ON = 3,
+  AUTO_COMPRESSOR_ON = 4,
+  AUTO_DEESSER_ON = 5,
+  AUTO_GATE_THRESHOLD = 6,   // added, held through each 16 frames
+  AUTO_GATE_DEPTH = 7,
+  AUTO_GATE_ATTACK = 8,
+  AUTO_GATE_HOLD = 9,
+  AUTO_GATE_RELEASE = 10,
+  AUTO_COMPRESSOR_THRESHOLD = 11,
+  AUTO_COMPRESSOR_RATIO = 12,
+  AUTO_COMPRESSOR_ATTACK = 13,
+  AUTO_COMPRESSOR_RELEASE = 14,
+  AUTO_COMPRESSOR_KNEE = 15,
+  AUTO_COMPRESSOR_MAKEUP = 16,  // added, each frame
+  AUTO_DEESSER_FREQUENCY = 17,  // octaves: times 2^offset, held
+  AUTO_DEESSER_AMOUNT = 18,
+  AUTO_PARAMS = 19
 };
 
 struct Record {

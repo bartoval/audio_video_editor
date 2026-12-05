@@ -1,5 +1,6 @@
 #include "mixer.h"
 
+#include "automation.h"
 #include "dmath.h"
 #include "dynamics.h"
 #include "loudness.h"
@@ -31,6 +32,17 @@ struct Ramp {
   double value, target, step;
   int32_t left;
 };
+
+// What automation moves frame by frame, ramped from what was heard when a voice's lanes change
+// while it plays: gain, pan, makeup, then each slot's switch (EQ, gate, compressor, de-esser)
+enum Swap : int32_t {
+  SWAP_GAIN = 0,
+  SWAP_PAN = 1,
+  SWAP_MAKEUP = 2,
+  SWAP_SWITCH = 3,  // + the slot: 0 EQ, 1 gate, 2 compressor, 3 de-esser
+  SWAPS = 7
+};
+constexpr int SWITCHES = 4;
 
 struct Voice {
   bool used, ready, muted, silenced;
@@ -75,6 +87,14 @@ struct Voice {
   // Compared (ADR 017 §3): `unheard` 0 heard, 1 not, an equal-power fade between; `trim` its
   // match, dB
   Ramp unheard, trim;
+  // Its automation (ADR 027): the lanes; by parameter, the clip's own value of each number a
+  // lane holds and the value its slot was last given; and, while its lanes change under the
+  // playhead, the ramps from what was heard (offsets from the new lanes' values)
+  Lanes lanes;
+  double base[AUTO_PARAMS], held[AUTO_PARAMS];
+  Ramp swap[SWAPS];
+  double placed;       // the pan its ll, rl, lr, rr are for
+  bool deesser_asked;  // its de-esser on, as its record says (with no amount: a bypass)
   Run run;
 };
 
@@ -94,6 +114,7 @@ double edge = 0;
 int32_t ramp_frames = 240;    // 5 ms: gain and pan
 int32_t xfade_frames = 480;   // 10 ms: from one EQ to another
 int32_t compare_frames = 960; // 20 ms: from one version of a compared clip to the other
+int32_t switch_frames = 1440; // 30 ms: an automated switch's crossfade (ADR 027)
 int32_t declick_frames = 192; // 4 ms: transport starts and stops, presence
 
 int32_t transport = STOPPED;
@@ -167,6 +188,15 @@ Reductions published_reductions;
 v2d tapped_block[BLOCK];
 
 v2d input[BLOCK], previous[BLOCK], dry[BLOCK];
+
+// The rendered voice's automation over its block (prepare_lanes): per block index, its gain
+// lane's factor, its pan and makeup offsets and each switch's share heard; null where it has none
+struct Moving {
+  const double *gain, *pan, *makeup, *wet[SWITCHES];
+  double gain_low, gain_high, makeup_low, makeup_high;
+};
+double lane_gain[BLOCK], lane_pan[BLOCK], lane_makeup[BLOCK], lane_wet[SWITCHES][BLOCK];
+Moving moving;
 double timeline_l[BLOCK], timeline_r[BLOCK], master_l[BLOCK], master_r[BLOCK];
 float output[2 * BLOCK];
 
@@ -176,6 +206,7 @@ constexpr double DENORMAL_GUARD = 1e-30;
 
 inline double min(double a, double b) { return a < b ? a : b; }
 inline double max(double a, double b) { return a > b ? a : b; }
+inline double clamp(double value, double low, double high) { return min(max(value, low), high); }
 inline int64_t to_frames(double seconds) {
   return static_cast<int64_t>(dmath::floor(seconds * rate + 0.5));
 }
@@ -271,6 +302,7 @@ void place_pan(Voice &voice, double pan) {
     voice.lr = dmath::sin(x);
     voice.rr = 1;
   }
+  voice.placed = pan;
 }
 
 // Audio EQ Cookbook, as lib/audio/eq.js computes it; BANDPASS for Listen
@@ -423,15 +455,29 @@ void switch_slot(Voice &voice, Slot &slot, Ramp &wet, bool on, bool is_audition)
   ramp_to(wet, target, sounding(voice, is_audition) && audible(voice) ? xfade_frames : 0);
 }
 
-// A slot over block indices [first, end) of `input`: its output, mixed with what came in while
-// it fades in or out; the most it reduced. Off and still, it does not run.
-template <class Slot>
-double run_slot(Slot &slot, Ramp &wet, int first, int end) {
+// A slot over block indices [first, end) of `input` (`process` runs it): its output, mixed with
+// what came in while it fades in or out; the most it reduced. Off and still, it does not run.
+// Its switch automated (`lane_wet`), it runs all the time and is heard as far as the lane says.
+template <class Slot, class Process>
+double run_slot(Slot &slot, Ramp &wet, const double *lane_wet, int first, int end,
+                Process process) {
+  if (lane_wet) {
+    for (int i = first; i < end; i++) dry[i] = input[i];
+    double most = process(first, end);
+    bool heard = false;
+    for (int i = first; i < end; i++) {
+      advance(wet);  // its own switch's ramp goes on, for when the lane is gone
+      double w = lane_wet[i];
+      if (w != 0) heard = true;
+      input[i] = dry[i] + splat(w) * (input[i] - dry[i]);
+    }
+    return heard ? most : 0;
+  }
   if (wet.value == 0 && wet.left == 0) return 0;
   bool mixing = wet.left > 0 || wet.value != 1;
   if (mixing)
     for (int i = first; i < end; i++) dry[i] = input[i];
-  double most = slot.process(input, first, end);
+  double most = process(first, end);
   if (mixing) {
     for (int i = first; i < end; i++) {
       double w = advance(wet);
@@ -440,6 +486,214 @@ double run_slot(Slot &slot, Ramp &wet, int first, int end) {
     if (wet.value == 0 && wet.left == 0) slot.clear();
   }
   return most;
+}
+
+// The numbers each slot's set() takes, in its order, as automation knows them
+constexpr int32_t GATE_PARAMS[5] = {AUTO_GATE_THRESHOLD, AUTO_GATE_DEPTH, AUTO_GATE_ATTACK,
+                                    AUTO_GATE_HOLD, AUTO_GATE_RELEASE};
+constexpr int32_t COMPRESSOR_PARAMS[5] = {AUTO_COMPRESSOR_THRESHOLD, AUTO_COMPRESSOR_RATIO,
+                                          AUTO_COMPRESSOR_KNEE, AUTO_COMPRESSOR_ATTACK,
+                                          AUTO_COMPRESSOR_RELEASE};
+constexpr int32_t DEESSER_PARAMS[2] = {AUTO_DEESSER_FREQUENCY, AUTO_DEESSER_AMOUNT};
+
+// The clip's own values of a slot's numbers, as its record gives them: what it is set to
+void set_base(Voice &voice, const int32_t *params, int count, const double *values) {
+  for (int k = 0; k < count; k++) voice.base[params[k]] = voice.held[params[k]] = values[k];
+}
+
+// A slot over block indices [a, b), one cell of the grid at a time while any of its numbers has
+// a lane: each held at its cell's value, the slot set again only when one changed
+template <class Set, class Process>
+double by_cells(Voice &voice, const int32_t *params, int count, int64_t rel, int a, int b,
+                Set set, Process process) {
+  bool automated = false;
+  for (int k = 0; k < count; k++)
+    if (voice.lanes.lane[params[k]].count) automated = true;
+  if (!automated) return process(a, b);
+  double most = 0;
+  double values[5];
+  for (int i = a; i < b;) {
+    int64_t frame = rel + i;
+    int next = i + cell_left(frame, voice.offset);
+    if (next > b) next = b;
+    bool changed = false;
+    for (int k = 0; k < count; k++) {
+      int32_t param = params[k];
+      const Lane &lane = voice.lanes.lane[param];
+      values[k] = lane.count ? held_at(lane, param, voice.base[param], frame, voice.offset)
+                             : voice.base[param];
+      if (values[k] != voice.held[param]) changed = true;
+    }
+    if (changed) {
+      for (int k = 0; k < count; k++) voice.held[params[k]] = values[k];
+      set(values);
+    }
+    most = max(most, process(i, next));
+    i = next;
+  }
+  return most;
+}
+
+double run_gate(Voice &voice, int64_t rel, int a, int b) {
+  return by_cells(
+      voice, GATE_PARAMS, 5, rel, a, b,
+      [&](const double *v) { voice.gate.set(v[0], v[1], v[2], v[3], v[4], rate); },
+      [&](int from, int to) { return voice.gate.process(input, from, to); });
+}
+
+double run_compressor(Voice &voice, int32_t place, int64_t rel, int a, int b) {
+  return by_cells(
+      voice, COMPRESSOR_PARAMS, 5, rel, a, b,
+      [&](const double *v) {
+        voice.compressor[0].set(v[0], v[1], v[2], v[3], v[4], rate);
+        voice.compressor[1].set(v[0], v[1], v[2], v[3], v[4], rate);
+      },
+      [&](int from, int to) {
+        return voice.compressor[place].process(input, from, to, moving.makeup,
+                                               moving.makeup_low, moving.makeup_high);
+      });
+}
+
+double run_deesser(Voice &voice, int64_t rel, int a, int b) {
+  return by_cells(
+      voice, DEESSER_PARAMS, 2, rel, a, b,
+      [&](const double *v) { voice.deesser.set(v[0], v[1], rate); },
+      [&](int from, int to) { return voice.deesser.process(input, from, to); });
+}
+
+// A slot's switch, by its place in the Swap's switches: its ramp (the EQ has none: it is heard
+// whole, its bands are its switch)
+Ramp *switch_ramp(Voice &voice, int k) {
+  if (k == 1) return &voice.gate_wet;
+  if (k == 2) return &voice.compressor_wet[voice.compressor_place];
+  if (k == 3) return &voice.deesser_wet;
+  return nullptr;
+}
+
+inline bool swapping(const Ramp &ramp) { return ramp.value != 0 || ramp.left > 0; }
+
+// What a voice's automation makes heard at one of its frames, without the ramps of a swap: its
+// gain factor, pan and makeup offsets, and each slot's share heard
+void lanes_at(Voice &voice, int64_t frame, double *out) {
+  const Lane *lane = voice.lanes.lane;
+  int64_t origin = voice.offset;
+  const Lane &gain = lane[AUTO_GAIN], &pan = lane[AUTO_PAN];
+  const Lane &makeup = lane[AUTO_COMPRESSOR_MAKEUP];
+  out[SWAP_GAIN] = gain.count ? gain_factor_at(gain, frame, origin) : 1;
+  out[SWAP_PAN] = pan.count ? moving_offset_at(pan, frame, origin) : 0;
+  out[SWAP_MAKEUP] = makeup.count ? moving_offset_at(makeup, frame, origin) : 0;
+  for (int k = 0; k < SWITCHES; k++) {
+    const Lane &on = lane[AUTO_EQ_ON + k];
+    Ramp *ramp = switch_ramp(voice, k);
+    out[SWAP_SWITCH + k] = on.count ? switch_wet_at(on, frame, switch_frames)
+                                    : (ramp ? ramp->target : 1);
+  }
+}
+
+// The de-esser on when asked for with an amount, or with a lane that may give it one; else a
+// bypass, the input as it is
+void switch_deesser(Voice &voice, bool is_audition) {
+  const Lane *lane = voice.lanes.lane;
+  bool on = voice.deesser_asked && (voice.base[AUTO_DEESSER_AMOUNT] > 0 ||
+                                    lane[AUTO_DEESSER_AMOUNT].count || lane[AUTO_DEESSER_ON].count);
+  switch_slot(voice, voice.deesser, voice.deesser_wet, on, is_audition);
+}
+
+// A voice's lanes changed: while it is heard, each moving value goes from what was heard there
+// to the new lanes' over a ramp (a switch over its crossfade)
+void swap_lanes(Voice &voice, const double *data, int32_t count, bool is_audition, bool live,
+                int64_t frame) {
+  double before[SWAPS], after[SWAPS];
+  if (live) {
+    lanes_at(voice, frame, before);
+    for (int s = 0; s < SWAPS; s++) before[s] += voice.swap[s].value;
+    // A switch heard through its own ramp: what that ramp has reached
+    for (int k = 0; k < SWITCHES; k++) {
+      Ramp *ramp = switch_ramp(voice, k);
+      double &heard = before[SWAP_SWITCH + k];
+      if (voice.lanes.lane[AUTO_EQ_ON + k].count || swapping(voice.swap[SWAP_SWITCH + k]))
+        heard = clamp(heard, 0, 1);
+      else
+        heard = ramp ? ramp->value : 1;
+    }
+  }
+  read_lanes(voice.lanes, data, count);
+  if (voice.deesser_asked) switch_deesser(voice, is_audition);
+  if (!live) {
+    for (Ramp &ramp : voice.swap) ramp_to(ramp, 0, 0);
+    place_pan(voice, voice.pan.value);
+    return;
+  }
+  lanes_at(voice, frame, after);
+  for (int s = 0; s < SWAPS; s++) {
+    voice.swap[s].value = before[s] - after[s];
+    ramp_to(voice.swap[s], 0, s < SWAP_SWITCH ? ramp_frames : switch_frames);
+  }
+}
+
+// The ramps of a swap added to a lane's values over block indices [first, end)
+void add_swap(Ramp &ramp, int first, int end, double *out) {
+  if (!swapping(ramp)) return;
+  for (int i = first; i < end; i++) out[i] += advance(ramp);
+}
+
+inline void fill(double *out, int first, int end, double value) {
+  for (int i = first; i < end; i++) out[i] = value;
+}
+
+// The voice's automation over block indices [first, end), for its frames from rel + first
+void prepare_lanes(Voice &voice, int64_t rel, int first, int end) {
+  moving = Moving{};
+  bool any = voice.lanes.any;
+  for (const Ramp &ramp : voice.swap)
+    if (swapping(ramp)) any = true;
+  if (!any) return;
+  const Lane *lane = voice.lanes.lane;
+
+  const Lane &gain = lane[AUTO_GAIN];
+  if (gain.count || swapping(voice.swap[SWAP_GAIN])) {
+    if (gain.count) gain_factors(gain, rel, voice.offset, first, end, lane_gain);
+    else fill(lane_gain, first, end, 1);
+    add_swap(voice.swap[SWAP_GAIN], first, end, lane_gain);
+    moving.gain = lane_gain;
+    moving.gain_low = gain.count ? gain.min : 0;
+    moving.gain_high = gain.count ? gain.max : 1e300;
+  }
+
+  const Lane &pan = lane[AUTO_PAN];
+  if (pan.count || swapping(voice.swap[SWAP_PAN])) {
+    if (pan.count) moving_offsets(pan, rel, voice.offset, first, end, lane_pan);
+    else fill(lane_pan, first, end, 0);
+    add_swap(voice.swap[SWAP_PAN], first, end, lane_pan);
+    moving.pan = lane_pan;
+  }
+
+  const Lane &makeup = lane[AUTO_COMPRESSOR_MAKEUP];
+  if (makeup.count || swapping(voice.swap[SWAP_MAKEUP])) {
+    if (makeup.count) moving_offsets(makeup, rel, voice.offset, first, end, lane_makeup);
+    else fill(lane_makeup, first, end, 0);
+    add_swap(voice.swap[SWAP_MAKEUP], first, end, lane_makeup);
+    moving.makeup = lane_makeup;
+    moving.makeup_low = makeup.count ? makeup.min : -1e300;
+    moving.makeup_high = makeup.count ? makeup.max : 1e300;
+  }
+
+  for (int k = 0; k < SWITCHES; k++) {
+    const Lane &on = lane[AUTO_EQ_ON + k];
+    Ramp &swap = voice.swap[SWAP_SWITCH + k];
+    if (!on.count && !swapping(swap)) continue;
+    double *wet = lane_wet[k];
+    if (on.count) switch_wets(on, rel, first, end, switch_frames, wet);
+    else {
+      Ramp *ramp = switch_ramp(voice, k);
+      fill(wet, first, end, ramp ? ramp->target : 1);
+    }
+    if (swapping(swap)) {
+      add_swap(swap, first, end, wet);
+      for (int i = first; i < end; i++) wet[i] = clamp(wet[i], 0, 1);
+    }
+    moving.wet[k] = wet;
+  }
 }
 
 // A voice ready to start a play: no state from before, its values reached
@@ -454,6 +708,7 @@ void restart(Voice &voice) {
   ramp_to(voice.pan, voice.pan.target, 0);
   ramp_to(voice.unheard, voice.unheard.target, 0);
   ramp_to(voice.trim, voice.trim.target, 0);
+  for (Ramp &ramp : voice.swap) ramp_to(ramp, 0, 0);
   place_pan(voice, voice.pan.value);
   ramp_to(voice.presence, voice.ready && !voice.muted ? 1 : 0, 0);
 }
@@ -782,6 +1037,7 @@ void read_frames(Voice &voice, int64_t rel, int first, int ready, bool fades, co
     if (mask) at = static_cast<int64_t>(static_cast<uint64_t>(at) & mask);
     const float *sample = data + at * CHANNELS;
     double gain = advance(voice.gain);
+    if (moving.gain) gain = clamp(gain * moving.gain[i], moving.gain_low, moving.gain_high);
     if (fades && (frame < voice.in_end || frame >= voice.out_start))
       gain = gain * fade_at(voice, frame);
     double presence = advance(voice.presence);
@@ -819,6 +1075,7 @@ void read_frames_down_mixed(Voice &voice, int64_t rel, int first, int ready, boo
     int64_t at = span.base + i;
     if (mask) at = static_cast<int64_t>(static_cast<uint64_t>(at) & mask);
     double gain = advance(voice.gain);
+    if (moving.gain) gain = clamp(gain * moving.gain[i], moving.gain_low, moving.gain_high);
     if (fades && (frame < voice.in_end || frame >= voice.out_start))
       gain = gain * fade_at(voice, frame);
     double presence = advance(voice.presence);
@@ -905,6 +1162,7 @@ void render_voice(Voice &voice, int64_t rel, int a, int b, bool fades, bool tapp
     if (rel + b >= voice.length) voice.run = OVER;
     return;
   }
+  prepare_lanes(voice, rel, first, b);
 
   // [first, ready) reads the source; [ready, end) is not written yet; from `end` it is over
   int64_t to_end = voice.length - rel;
@@ -921,10 +1179,18 @@ void render_voice(Voice &voice, int64_t rel, int a, int b, bool fades, bool tapp
   // The chain in its order (ADR 017): gate, compressor before the EQ, the EQ, compressor after
   // it, de-esser
   double reduced[3];
-  reduced[0] = run_slot(voice.gate, voice.gate_wet, first, b);
-  reduced[1] = run_slot(voice.compressor[1], voice.compressor_wet[1], first, b);
+  int32_t place = voice.compressor_place;
+  reduced[0] = run_slot(voice.gate, voice.gate_wet, moving.wet[1], first, b,
+                        [&](int from, int to) { return run_gate(voice, rel, from, to); });
+  reduced[1] = run_slot(
+      voice.compressor[1], voice.compressor_wet[1], place == 1 ? moving.wet[2] : nullptr, first,
+      b, [&](int from, int to) { return run_compressor(voice, 1, rel, from, to); });
 
-  // The EQ, crossfaded from the previous one while a change settles
+  // The EQ, crossfaded from the previous one while a change settles; its switch automated, heard
+  // as far as its lane says
+  const double *eq_wet = moving.wet[0];
+  if (eq_wet)
+    for (int i = first; i < b; i++) dry[i] = input[i];
   EqSet &heard = voice.eq[voice.active];
   if (voice.xfade_left > 0) {
     for (int i = first; i < b; i++) previous[i] = input[i];
@@ -938,9 +1204,15 @@ void render_voice(Voice &voice, int64_t rel, int a, int b, bool fades, bool tapp
       voice.xfade_left--;
     }
   }
+  if (eq_wet)
+    for (int i = first; i < b; i++) input[i] = dry[i] + splat(eq_wet[i]) * (input[i] - dry[i]);
 
-  reduced[1] = max(reduced[1], run_slot(voice.compressor[0], voice.compressor_wet[0], first, b));
-  reduced[2] = run_slot(voice.deesser, voice.deesser_wet, first, b);
+  double after_eq = run_slot(
+      voice.compressor[0], voice.compressor_wet[0], place == 0 ? moving.wet[2] : nullptr, first,
+      b, [&](int from, int to) { return run_compressor(voice, 0, rel, from, to); });
+  reduced[1] = max(reduced[1], after_eq);
+  reduced[2] = run_slot(voice.deesser, voice.deesser_wet, moving.wet[3], first, b,
+                        [&](int from, int to) { return run_deesser(voice, rel, from, to); });
 
   if (tapped) {
     for (int k = 0; k < 3; k++) tapped_reduction[k] = max(tapped_reduction[k], reduced[k]);
@@ -960,7 +1232,12 @@ void render_voice(Voice &voice, int64_t rel, int a, int b, bool fades, bool tapp
                  voice.trim.left > 0;
   double steady = -1;
   for (int i = first; i < b; i++) {
-    if (voice.pan.left > 0) place_pan(voice, advance(voice.pan));
+    if (moving.pan) {
+      double pan = clamp(advance(voice.pan) + moving.pan[i], -1, 1);
+      if (pan != voice.placed) place_pan(voice, pan);
+    } else if (voice.pan.left > 0) {
+      place_pan(voice, advance(voice.pan));
+    }
     double l = input[i][0], r = input[i][1];
     if (leveled) {
       bool moving = voice.unheard.left > 0 || voice.trim.left > 0;
@@ -1227,7 +1504,10 @@ void apply_voice(Voice &voice, const Record &record, bool is_audition) {
       break;
     case VOICE_GATE: {
       bool on = v[0] != 0;
-      if (on) voice.gate.set(v[1], v[2], v[3], v[4], v[5], rate);
+      if (on) {
+        set_base(voice, GATE_PARAMS, 5, v + 1);
+        voice.gate.set(v[1], v[2], v[3], v[4], v[5], rate);
+      }
       switch_slot(voice, voice.gate, voice.gate_wet, on, is_audition);
       break;
     }
@@ -1238,6 +1518,7 @@ void apply_voice(Voice &voice, const Record &record, bool is_audition) {
         break;
       }
       int32_t place = v[0] == 2 ? 1 : 0;
+      set_base(voice, COMPRESSOR_PARAMS, 5, v + 1);
       voice.compressor[0].set(v[1], v[2], v[3], v[4], v[5], rate);
       voice.compressor[1].set(v[1], v[2], v[3], v[4], v[5], rate);
       if (place != was && voice.compressor_wet[was].target == 1) {
@@ -1260,17 +1541,25 @@ void apply_voice(Voice &voice, const Record &record, bool is_audition) {
       voice.compressor[1].set_makeup(v[0], frames);
       break;
     }
-    case VOICE_DEESSER: {
-      // No amount: a bypass, the input as it is
-      bool on = v[0] != 0 && v[2] > 0;
-      if (on) voice.deesser.set(v[1], v[2], rate);
-      switch_slot(voice, voice.deesser, voice.deesser_wet, on, is_audition);
+    case VOICE_DEESSER:
+      voice.deesser_asked = v[0] != 0;
+      if (voice.deesser_asked) {
+        set_base(voice, DEESSER_PARAMS, 2, v + 1);
+        voice.deesser.set(v[1], v[2], rate);
+      }
+      switch_deesser(voice, is_audition);
       break;
-    }
     case VOICE_LEVEL: {
       int32_t frames = sounding(voice, is_audition) && audible(voice) ? compare_frames : 0;
       ramp_to(voice.unheard, v[0] != 0 ? 0 : 1, frames);
       ramp_to(voice.trim, v[1], frames);
+      break;
+    }
+    case VOICE_LANES: {
+      const double *data = reinterpret_cast<const double *>(static_cast<uintptr_t>(v[0]));
+      int64_t frame = is_audition ? audition_position : cursor - voice.start;
+      swap_lanes(voice, data, static_cast<int32_t>(v[1]), is_audition,
+                 sounding(voice, is_audition) && audible(voice), frame < 0 ? 0 : frame);
       break;
     }
     default:
@@ -1299,6 +1588,7 @@ void settle(Voice &voice, bool is_audition) {
   clear(voice.eq[0]);
   clear(voice.eq[1]);
   clear_dynamics(voice);
+  for (Ramp &ramp : voice.swap) ramp_to(ramp, 0, 0);
   ramp_to(voice.presence, voice.ready && !voice.muted ? 1 : 0, declick_frames);
 }
 
@@ -1375,6 +1665,7 @@ void apply_record(const Record &record) {
     case VOICE_MAKEUP:
     case VOICE_DEESSER:
     case VOICE_LEVEL:
+    case VOICE_LANES:
       if (index < 0 || index >= MAX_VOICES) break;
       apply_voice(voices[index], record, false);
       // The audition hears the voice's sound as it changes, not its place or its mute
@@ -1696,6 +1987,7 @@ void init(double sample_rate) {
   xfade_frames = static_cast<int32_t>(to_frames(0.010));
   declick_frames = static_cast<int32_t>(to_frames(0.004));
   compare_frames = static_cast<int32_t>(to_frames(0.020));
+  switch_frames = static_cast<int32_t>(to_frames(0.030));
   for (int i = 0; i < MAX_VOICES; i++) voices[i] = Voice{};
   audition = Voice{};
   audition_twin = Voice{};

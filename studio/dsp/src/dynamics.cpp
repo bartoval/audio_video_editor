@@ -158,7 +158,8 @@ void Compressor::take_state(const Compressor &other) {
   makeup = other.makeup;
 }
 
-double Compressor::process(v2d *buffer, int first, int end) {
+double Compressor::process(v2d *buffer, int first, int end, const double *makeup_offsets,
+                           double low, double high) {
   double most = 0;
   double held = reduction;
   for (int i = first; i < end; i++) {
@@ -180,7 +181,12 @@ double Compressor::process(v2d *buffer, int first, int end) {
       if (dmath::fabs(held - wanted) < SETTLED) held = wanted;
     }
     if (held > most) most = held;
-    double db = makeup.next() - held;
+    double gain = makeup.next();
+    if (makeup_offsets) {
+      gain += makeup_offsets[i];
+      gain = gain < low ? low : (gain > high ? high : gain);
+    }
+    double db = gain - held;
     if (db != 0) buffer[i] *= splat(gain_of(db));
   }
   reduction = held;

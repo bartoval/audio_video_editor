@@ -425,8 +425,8 @@ describe('determinism', () => {
   // The fixture runs on its own instance and memory: it builds its plan inside the module
   const fixtures = createInstance(bytes, createMemory(256 << 20));
 
-  const fixture = (from, seconds) => {
-    const pointer = fixtures.exports.fx_render(from, seconds) >>> 0;
+  const fixture = (from, seconds, render = fixtures.exports.fx_render) => {
+    const pointer = render(from, seconds) >>> 0;
     const frames = fixtures.exports.fx_frames();
     // A copy out of the shared memory: hashing reads a plain buffer
     return Uint8Array.from(new Uint8Array(fixtures.memory.buffer, pointer, frames * 8));
@@ -448,20 +448,44 @@ describe('determinism', () => {
     );
   });
 
+  // With its lanes (ADR 027): the browsers check the same file (tests/integration/ModuleGoldens).
+  // Record again only after a change to automation: `-u`
+  it('renders the fixture with its lanes to the bytes every runtime gives', async () => {
+    const automated = (from, seconds) =>
+      fixture(from, seconds, fixtures.exports.fx_render_automated);
+    const hashes = {
+      'automated 0-8 s': hash(automated(0, 8)),
+      'automated 1.5-5.5 s': hash(automated(1.5, 4))
+    };
+
+    expect(hash(automated(0, 8))).toBe(hashes['automated 0-8 s']);
+    expect(hashes['automated 0-8 s']).not.toBe(hash(fixture(0, 8)));
+    await expect(JSON.stringify(hashes, null, 2) + '\n').toMatchFileSnapshot(
+      './__snapshots__/fixture-automated.json'
+    );
+  });
+
   it.runIf(existsSync(path.join(build, 'native-fixture')))(
     'gives the native build the same bytes',
     () => {
       const dir = mkdtempSync(path.join(os.tmpdir(), 'mixer-'));
       const files = [path.join(dir, 'from0.raw'), path.join(dir, 'inside.raw')];
       execFileSync(path.join(build, 'native-fixture'), files, { stdio: 'inherit' });
+      const automated = fixtures.exports.fx_render_automated;
       const pairs = [
         [fixture(0, 8), readFileSync(files[0])],
         [meterBytes(), readFileSync(`${files[0]}.meters`)],
         [fixture(1.5, 4), readFileSync(files[1])],
         [meterBytes(), readFileSync(`${files[1]}.meters`)]
       ];
+      // With its lanes: the samples only
+      const samples = [
+        ...pairs.filter((_, i) => i % 2 === 0),
+        [fixture(0, 8, automated), readFileSync(`${files[0]}.automated`)],
+        [fixture(1.5, 4, automated), readFileSync(`${files[1]}.automated`)]
+      ];
 
-      for (const [wasm, native] of pairs.filter((_, i) => i % 2 === 0)) {
+      for (const [wasm, native] of samples) {
         const a = new Float32Array(wasm.buffer, wasm.byteOffset, wasm.length / 4);
         const b = new Float32Array(native.buffer, native.byteOffset, native.length / 4);
         let differing = 0;
