@@ -3,6 +3,7 @@
 export * from './animation';
 export * from './dom';
 export * from './format';
+export * from './shortcut';
 export {
   setScale,
   getScale,

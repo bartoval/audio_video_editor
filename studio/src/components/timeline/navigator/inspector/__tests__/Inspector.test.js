@@ -5,7 +5,7 @@ import * as EventService from '../../../../../services/EventService';
 import { EVENT, LABEL } from '../../../../../config/constants';
 import { project } from '../../../../../project';
 import audioEngine from '../../../../../services/audioEngine';
-import { playbackStore, uiStore } from '../../../../../store';
+import { playbackStore } from '../../../../../store';
 import { createEq } from '../../../../../project/eq';
 import { createClip } from '../../../../../project/model';
 import { COMPRESSOR_FIELDS, createCompressor, createGate } from '../../../../../project/dynamics';
@@ -326,7 +326,9 @@ describe('Inspector', () => {
       await vi.waitFor(() => expect($source()).toBe('take 3.wav · 00:10.000–00:30.000'));
 
       for (const label of ['take 3', 'take 3.wav']) {
-        inspector.set({ getSelected: () => createMockZone({ label, source: { start: 10, end: 30 } }) });
+        inspector.set({
+          getSelected: () => createMockZone({ label, source: { start: 10, end: 30 } })
+        });
         expect($name()).toBe(label);
         expect($source()).toBe('00:10.000–00:30.000');
       }
@@ -393,14 +395,14 @@ describe('Inspector', () => {
       expect(canApply()).toBe(false);
     });
 
-    it('tells the app while its draft has changes not applied: they are not saved either', () => {
-      expect(uiStore.getState().inspectorDraft).toBe(false);
-
+    it('drops the draft when closed: only Apply changes sends it to the project', () => {
       fireEvent.change(document.querySelector('[data-ref="pan"]'), { target: { value: '-50' } });
-      expect(uiStore.getState().inspectorDraft).toBe(true);
+      inspector.close();
+      inspector.open();
 
-      apply();
-      expect(uiStore.getState().inspectorDraft).toBe(false);
+      expect(canApply()).toBe(false);
+      expect(mockZone.revert).toHaveBeenCalled();
+      expect(project.transaction).not.toHaveBeenCalled();
     });
 
     it('keeps every change of the draft in one undo step', () => {

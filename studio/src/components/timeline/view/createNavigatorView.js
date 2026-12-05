@@ -1,7 +1,7 @@
 // @ts-check
 
 import { effect } from '../../../lib/signal';
-import { getNavigatorX } from '../../../lib';
+import { formatShortcut, getNavigatorX } from '../../../lib';
 import { LABEL, TRACKS } from '../../../config/constants';
 import { icon } from '../../../ui';
 
@@ -68,11 +68,11 @@ export function createNavigatorView($parent, options) {
         </button>
       </div>
       <div class="timeline-zoom" role="group" aria-label="${LABEL.ZOOM}">
-        <button type="button" class="button button--icon timeline-zoom__btn" data-zoom="out" data-tooltip="${LABEL.ZOOM_OUT_HINT}" aria-label="${LABEL.ZOOM_OUT}">
+        <button type="button" class="button button--icon timeline-zoom__btn" data-zoom="out" data-tooltip="${LABEL.ZOOM_OUT_HINT(formatShortcut('Mod', '−'))}" aria-label="${LABEL.ZOOM_OUT}">
           ${icon('dash-lg')}
         </button>
-        <button type="button" class="button timeline-zoom__btn timeline-zoom__fit" data-zoom="fit" data-tooltip="${LABEL.ZOOM_FIT_HINT}">${LABEL.ZOOM_FIT}</button>
-        <button type="button" class="button button--icon timeline-zoom__btn" data-zoom="in" data-tooltip="${LABEL.ZOOM_IN_HINT}" aria-label="${LABEL.ZOOM_IN}">
+        <button type="button" class="button timeline-zoom__btn timeline-zoom__fit" data-zoom="fit" data-tooltip="${LABEL.ZOOM_FIT_HINT(formatShortcut('Mod', '0'))}">${LABEL.ZOOM_FIT}</button>
+        <button type="button" class="button button--icon timeline-zoom__btn" data-zoom="in" data-tooltip="${LABEL.ZOOM_IN_HINT(formatShortcut('Mod', '+'))}" aria-label="${LABEL.ZOOM_IN}">
           ${icon('plus-lg')}
         </button>
       </div>

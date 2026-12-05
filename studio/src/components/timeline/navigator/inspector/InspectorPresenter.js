@@ -271,11 +271,6 @@ export default class InspectorPresenter {
     });
 
     this.#disposers.push(
-      // A draft not applied is a change not saved: Save and leaving the page say so
-      effect(() => {
-        const pending = Object.values(this.#changed.get()).some(Boolean);
-        untracked(() => uiStore.actions.setInspectorDraft(pending));
-      }),
       // The meters are read only while the clip can be heard: the mixer taps one clip at a time
       effect(() => {
         const on = playing.get() && clipId.get() !== null;
@@ -318,6 +313,7 @@ export default class InspectorPresenter {
     EventService.emitLocal(EVENT.INSPECTOR_VISIBILITY, { isOpen: true });
   }
 
+  /** Closing is not applying: the draft is dropped, the clip sounds as the project has it */
   close() {
     this.#discard();
     this.#isOpen = false;
@@ -351,7 +347,6 @@ export default class InspectorPresenter {
   destroy() {
     this.#disposers.forEach(dispose => dispose());
     this.#disposers = [];
-    uiStore.actions.setInspectorDraft(false);
     cancelAnimationFrame(this.#frame);
     this.#eq?.destroy();
     this.#eq = null;

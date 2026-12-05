@@ -125,6 +125,21 @@ describe('ShortcutService', () => {
       expect(event.defaultPrevented).toBe(false);
     });
 
+    it('leaves a key that a control took already (Delete on an EQ band)', () => {
+      const handler = vi.fn(() => true);
+      ShortcutService.register('Delete', handler);
+      const $band = document.createElement('button');
+      document.body.append($band);
+      $band.addEventListener('keydown', event => event.preventDefault());
+
+      $band.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Delete', cancelable: true, bubbles: true })
+      );
+
+      expect(handler).not.toHaveBeenCalled();
+      $band.remove();
+    });
+
     it('stops propagation when configured', () => {
       const handler = vi.fn(() => true);
       ShortcutService.register('a', handler, { stopPropagation: true });
@@ -254,6 +269,23 @@ describe('ShortcutService', () => {
       ShortcutService.clearActionHandler('toggleCutMode');
     });
 
+    it('b picks the Split tool, Shift+B divides the selected clip at the playhead', () => {
+      const tool = vi.fn();
+      const atPlayhead = vi.fn(() => true);
+      ShortcutService.setActionHandler('toggleSplitMode', tool);
+      ShortcutService.setActionHandler('splitSelectedAtPlayhead', atPlayhead);
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'b' }));
+      expect(tool).toHaveBeenCalledOnce();
+      expect(atPlayhead).not.toHaveBeenCalled();
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'B', shiftKey: true }));
+      expect(atPlayhead).toHaveBeenCalledOnce();
+      expect(tool).toHaveBeenCalledOnce();
+      ShortcutService.clearActionHandler('toggleSplitMode');
+      ShortcutService.clearActionHandler('splitSelectedAtPlayhead');
+    });
+
     it('d calls duplicateSelectedTrack handler', () => {
       const handler = vi.fn();
       ShortcutService.setActionHandler('duplicateSelectedTrack', handler);
@@ -263,6 +295,72 @@ describe('ShortcutService', () => {
 
       expect(handler).toHaveBeenCalled();
       ShortcutService.clearActionHandler('duplicateSelectedTrack');
+    });
+
+    it('holds back a key held down: D duplicates once, zoom keeps going', () => {
+      const duplicate = vi.fn();
+      const zoomIn = vi.fn(() => true);
+      ShortcutService.setActionHandler('duplicateSelectedTrack', duplicate);
+      ShortcutService.setActionHandler('zoomIn', zoomIn);
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', repeat: true }));
+      expect(duplicate).toHaveBeenCalledTimes(1);
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: '=', ctrlKey: true }));
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: '=', ctrlKey: true, repeat: true })
+      );
+      expect(zoomIn).toHaveBeenCalledTimes(2);
+      ShortcutService.clearActionHandler('duplicateSelectedTrack');
+      ShortcutService.clearActionHandler('zoomIn');
+    });
+
+    it('leaves Space and Enter to the focused control: a button works, playback stays', () => {
+      const $save = document.createElement('button');
+      document.body.append($save);
+      $save.focus();
+
+      const space = new KeyboardEvent('keydown', { key: ' ', cancelable: true, bubbles: true });
+      $save.dispatchEvent(space);
+
+      expect(space.defaultPrevented).toBe(false);
+      expect(PlaybackController.play).not.toHaveBeenCalled();
+      $save.remove();
+    });
+
+    it('deletes what has the focus: a marker reached with Tab, nothing from another panel', () => {
+      const deleteMarker = vi.fn(() => true);
+      const deleteTrack = vi.fn();
+      ShortcutService.setActionHandler('deleteMarker', deleteMarker);
+      ShortcutService.setActionHandler('deleteSelectedTrack', deleteTrack);
+      const $timeline = document.createElement('section');
+      $timeline.className = 'studio-timeline';
+      $timeline.innerHTML = '<button class="marker-pin" data-marker-id="m1"></button>';
+      const $panel = document.createElement('aside');
+      $panel.innerHTML = '<button>Threshold</button>';
+      document.body.append($timeline, $panel);
+      const del = $target =>
+        $target.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Delete', cancelable: true, bubbles: true })
+        );
+
+      const $pin = $timeline.querySelector('.marker-pin');
+      $pin.focus();
+      del($pin);
+      expect(deleteMarker).toHaveBeenCalledWith('m1');
+      expect(deleteTrack).not.toHaveBeenCalled();
+
+      const $control = $panel.querySelector('button');
+      $control.focus();
+      del($control);
+      expect(deleteTrack).not.toHaveBeenCalled();
+
+      $control.blur();
+      del(document.body);
+      expect(deleteTrack).toHaveBeenCalledOnce();
+      $timeline.remove();
+      $panel.remove();
     });
 
     it('m calls addMarker action handler', () => {
@@ -377,6 +475,43 @@ describe('ShortcutService', () => {
       document.dispatchEvent(event);
 
       expect(handler).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['save', 's'],
+      ['preview', 'e']
+    ])('runs %s with Ctrl or Cmd and "%s", not the browser\'s own', (action, key) => {
+      const handler = vi.fn(() => true);
+      ShortcutService.setActionHandler(action, handler);
+
+      const withCtrl = new KeyboardEvent('keydown', { key, ctrlKey: true, cancelable: true });
+      document.dispatchEvent(withCtrl);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key, metaKey: true }));
+
+      expect(handler).toHaveBeenCalledTimes(2);
+      expect(withCtrl.defaultPrevented).toBe(true);
+    });
+
+    it('saves with Ctrl and "s" from a text field too (an Inspector value being typed)', () => {
+      const handler = vi.fn(() => true);
+      ShortcutService.setActionHandler('save', handler);
+      const $input = document.createElement('input');
+      document.body.append($input);
+      $input.focus();
+
+      const event = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(event);
+      $input.remove();
+
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(event.defaultPrevented).toBe(true);
+    });
+
+    it('leaves Ctrl and "s" to the browser when no project is open', () => {
+      const event = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(event);
+
+      expect(event.defaultPrevented).toBe(false);
     });
 
     it('clears action handler', () => {

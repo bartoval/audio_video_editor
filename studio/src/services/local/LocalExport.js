@@ -12,21 +12,51 @@ import { muxVideo, videoDuration } from '../../lib/export/muxVideo';
  * @typedef {{ url: string, filename: string, type: 'video' | 'audio' }} ExportResult
  */
 
-/** OPFS folder holding the latest export, written there instead of in memory (ADR 010) */
+/**
+ * OPFS folder of the exports, written there instead of in memory (ADR 010): one folder in it
+ * per tab, so a tab drops only its own export, never one another open tab still shows
+ */
 const FOLDER = 'exports';
+/** This tab's folder in it */
+const TAB = crypto.randomUUID();
+
+/** @param {string} tab */
+const lockOf = tab => `studio-export:${tab}`;
+// Held while this tab is open: a folder whose tab no longer holds its lock is left over
+navigator.locks?.request(lockOf(TAB), () => new Promise(() => {}));
 
 /** @type {string | null} */
 let exportUrl = null;
 
+/**
+ * The exports of tabs that are closed (and files of the time before tabs had folders): nothing
+ * can show or download them any more
+ * @param {FileSystemDirectoryHandle} exports
+ */
+const dropLeftovers = async exports => {
+  if (!navigator.locks) return;
+  const held = new Set(((await navigator.locks.query()).held ?? []).map(lock => lock.name));
+  // Listed first: a folder changes under a listing that removes as it goes
+  const names = [];
+  for await (const name of exports.keys()) names.push(name);
+  for (const name of names) {
+    if (name !== TAB && !held.has(lockOf(name))) {
+      await exports.removeEntry(name, { recursive: true }).catch(() => {});
+    }
+  }
+};
+
 /** @param {string} name */
 const createFile = async name => {
   const root = await navigator.storage.getDirectory();
-  const folder = await root.getDirectoryHandle(FOLDER, { create: true });
+  const exports = await root.getDirectoryHandle(FOLDER, { create: true });
+  await dropLeftovers(exports);
+  const folder = await exports.getDirectoryHandle(TAB, { create: true });
 
   return folder.getFileHandle(name, { create: true });
 };
 
-/** Drop the latest export, its file and its URL */
+/** Drop this tab's latest export, its file and its URL; other tabs' exports stay */
 export async function discardExport() {
   if (exportUrl) {
     URL.revokeObjectURL(exportUrl);
@@ -34,7 +64,11 @@ export async function discardExport() {
   }
 
   const root = await navigator.storage.getDirectory();
-  await root.removeEntry(FOLDER, { recursive: true }).catch(() => {});
+  const exports = await root.getDirectoryHandle(FOLDER).catch(() => null);
+  if (!exports) return;
+  await exports.removeEntry(TAB, { recursive: true }).catch(() => {});
+  // The folder itself when no other tab has an export in it
+  await root.removeEntry(FOLDER).catch(() => {});
 }
 
 /**

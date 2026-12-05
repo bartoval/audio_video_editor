@@ -80,6 +80,7 @@ export const EVENT = {
   SIDE_PANEL_SECTION: 'sidePanel:section',
   /** Inspector opened or closed (its section, shortcut, a clip selected): { isOpen: boolean } */
   INSPECTOR_VISIBILITY: 'inspector:visibility',
+  /** Save is about to write the project: the Inspector applies its draft first */
   MARKER_PREVIOUS: 'marker:previous',
   MARKER_NEXT: 'marker:next',
   LOOP_TOGGLE: 'loop:toggle',
@@ -107,6 +108,8 @@ export const LABEL = {
   SAVED: 'Saved',
   UNSAVED_CHANGES: 'Unsaved changes',
   PREVIEW: 'Preview',
+  PREVIEW_HINT: (/** @type {string} */ keys) =>
+    `Render the project for an export preview · ${keys}`,
   SERVER_UNREACHABLE: 'Server unreachable.',
   EXPORTING: 'Exporting...',
   EXPORTING_SUBTEXT: 'This may take a few minutes',
@@ -155,7 +158,7 @@ export const LABEL = {
   AUDIO_MISSING: 'This audio file is no longer on this device.',
   AIFF_UNSUPPORTED: (/** @type {string} */ encoding) =>
     `This AIFF file is encoded as ${encoding}, which the app cannot read. Export it as PCM or float.`,
-  LIBRARY_PLAY: 'Play',
+  LIBRARY_PLAY: 'Preview audio file',
   LIBRARY_INFO: 'Track info',
   LIBRARY_ADD_TO_TIMELINE: 'Add to timeline',
   LIBRARY_DELETE: 'Delete',
@@ -275,6 +278,7 @@ export const LABEL = {
   // Clip EQ (ADR 014)
   EQ_TITLE: 'EQ',
   EQ_ON: 'EQ on',
+  EQ_ON_HINT: 'Turn the EQ on or off. Off bypasses it and keeps its bands.',
   EQ_SUMMARY_OFF: 'Off',
   EQ_SUMMARY_FLAT: 'Flat',
   EQ_SUMMARY_BANDS: (/** @type {number} */ count) => `${count} band${count === 1 ? '' : 's'}`,
@@ -301,6 +305,8 @@ export const LABEL = {
   // Clip dynamics (ADR 017, ADR 024)
   DYNAMICS_TITLES: { gate: 'Gate', compressor: 'Compressor', deesser: 'De-esser' },
   DYNAMICS_ON: (/** @type {string} */ title) => `${title} on`,
+  DYNAMICS_ON_HINT: (/** @type {string} */ title) =>
+    `Turn the ${title.toLowerCase()} on or off. Off bypasses it and keeps its settings.`,
   DYNAMICS_SUMMARY_OFF: 'Off',
   DYNAMICS_FIELDS: {
     threshold: 'Threshold',
@@ -314,12 +320,17 @@ export const LABEL = {
     frequency: 'Frequency',
     amount: 'Amount'
   },
-  DYNAMICS_PLACE: 'Place',
+  DYNAMICS_PLACE: 'Compressor position',
   DYNAMICS_PLACES: { afterEq: 'After EQ', beforeEq: 'Before EQ' },
+  DYNAMICS_PLACE_HINTS: {
+    afterEq: 'Compress the EQ-adjusted signal',
+    beforeEq: 'Compress the signal before the EQ'
+  },
   DYNAMICS_REDUCTION: 'Reduction',
   DYNAMICS_ADVANCED: 'Advanced',
   DYNAMICS_RESET: 'Remove',
-  DYNAMICS_RESET_HINT: 'Take this effect off the clip',
+  DYNAMICS_RESET_HINT: (/** @type {string} */ title) =>
+    `Remove the ${title.toLowerCase()} and its settings from this clip when you apply changes`,
   LEVEL: 'Level',
   LEVEL_UNIT: 'LUFS',
   LEVEL_HINT: 'Loudness now, momentary: the clip (top) and the master (bottom)',
@@ -329,6 +340,12 @@ export const LABEL = {
   CLIP_TOOLS: 'Clip tools',
   TIMELINE_SCRUBBER: 'Timeline scrubber',
   TIMELINE_VIEWPORT: 'Timeline viewport',
+  TIMELINE_SCROLL_HINT: (/** @type {string} */ keys) => `Scroll timeline left or right · ${keys}`,
+  TIMELINE_VIEWPORT_RANGE: (
+    /** @type {string} */ start,
+    /** @type {string} */ end,
+    /** @type {string} */ total
+  ) => `${start}–${end} of ${total}`,
   RESIZE_LEFT: 'Resize left',
   RESIZE_RIGHT: 'Resize right',
   TIMELINE_EMPTY: 'Select or drag audio tracks from the library',
@@ -369,10 +386,11 @@ export const LABEL = {
   INSPECTOR_HEAR: 'Hear',
   INSPECTOR_BEFORE: 'Before',
   INSPECTOR_AFTER: 'After',
-  INSPECTOR_HEARING_CLIP: 'Change a setting to compare',
-  INSPECTOR_HEARING_BEFORE: 'Hearing the clip as applied',
-  INSPECTOR_HEARING_AFTER: 'Hearing your changes',
-  INSPECTOR_BEFORE_HINT: 'The clip as applied. Switch while it plays to compare',
+  INSPECTOR_HEARING_CLIP: 'Edit a setting to compare it with the current clip.',
+  INSPECTOR_HEARING_BEFORE: 'Before · Hearing the last applied settings.',
+  INSPECTOR_HEARING_AFTER: 'After · Hearing your unapplied changes.',
+  INSPECTOR_BEFORE_HINT:
+    'The clip with its last applied settings. Switch while it plays to compare',
   INSPECTOR_AFTER_HINT: 'The clip with your changes, not applied yet',
   /** Match loudness (ADR 017 §3), under its switch: which version is turned down, "Before −3.3 dB" */
   INSPECTOR_MATCH: (/** @type {'before' | 'after'} */ version, /** @type {string} */ db) =>
@@ -383,11 +401,13 @@ export const LABEL = {
   INSPECTOR_MATCH_FAILED: 'Not measured',
   INSPECTOR_MATCH_LOUDNESS: 'Match loudness',
   INSPECTOR_MATCH_HINT:
-    'Plays Before and After equally loud, so you hear what the change does, not that it is louder',
+    'Temporarily turns down the louder version so you can compare at equal loudness: “After −2 dB” is only for listening, the clip keeps its volume',
   INSPECTOR_CHANGES: (/** @type {number} */ count) =>
-    count === 0 ? 'No changes' : `${count} change${count === 1 ? '' : 's'}. Apply before switching clips.`,
+    count === 0
+      ? 'No changes'
+      : `${count} change${count === 1 ? '' : 's'}. Apply before switching clips.`,
   CHANGED: 'Changed',
-  PLAY_PREVIEW: 'Play preview',
+  PLAY_PREVIEW: 'Play this clip on its own',
   PREVIEW_POSITION: 'Preview position',
   PITCH: 'Pitch',
   SPEED: 'Speed',
@@ -407,16 +427,18 @@ export const LABEL = {
   SUPERZOOM: 'SuperZoom',
   ZOOM: 'Zoom',
   ZOOM_IN: 'Zoom in',
-  ZOOM_IN_HINT: 'Zoom in (Ctrl +)',
+  ZOOM_IN_HINT: (/** @type {string} */ keys) => `Zoom in on the timeline · ${keys}`,
   ZOOM_OUT: 'Zoom out',
-  ZOOM_OUT_HINT: 'Zoom out (Ctrl −)',
+  ZOOM_OUT_HINT: (/** @type {string} */ keys) => `Zoom out of the timeline · ${keys}`,
   ZOOM_FIT: 'Fit',
-  ZOOM_FIT_HINT: 'Fit timeline (Ctrl 0)',
+  ZOOM_FIT_HINT: (/** @type {string} */ keys) => `Fit the timeline to the window · ${keys}`,
   PLAYBACK_CONTROLS: 'Playback controls',
   REWIND: 'Rewind to start',
   SKIP_BACK: (/** @type {number} */ seconds) => `Skip back ${seconds} s`,
   PLAY: 'Play',
   PAUSE: 'Pause',
+  PLAY_TIMELINE: 'Play timeline · Space',
+  PAUSE_TIMELINE: 'Pause timeline · Space',
   STOP: 'Stop',
   SKIP_FORWARD: (/** @type {number} */ seconds) => `Skip forward ${seconds} s`,
   GO_TO_END: 'Go to end',
@@ -427,7 +449,8 @@ export const LABEL = {
   NEXT_MARKER: 'Next marker',
   NEXT_MARKER_HINT: 'Next marker (])',
   LOOP_MARKERS: 'Loop between markers',
-  LOOP_MARKERS_HINT: 'Loop between markers (L)',
+  LOOP_MARKERS_HINT: 'Loop between the first two markers · L',
+  LOOP_MARKERS_NEEDS_TWO: 'Add two markers to set a loop',
   CLIP_MUTED: (/** @type {string} */ name) => `${name} (muted)`,
   SECTION_LIBRARY: 'Library',
   SECTION_INSPECTOR: 'Inspector',
@@ -436,21 +459,26 @@ export const LABEL = {
   TOOL_DUPLICATE: 'Duplicate',
   TOOL_MUTE: 'Mute',
   TOOL_DELETE: 'Delete',
-  TOOLBAR_CUT: 'Cut (C): drag over clips to remove a part',
-  TOOLBAR_SPLIT: 'Split: click clips to divide them where you click',
-  TOOLBAR_DUPLICATE: 'Duplicate: click clips to copy them (D copies the selected clip)',
-  TOOLBAR_DELETE: 'Delete: click clips to remove them (Del removes the selected clip)',
-  TOOLBAR_MUTE: 'Mute: click clips to silence them or bring them back (U for the selected clip)',
+  TOOLBAR_CUT: 'Cut tool (C): drag across a clip, then click the highlighted range to remove it',
+  TOOLBAR_SPLIT:
+    'Split tool (B): click a clip to divide it where you click · Shift+B divides the selected clip at the playhead',
+  TOOLBAR_DUPLICATE:
+    'Duplicate tool: click clips to duplicate them · D duplicates the selected clip',
+  TOOLBAR_DELETE:
+    'Delete tool: click clips to remove them · Del removes the selected marker, else the selected clip',
+  TOOLBAR_MUTE:
+    'Mute tool: click clips to silence them or bring them back · U for the selected clip',
   TOOL_HINT_NONE: 'Pick a tool, then click the clips',
-  TOOL_HINT_CUT: 'Drag over a clip to remove that part · double-click to split · Esc to stop',
-  TOOL_HINT_SPLIT: 'Click a clip where to divide it · Esc to stop',
+  TOOL_HINT_CUT:
+    'Drag across a clip, then click the highlighted range to remove it · double-click to split · Esc to stop',
+  TOOL_HINT_SPLIT:
+    'Click a clip where to divide it · Shift+B: the selected clip at the playhead · Esc to stop',
   TOOL_HINT_DUPLICATE: 'Click a clip to copy it · Esc to stop',
   TOOL_HINT_MUTE: 'Click a clip to silence it or bring it back · Esc to stop',
   TOOL_HINT_DELETE: 'Click a clip to remove it · Esc to stop',
   TOOLBAR_SNAP: 'Snap (S): clips stick to the playhead, markers and other clips',
   TOOLBAR_SUPERZOOM: 'SuperZoom (Z): a magnified waveform around the pointer',
-  MARKERS_LANE:
-    'Markers: click to add one (M adds one at the playhead), drag to move, double-click to remove',
+  MARKERS_LANE: 'Click to add a marker here. Press M to add one at the playhead.',
   MARKERS_HINT: 'Markers · click to add, double-click to remove',
   MARKERS_CLEAR: 'Clear',
   MARKERS_CLEAR_TITLE: 'Remove all markers',

@@ -133,7 +133,7 @@ const template = () => `
         <small class="inspector-clip__source" data-ref="clipSource"></small>
       </div>
       <div class="inspector-strip">
-        <button type="button" data-ref="playBtn" data-action="play" class="button button--primary button--toned button--icon button--sm button--play" disabled aria-label="${LABEL.PLAY_PREVIEW}">
+        <button type="button" data-ref="playBtn" data-action="play" class="button button--primary button--toned button--icon button--sm button--play" disabled aria-label="${LABEL.PLAY_PREVIEW}" data-tooltip="${LABEL.PLAY_PREVIEW}">
           ${icon('play-fill')}
         </button>
         <div data-ref="waveformContainer" class="inspector-waveform-container surface surface--well surface--tinted"></div>

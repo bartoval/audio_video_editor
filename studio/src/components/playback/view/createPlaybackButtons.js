@@ -11,6 +11,7 @@ export function createPlaybackButtons($parent) {
   let isPlaying = false;
   let isLoopActive = false;
   let hasMarkers = false;
+  let canLoop = false;
 
   const $container = createElement('div', {
     className: 'transport-buttons',
@@ -57,7 +58,7 @@ export function createPlaybackButtons($parent) {
     size: 'lg',
     icon: 'play-fill',
     iconSize: 'lg',
-    tooltip: LABEL.PLAY,
+    tooltip: LABEL.PLAY_TIMELINE,
     attrs: { 'aria-label': LABEL.PLAY },
     onClick: handleClick(() => (isPlaying ? handlers.onPause?.() : handlers.onPlay?.())),
     parent: $el
@@ -130,7 +131,7 @@ export function createPlaybackButtons($parent) {
     size: 'md',
     iconSize: 'md',
     icon: 'repeat',
-    tooltip: LABEL.LOOP_MARKERS_HINT,
+    tooltip: LABEL.LOOP_MARKERS_NEEDS_TWO,
     attrs: { 'aria-label': LABEL.LOOP_MARKERS, disabled: true },
     onClick: handleClick(() => handlers.onLoopToggle?.()),
     parent: $markerGroup
@@ -139,16 +140,17 @@ export function createPlaybackButtons($parent) {
   const updateMarkerButtons = () => {
     $prevMarkerBtn.disabled = !hasMarkers;
     $nextMarkerBtn.disabled = !hasMarkers;
-    $loopBtn.disabled = !hasMarkers;
+    // The loop is between the first two markers: with fewer, it says what to add
+    $loopBtn.disabled = !canLoop;
+    $loopBtn.dataset.tooltip = canLoop ? LABEL.LOOP_MARKERS_HINT : LABEL.LOOP_MARKERS_NEEDS_TWO;
     $loopBtn.classList.toggle('active', isLoopActive);
   };
 
   const updateButtons = () => {
-    const label = isPlaying ? LABEL.PAUSE : LABEL.PLAY;
-
     setIcon($playBtn.querySelector('.icon'), isPlaying ? 'pause-fill' : 'play-fill');
-    $playBtn.setAttribute('aria-label', label);
-    $playBtn.setAttribute('data-tooltip', label);
+    $playBtn.setAttribute('aria-label', isPlaying ? LABEL.PAUSE : LABEL.PLAY);
+    // The tooltip names the key too: Space plays and pauses wherever no control has the focus
+    $playBtn.setAttribute('data-tooltip', isPlaying ? LABEL.PAUSE_TIMELINE : LABEL.PLAY_TIMELINE);
     $playBtn.classList.toggle('is-active', isPlaying);
   };
 
@@ -174,6 +176,11 @@ export function createPlaybackButtons($parent) {
 
       if (state.hasMarkers !== undefined) {
         hasMarkers = state.hasMarkers;
+        updateMarkerButtons();
+      }
+
+      if (state.canLoop !== undefined) {
+        canLoop = state.canLoop;
         updateMarkerButtons();
       }
 

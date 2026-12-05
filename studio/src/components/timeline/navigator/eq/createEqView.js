@@ -50,6 +50,7 @@ export function createEqView($parent, options) {
     id: 'eq',
     title: LABEL.EQ_TITLE,
     onLabel: LABEL.EQ_ON,
+    onHint: LABEL.EQ_ON_HINT,
     lampColor: 'var(--fn-eq)',
     className: 'eq',
     enabled,

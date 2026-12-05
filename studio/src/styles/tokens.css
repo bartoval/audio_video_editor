@@ -78,8 +78,7 @@
   --surface-app-light: color-mix(in srgb, var(--teal-300) 8%, transparent);
   --surface-app-backdrop:
     radial-gradient(70% 60% at 78% 0%, var(--surface-app-light), transparent 45%),
-    radial-gradient(55% 50% at 0% 100%, var(--surface-app-light), transparent 45%),
-    var(--gray-900);
+    radial-gradient(55% 50% at 0% 100%, var(--surface-app-light), transparent 45%), var(--gray-900);
   --surface-panel: var(--gray-750);
   --surface-inset: var(--gray-900);
   --surface-raised: var(--gray-550);

@@ -3,6 +3,7 @@ import * as api from '../../services/api';
 import HeaderActionsService from '../../services/HeaderActionsService';
 import { getUuid } from '../../services/workspace';
 import * as EventService from '../../services/EventService';
+import * as ShortcutService from '../../services/ShortcutService';
 import { NAV } from '../../config/routes';
 import { EVENT, NOTIFY_TYPE, LABEL } from '../../config/constants';
 import { escapeHtml } from '../../lib';
@@ -13,8 +14,9 @@ import PreviewModal from './PreviewModal';
 import { openNewProject } from '../newProject';
 import { createProjectSelector, createHeaderActions } from './view';
 
-/** Changes that a reload would lose: the project's since its last Save, or the Inspector's draft */
-const unsaved = () => projectStore.isDirty() || uiStore.getState().inspectorDraft;
+/** Changes that a reload would lose: the project's since its last Save (an Inspector draft not
+ * applied is not the project's) */
+const unsaved = () => projectStore.isDirty();
 
 export default class HeaderPresenter {
   #projectSelector = null;
@@ -51,7 +53,24 @@ export default class HeaderPresenter {
     this.#initViews($parent, advanced);
     this.#initModal();
     this.#subscribeEvents();
+    this.#registerShortcuts();
     this.#loadProjects();
+  }
+
+  /**
+   * Ctrl/⌘+S and Ctrl/⌘+E do what Save and Preview do, when they could be pressed; the keys are
+   * the app's either way (the browser's Save page has nothing to save here)
+   */
+  #registerShortcuts() {
+    const isBusy = () => this.#isSaving || this.#isExporting;
+    ShortcutService.setActionHandler('save', () => {
+      if (!isBusy() && (this.#hasTracks || this.#hasBackup)) this.#handleSave();
+      return true;
+    });
+    ShortcutService.setActionHandler('preview', () => {
+      if (!isBusy() && this.#hasTracks) this.#handlePreview();
+      return true;
+    });
   }
 
   #initViews($parent, advanced) {
@@ -96,10 +115,7 @@ export default class HeaderPresenter {
     const hasClips = current => Object.keys(current.clips).length > 0;
 
     const showAdvanced = ({ advanced }) => this.#headerActions?.setState({ advanced });
-    this.#unsubscribeAdvanced = uiStore.subscribe(state => {
-      showAdvanced(state);
-      this.#followUnsaved();
-    });
+    this.#unsubscribeAdvanced = uiStore.subscribe(showAdvanced);
     showAdvanced(uiStore.getState());
 
     // A project deleted from the storage manager leaves the list
@@ -143,19 +159,17 @@ export default class HeaderPresenter {
     }
 
     // Check if backup exists for current workspace
-    await this.#checkBackupExists();
+    this.#checkBackupExists();
     this.#syncUIState();
   }
 
-  async #checkBackupExists() {
-    try {
-      const response = await api.load();
-      this.#hasBackup = Object.keys(response).length > 0;
-      const project = this.#projects.find(project => project.uuid === this.#currentUuid);
-      if (project) project.hasLocalState = this.#hasBackup;
-    } catch {
-      this.#hasBackup = false;
-    }
+  /**
+   * Whether the open project has a Save, as the list of projects says: reading the project
+   * itself (api.load) would also drop renders that unsaved edits still use
+   */
+  #checkBackupExists() {
+    const project = this.#projects.find(project => project.uuid === this.#currentUuid);
+    this.#hasBackup = Boolean(project?.hasLocalState);
   }
 
   #handleSelectProject(uuid) {
@@ -310,6 +324,8 @@ export default class HeaderPresenter {
   }
 
   destroy() {
+    ShortcutService.clearActionHandler('save');
+    ShortcutService.clearActionHandler('preview');
     window.removeEventListener('beforeunload', this.#confirmLeave);
     this.#unsubscribeTimeline?.();
     this.#unsubscribeProjects?.();

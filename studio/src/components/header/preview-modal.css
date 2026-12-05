@@ -51,13 +51,8 @@
   border: 3px solid var(--border-strong);
   border-top-color: var(--accent-default);
   border-radius: 50%;
-  animation: preview-spin 1s linear infinite;
-}
-
-@keyframes preview-spin {
-  to {
-    transform: rotate(360deg);
-  }
+  /* The app's one turn (utilities.css) */
+  animation: spin 1s linear infinite;
 }
 
 .preview-loader-text {

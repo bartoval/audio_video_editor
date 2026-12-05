@@ -7,7 +7,8 @@ vi.mock('../../../lib', () => ({
     if (options.html) el.innerHTML = options.html;
     if (options.parent) options.parent.appendChild(el);
     return el;
-  })
+  }),
+  formatShortcut: (...keys) => keys.join('+')
 }));
 
 vi.mock('../../../config/constants', () => ({
@@ -17,6 +18,7 @@ vi.mock('../../../config/constants', () => ({
     SAVE: 'Save',
     UNSAVED_CHANGES: 'Unsaved changes',
     PREVIEW: 'Preview',
+    PREVIEW_HINT: keys => `Render the project for an export preview · ${keys}`,
     ADVANCED: 'Advanced',
     ADVANCED_HINT: 'More controls'
   }
@@ -74,11 +76,11 @@ describe('createHeaderActions', () => {
     headerActions.setState({ isDirty: true });
     expect($unsaved.hidden).toBe(false);
     expect($unsaved.getAttribute('aria-label')).toBe('Unsaved changes');
-    expect($save.dataset.tooltip).toBe('Save · Unsaved changes');
+    expect($save.dataset.tooltip).toBe('Save · Mod+S · Unsaved changes');
 
     headerActions.setState({ isDirty: false });
     expect($unsaved.hidden).toBe(true);
-    expect($save.dataset.tooltip).toBe('Save');
+    expect($save.dataset.tooltip).toBe('Save · Mod+S');
   });
 
   it('blocks repeated save clicks while saving', () => {

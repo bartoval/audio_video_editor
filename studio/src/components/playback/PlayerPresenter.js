@@ -19,6 +19,7 @@ import { playbackStore } from '../../store';
  * @property {boolean} disabled
  * @property {Error | null} error
  * @property {boolean} hasMarkers
+ * @property {boolean} canLoop - two markers at least: the loop is between the first two
  * @property {boolean} isLoopActive
  */
 
@@ -42,6 +43,7 @@ export default class PlayerPresenter {
     disabled: false,
     error: null,
     hasMarkers: false,
+    canLoop: false,
     isLoopActive: false
   };
 
@@ -57,7 +59,11 @@ export default class PlayerPresenter {
 
   #registerEventListeners() {
     // The marker buttons follow the markers of the project
-    const followMarkers = current => this.setState({ hasMarkers: current.markers.length > 0 });
+    const followMarkers = current =>
+      this.setState({
+        hasMarkers: current.markers.length > 0,
+        canLoop: current.markers.length >= 2
+      });
     followMarkers(project.getProject());
     this.#unsubscribeMarkersChanged = project.subscribe(followMarkers);
 

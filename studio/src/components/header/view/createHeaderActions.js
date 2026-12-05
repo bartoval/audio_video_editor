@@ -1,5 +1,5 @@
 /** Header actions factory - the Advanced switch (Production only), undo, redo, save, preview */
-import { createElement } from '../../../lib';
+import { createElement, formatShortcut } from '../../../lib';
 import { LABEL } from '../../../config/constants';
 import { icon, setIcon } from '../../../ui';
 
@@ -22,6 +22,8 @@ export function createHeaderActions($parent, { showAdvanced = false } = {}) {
     isDirty: false
   };
 
+  const saveHint = `${LABEL.SAVE} · ${formatShortcut('Mod', 'S')}`;
+
   // On narrow windows the buttons show only their icon (header.css)
   const $el = createElement('div', {
     className: 'split',
@@ -35,18 +37,18 @@ export function createHeaderActions($parent, { showAdvanced = false } = {}) {
             <span class="header-divider" aria-hidden="true"></span>`
           : ''
       }
-      <button class="button button--icon" data-action="undo" data-tooltip="${LABEL.UNDO} (Ctrl+Z)" aria-label="${LABEL.UNDO}" disabled>
+      <button class="button button--icon" data-action="undo" data-tooltip="${LABEL.UNDO} · ${formatShortcut('Mod', 'Z')}" aria-label="${LABEL.UNDO}" disabled>
         ${icon('arrow-counterclockwise')}
       </button>
-      <button class="button button--icon" data-action="redo" data-tooltip="${LABEL.REDO} (Ctrl+Shift+Z)" aria-label="${LABEL.REDO}" disabled>
+      <button class="button button--icon" data-action="redo" data-tooltip="${LABEL.REDO} · ${formatShortcut('Mod', 'Shift', 'Z')}" aria-label="${LABEL.REDO}" disabled>
         ${icon('arrow-clockwise')}
       </button>
       <span class="header-divider" aria-hidden="true"></span>
-      <button class="button header-save" data-action="save" data-tooltip="${LABEL.SAVE}">
+      <button class="button header-save" data-action="save" data-tooltip="${saveHint}">
         ${icon(ICON_SAVE)}<span class="header-label">${LABEL.SAVE}</span>
         <span class="dot header-save__unsaved" data-ref="unsaved" role="img" aria-label="${LABEL.UNSAVED_CHANGES}" hidden></span>
       </button>
-      <button class="button button--primary" data-action="preview" data-tooltip="${LABEL.PREVIEW}">
+      <button class="button button--primary" data-action="preview" data-tooltip="${LABEL.PREVIEW_HINT(formatShortcut('Mod', 'E'))}">
         ${icon(ICON_PREVIEW)}<span class="header-label">${LABEL.PREVIEW}</span>
       </button>
     `,
@@ -115,7 +117,7 @@ export function createHeaderActions($parent, { showAdvanced = false } = {}) {
         currentState;
       // Changes not saved yet: a dot on Save's corner, so the header keeps its width
       $unsaved.hidden = !isDirty;
-      $saveBtn.dataset.tooltip = isDirty ? `${LABEL.SAVE} · ${LABEL.UNSAVED_CHANGES}` : LABEL.SAVE;
+      $saveBtn.dataset.tooltip = isDirty ? `${saveHint} · ${LABEL.UNSAVED_CHANGES}` : saveHint;
       const isBusy = isSaving || isExporting;
       $undoBtn.disabled = isBusy || !canUndo;
       $redoBtn.disabled = isBusy || !canRedo;

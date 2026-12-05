@@ -1,6 +1,8 @@
 import RulerView from '../ruler/RulerView';
 import MinimapView from './MinimapView';
 import { startDrag } from '../../../../ui';
+import { LABEL } from '../../../../config/constants';
+import { formatTime } from '../../../../lib';
 
 /**
  * Minimap Presenter - Orchestrates state, drag/resize logic, and RulerView
@@ -51,7 +53,8 @@ export default class MinimapPresenter {
       onTrackClick: event => this.#handleClick(event),
       onViewportDragStart: (event, clickX) => this.#handleViewportDragStart(event, clickX),
       onResizeStart: (event, edge) => this.#startResize(event, edge),
-      onWheel: event => this.#handleWheel(event)
+      onWheel: event => this.#handleWheel(event),
+      onKey: event => this.#handleKey(event)
     });
 
     this.#ruler = new RulerView(this.#view.getRulerContainer());
@@ -86,6 +89,15 @@ export default class MinimapPresenter {
     this.#viewportWidth = width;
 
     this.#view.setViewport(startX, width);
+    this.#view.setRange(
+      viewportStartTime,
+      this.#duration,
+      LABEL.TIMELINE_VIEWPORT_RANGE(
+        formatTime(viewportStartTime),
+        formatTime(viewportEndTime),
+        formatTime(this.#duration)
+      )
+    );
   }
 
   updatePlayhead(time) {
@@ -288,13 +300,58 @@ export default class MinimapPresenter {
 
     event.preventDefault();
     event.stopPropagation();
+    this.#zoomBy(event.deltaY > 0 ? 1.1 : 0.9);
+  };
 
+  /**
+   * The keys of the focused viewport, as a slider's: arrows scroll a tenth of the view (Shift: a
+   * whole view), Home and End go to the ends, + and - zoom as the wheel does
+   * @param {KeyboardEvent} event
+   */
+  #handleKey = event => {
+    const step = event.shiftKey ? 1 : 0.1;
+    /** @type {Record<string, () => void>} */
+    const keys = {
+      ArrowLeft: () => this.scrollBy(-step),
+      ArrowRight: () => this.scrollBy(step),
+      Home: () => this.#scrollTo(0),
+      End: () => this.#scrollTo(this.#barWidth - this.#viewportWidth),
+      '+': () => this.#zoomBy(0.9),
+      '=': () => this.#zoomBy(0.9),
+      '-': () => this.#zoomBy(1.1)
+    };
+    const action = keys[event.key];
+    if (!action) return;
+
+    // Taken here: the page's shortcuts leave it
+    event.preventDefault();
+    action();
+  };
+
+  /** Scroll by a fraction of the visible timeline. @param {number} fraction */
+  scrollBy(fraction) {
+    if (this.#duration <= 0 || this.#viewportWidth <= 0 || this.#barWidth <= 0) return;
+    this.#scrollTo(this.#viewportPosX + this.#viewportWidth * fraction);
+  }
+
+  /** The view to start at `posX`, within the bar; the timeline follows @param {number} posX */
+  #scrollTo(posX) {
+    const next = Math.max(0, Math.min(posX, this.#barWidth - this.#viewportWidth));
+    this.#viewportPosX = next;
+    this.#view.setViewport(next, this.#viewportWidth);
+    this.#onScroll(next / this.#scaleFactorX);
+  }
+
+  /**
+   * Wider (factor > 1) or narrower around its middle: the timeline zooms to it
+   * @param {number} factor
+   */
+  #zoomBy(factor) {
     this.#isUserResizing = true;
 
-    const zoomFactor = event.deltaY > 0 ? 1.1 : 0.9;
     const centerX = this.#viewportPosX + this.#viewportWidth / 2;
 
-    let newWidth = this.#viewportWidth * zoomFactor;
+    let newWidth = this.#viewportWidth * factor;
     newWidth = Math.max(this.#minViewportWidth, Math.min(newWidth, this.#maxViewportWidth));
 
     let newPosX = centerX - newWidth / 2;
@@ -307,7 +364,7 @@ export default class MinimapPresenter {
     this.#emitZoom();
 
     requestAnimationFrame(() => this.#endUserResize());
-  };
+  }
 
   #emitZoom() {
     if (!this.#onZoom) {

@@ -256,6 +256,32 @@ describe('Export', () => {
     await discardExport();
   }, 30000);
 
+  it("drops only its own tab's export; a closed tab's is dropped by the next export", async () => {
+    const root = await navigator.storage.getDirectory();
+    const exports = await root.getDirectoryHandle('exports', { create: true });
+    const other = await exports.getDirectoryHandle('other-tab', { create: true });
+    await other.getFileHandle('export.wav', { create: true });
+    // The other tab is open while it holds its lock
+    let closeOtherTab;
+    const open = new Promise(resolve => (closeOtherTab = resolve));
+    const holding = navigator.locks.request('studio-export:other-tab', () => open);
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    const clips = project([
+      { id: 'a', audioId: 'level.wav', start: 0, source: { start: 0, end: 1 } }
+    ]);
+    await exportProject({ project: clips, duration: 1, withVideo: false });
+    await discardExport();
+    await expect(exports.getDirectoryHandle('other-tab')).resolves.toBeTruthy();
+
+    closeOtherTab();
+    await holding;
+    await exportProject({ project: clips, duration: 1, withVideo: false });
+    await expect(exports.getDirectoryHandle('other-tab')).rejects.toThrow();
+    await discardExport();
+    expect(await exportsFolder()).toBe(false);
+  });
+
   it('leaves no file when it is stopped, or fails', async () => {
     const controller = new AbortController();
     const running = exportProject({

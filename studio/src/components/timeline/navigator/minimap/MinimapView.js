@@ -1,5 +1,5 @@
 import { LABEL } from '../../../../config/constants';
-import { View, applyTransform3d } from '../../../../lib';
+import { View, applyTransform3d, formatShortcut } from '../../../../lib';
 
 /** Pure view for Minimap - handles DOM rendering and user interactions */
 export default class MinimapView extends View {
@@ -15,6 +15,7 @@ export default class MinimapView extends View {
   #onViewportDragStart = null;
   #onResizeStart = null;
   #onWheel = null;
+  #onKey = null;
 
   constructor($parent, callbacks = {}) {
     super($parent);
@@ -23,6 +24,7 @@ export default class MinimapView extends View {
     this.#onViewportDragStart = callbacks.onViewportDragStart || (() => {});
     this.#onResizeStart = callbacks.onResizeStart || (() => {});
     this.#onWheel = callbacks.onWheel || (() => {});
+    this.#onKey = callbacks.onKey || (() => {});
 
     this.mount();
   }
@@ -46,6 +48,10 @@ export default class MinimapView extends View {
     this.#$viewport.setAttribute('role', 'slider');
     this.#$viewport.setAttribute('aria-label', LABEL.TIMELINE_VIEWPORT);
     this.#$viewport.setAttribute('tabindex', '0');
+    this.#$viewport.setAttribute('aria-valuemin', '0');
+    this.#$viewport.dataset.tooltip = LABEL.TIMELINE_SCROLL_HINT(
+      formatShortcut('Mod', 'Shift', '←/→')
+    );
 
     this.#$handleLeft = document.createElement('div');
     this.#$handleLeft.className = 'grab minimap-handle minimap-handle-left';
@@ -74,12 +80,14 @@ export default class MinimapView extends View {
     this.#$track.addEventListener('pointerdown', this.#handlePointerDown);
     this.#$track.addEventListener('click', this.#handleClick);
     this.#$track.addEventListener('wheel', this.#handleWheel, { passive: false });
+    this.#$viewport.addEventListener('keydown', this.#handleKey);
   }
 
   onDestroy() {
     this.#$track?.removeEventListener('pointerdown', this.#handlePointerDown);
     this.#$track?.removeEventListener('click', this.#handleClick);
     this.#$track?.removeEventListener('wheel', this.#handleWheel);
+    this.#$viewport?.removeEventListener('keydown', this.#handleKey);
 
     super.onDestroy();
   }
@@ -95,6 +103,19 @@ export default class MinimapView extends View {
   setViewport(posX, width) {
     this.#$viewport.style.left = `${posX}px`;
     this.#$viewport.style.width = `${width}px`;
+  }
+
+  /**
+   * The part of the timeline in view, for assistive technology: where it starts, in seconds,
+   * and as words
+   * @param {number} start - seconds
+   * @param {number} total - seconds
+   * @param {string} text - e.g. "0:12–0:45 of 3:55"
+   */
+  setRange(start, total, text) {
+    this.#$viewport.setAttribute('aria-valuenow', String(Math.round(start)));
+    this.#$viewport.setAttribute('aria-valuemax', String(Math.round(total)));
+    this.#$viewport.setAttribute('aria-valuetext', text);
   }
 
   setPlayhead(posX) {
@@ -144,5 +165,9 @@ export default class MinimapView extends View {
 
   #handleWheel = event => {
     this.#onWheel(event);
+  };
+
+  #handleKey = event => {
+    this.#onKey(event);
   };
 }

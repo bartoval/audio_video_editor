@@ -118,8 +118,8 @@ body {
 }
 
 /* Workspace unavailable (App.js): the whole page, a message and the way home */
-.workspace-unavailable {
-  height: 100%;
+.studio:has(> .workspace-unavailable) {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 
 .workspace-unavailable__content {

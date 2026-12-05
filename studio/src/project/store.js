@@ -32,10 +32,13 @@ export function createProjectStore(
   let nextStepId = 1;
   /** Id of the last step when the project was saved (0: as loaded) */
   let savedStepId = 0;
+  /** Id of the newest step the history dropped (0: none): the project still holds its change */
+  let baseStepId = 0;
   /** @type {(Step & { error?: string }) | null} the transaction being built */
   let open = null;
 
-  const lastStepId = () => undoStack.at(-1)?.id ?? 0;
+  /** The project's revision: its last step, or with none left the one the history dropped */
+  const lastStepId = () => undoStack.at(-1)?.id ?? baseStepId;
 
   /** @param {Change} change */
   const notify = change => {
@@ -94,7 +97,7 @@ export function createProjectStore(
     undoStack.push(step);
 
     if (undoStack.length > historyLimit) {
-      undoStack.shift();
+      baseStepId = undoStack.shift().id;
     }
 
     redoStack = [];
@@ -262,12 +265,20 @@ export function createProjectStore(
       undoStack = [];
       redoStack = [];
       savedStepId = 0;
+      baseStepId = 0;
       notify({ type: 'load' });
     },
 
-    /** The project as it is now was saved */
-    markSaved() {
-      savedStepId = lastStepId();
+    /** The project's revision now: what to give markSaved() for the document read now */
+    revision: () => lastStepId(),
+
+    /**
+     * A document was saved: the project at `revision` (read with it), by default as it is now.
+     * Changes made while it was written stay unsaved
+     * @param {number} [revision]
+     */
+    markSaved(revision = lastStepId()) {
+      savedStepId = revision;
     },
 
     /** Whether there are changes since the last load or save (undoing back to it counts) */

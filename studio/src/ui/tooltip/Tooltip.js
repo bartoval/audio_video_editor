@@ -100,10 +100,27 @@ export function installTooltips({ delay = 400, warmFor = 500 } = {}) {
     if (owner && !owner.contains(/** @type {Node | null} */ (event.relatedTarget))) hide();
   };
 
+  /**
+   * A control's own tooltip, or else its label's: a fader beside its named label explains itself
+   * when reached with Tab as its name does under the pointer
+   * @param {EventTarget | null} target
+   */
+  const focusTooltip = target =>
+    tooltipTarget(target) ??
+    (target instanceof HTMLInputElement ||
+    target instanceof HTMLSelectElement ||
+    target instanceof HTMLTextAreaElement
+      ? /** @type {HTMLElement | null} */ (
+          [...(target.labels ?? [])].find($label => $label.dataset.tooltip) ?? null
+        )
+      : null);
+
   /** @param {FocusEvent} event - keyboard focus shows it at once; a focus from a click does not */
   const handleFocusIn = event => {
-    const target = tooltipTarget(event.target);
-    if (target?.matches(':focus-visible')) showFor(target, { now: true });
+    const target = focusTooltip(event.target);
+    if (target && event.target instanceof Element && event.target.matches(':focus-visible')) {
+      showFor(target, { now: true });
+    }
   };
 
   /** @param {KeyboardEvent} event */

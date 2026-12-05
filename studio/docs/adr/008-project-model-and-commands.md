@@ -83,7 +83,7 @@ The saved document and the store hold the same JSON:
 - Every undo step holds the inverse commands of one `execute` or one transaction. Redo re-runs the originals.
 - History is capped (200 steps), cleared when a project loads, and kept across Save. Session changes such as selection or zoom are not in it.
 - Ctrl+Z and Ctrl+Shift+Z go through `ShortcutService`.
-- `isDirty = revision !== savedRevision`: the header can show unsaved changes, and Save stays manual. Autosave is out of scope. Built 2026-12-05: a dot on Save, and the browser asks before leaving, while the project has changes since its Save or the Inspector has a draft not applied (`uiStore.inspectorDraft`).
+- `isDirty = revision !== savedRevision`: the header can show unsaved changes, and Save stays manual. Autosave is out of scope. Built 2026-12-05: a dot on Save, and the browser asks before leaving, while the project has changes since its Save. An Inspector draft is not the project's: it counts only once applied, and Save leaves it out.
 
 ### 5. Gestures preview, then commit once
 

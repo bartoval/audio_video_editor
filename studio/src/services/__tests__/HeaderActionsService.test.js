@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../api', () => ({ backup: vi.fn(async () => ({ success: true })) }));
-vi.mock('../../project', () => ({ project: { getProject: vi.fn(), markSaved: vi.fn() } }));
+vi.mock('../../project', () => ({
+  project: { getProject: vi.fn(), markSaved: vi.fn(), revision: vi.fn(() => 7) }
+}));
 vi.mock('../../lib', () => ({ MasterClock: { getDuration: () => 12 } }));
 vi.mock('../local/LocalExport', () => ({
   exportProject: vi.fn(),
@@ -22,7 +24,8 @@ describe('HeaderActionsService.save', () => {
 
     expect(await HeaderActionsService.save()).toEqual({ success: true });
     expect(api.backup).toHaveBeenCalledWith(saved);
-    expect(projectStore.markSaved).toHaveBeenCalled();
+    // The revision read with the document, whatever changes came while it was written
+    expect(projectStore.markSaved).toHaveBeenCalledWith(7);
   });
 
   it('reports why saving failed, without the "Error:" prefix', async () => {

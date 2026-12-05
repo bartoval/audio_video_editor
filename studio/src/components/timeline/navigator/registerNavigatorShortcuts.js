@@ -3,12 +3,15 @@ import * as ToolMode from '../../../services/ToolMode';
 import { TRACK_ACTION } from '../../../config/constants';
 import SnappingService from '../../../services/SnappingService';
 import { playbackStore } from '../../../store';
+import { getPosXFromTime } from '../../../lib';
 
 const SHORTCUT_ACTIONS = [
   'toggleInspector',
   'addMarker',
   'deleteSelectedMarker',
-  'splitSelectedTrack',
+  'deleteMarker',
+  'toggleSplitMode',
+  'splitSelectedAtPlayhead',
   'duplicateSelectedTrack',
   'deleteSelectedTrack',
   'toggleMuteSelectedTrack',
@@ -26,12 +29,37 @@ const SHORTCUT_ACTIONS = [
  * Register all navigator keyboard shortcuts.
  * Returns a cleanup function that removes all handlers.
  *
- * @param {{ inspector: any, markers: any, tracks: any, onLoopToggle: () => void, zoom: { in: () => void, out: () => void, fit: () => void } }} deps
+ * @param {{ inspector: any, markers: any, tracks: any, scrollBy: (fraction: number) => void, onLoopToggle: () => void, zoom: { in: () => void, out: () => void, fit: () => void } }} deps
  * @returns {() => void}
  */
-export function registerNavigatorShortcuts({ inspector, markers, tracks, onLoopToggle, zoom }) {
+export function registerNavigatorShortcuts({
+  inspector,
+  markers,
+  tracks,
+  scrollBy,
+  onLoopToggle,
+  zoom
+}) {
+  const panKeys = { 'Ctrl+Shift+ArrowLeft': -0.1, 'Ctrl+Shift+ArrowRight': 0.1 };
+  for (const [key, fraction] of Object.entries(panKeys)) {
+    ShortcutService.register(
+      key,
+      () => {
+        scrollBy(fraction);
+        return true;
+      },
+      { global: true, repeat: true }
+    );
+  }
   ShortcutService.setActionHandler('toggleInspector', () => inspector.toggle());
   ShortcutService.setActionHandler('addMarker', () => markers.addAtPlayhead());
+
+  // The marker that has the focus (Tab), selected or not
+  ShortcutService.setActionHandler('deleteMarker', markerId => {
+    markers.remove(markerId);
+
+    return true;
+  });
 
   ShortcutService.setActionHandler('deleteSelectedMarker', () => {
     const selected = markers.getSelected();
@@ -46,7 +74,16 @@ export function registerNavigatorShortcuts({ inspector, markers, tracks, onLoopT
   });
 
   // Tools need no selection: the shortcut picks the tool, like its button
-  ShortcutService.setActionHandler('splitSelectedTrack', () => ToolMode.toggle(TRACK_ACTION.SPLIT));
+  ShortcutService.setActionHandler('toggleSplitMode', () => ToolMode.toggle(TRACK_ACTION.SPLIT));
+
+  // The selected clip, divided where the playhead is (the later part stays selected)
+  ShortcutService.setActionHandler('splitSelectedAtPlayhead', () => {
+    const selected = tracks.getSelected();
+
+    return selected
+      ? tracks.splitAt(selected, getPosXFromTime(playbackStore.getState().time))
+      : false;
+  });
 
   ShortcutService.setActionHandler('duplicateSelectedTrack', () => {
     const selected = tracks.getSelected();
@@ -97,6 +134,7 @@ export function registerNavigatorShortcuts({ inspector, markers, tracks, onLoopT
   }
 
   return () => {
+    Object.keys(panKeys).forEach(ShortcutService.unregister);
     SHORTCUT_ACTIONS.forEach(action => ShortcutService.clearActionHandler(action));
   };
 }

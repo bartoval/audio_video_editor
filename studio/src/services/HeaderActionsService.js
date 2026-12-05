@@ -20,10 +20,13 @@ class HeaderActionsService {
 
   async save() {
     try {
+      // The document and its revision read together: changes made while it is written stay
+      // unsaved
+      const revision = project.revision();
       const result = await api.backup(project.getProject());
 
       if (result.success) {
-        project.markSaved();
+        project.markSaved(revision);
       }
 
       return result;

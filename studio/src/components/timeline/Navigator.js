@@ -165,6 +165,7 @@ export default class Navigator {
       inspector: this.#inspector,
       markers: this.markers,
       tracks: this.tracks,
+      scrollBy: fraction => this.minimap.scrollBy(fraction),
       onLoopToggle: () => this.#handleLoopToggle(),
       zoom: { in: () => this.zoomIn(), out: () => this.zoomOut(), fit: () => this.zoomToFit() }
     });

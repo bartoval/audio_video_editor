@@ -177,6 +177,33 @@ describe('project store', () => {
       expect(store.isDirty()).toBe(true);
     });
 
+    it('marks saved the revision read with the document, not changes made while it was written', () => {
+      store.execute(addClip('a'));
+      const revision = store.revision();
+
+      // A change while the document is being written
+      store.execute({ type: 'clip.move', clipId: 'a', start: 3 });
+      store.markSaved(revision);
+      expect(store.isDirty()).toBe(true);
+
+      store.undo();
+      expect(store.isDirty()).toBe(false);
+    });
+
+    it('stays unsaved when undo runs out of a history that dropped its oldest step', () => {
+      const short = createProjectStore(withRow(), { historyLimit: 2 });
+      short.execute(addClip('a'));
+      short.execute(addClip('b'));
+      short.execute(addClip('c'));
+
+      short.undo();
+      short.undo();
+      expect(short.canUndo()).toBe(false);
+      // Clip a is still there, as the dropped step left it: not the project as loaded
+      expect(Object.keys(short.getProject().clips)).toEqual(['a']);
+      expect(short.isDirty()).toBe(true);
+    });
+
     it('starts over when another project is loaded', () => {
       store.execute(addClip('a'));
 

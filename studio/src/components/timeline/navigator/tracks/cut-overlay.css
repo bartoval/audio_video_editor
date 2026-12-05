@@ -30,6 +30,13 @@
   cursor: crosshair;
 }
 
+/* Less motion asked for: ready shows as its colour alone, still */
+@media (prefers-reduced-motion: reduce) {
+  .cut-zone-overlay.ready {
+    animation: none;
+  }
+}
+
 @keyframes cut-ready-pulse {
   0%,
   100% {

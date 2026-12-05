@@ -20,9 +20,7 @@ const initialState = {
   /** Audio from the library is being dragged: the timeline shows where it can drop */
   draggingAudio: false,
   /** The side column's width as dragged, px; null: the layout's own (--side-column-width) */
-  sideColumnWidth: null,
-  /** The Inspector's draft changes the clip: not in the project yet, so not saved either */
-  inspectorDraft: false
+  sideColumnWidth: null
 };
 
 let toastIdCounter = 0;
@@ -82,11 +80,6 @@ const uiStore = createStore(initialState, {
     /** @param {boolean} enabled */
     setAdvanced(state, enabled) {
       return state.advanced === enabled ? undefined : { advanced: enabled };
-    },
-
-    /** @param {boolean} pending */
-    setInspectorDraft(state, pending) {
-      return state.inspectorDraft === pending ? undefined : { inspectorDraft: pending };
     },
 
     /** @param {boolean} dragging */

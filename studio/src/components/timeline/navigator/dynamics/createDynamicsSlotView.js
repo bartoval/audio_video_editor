@@ -68,6 +68,7 @@ export function createDynamicsSlotView($parent, options) {
     id,
     title,
     onLabel: LABEL.DYNAMICS_ON(title),
+    onHint: LABEL.DYNAMICS_ON_HINT(title),
     lampColor: 'var(--dynamics-color)',
     className: `dynamics-slot dynamics-slot--${type}`,
     enabled,
@@ -100,7 +101,7 @@ export function createDynamicsSlotView($parent, options) {
         : ''
     }
     <div class="dynamics-slot__actions">
-      <button type="button" class="button button--sm button--ghost" data-ref="remove" data-tooltip="${LABEL.DYNAMICS_RESET_HINT}">${LABEL.DYNAMICS_RESET}</button>
+      <button type="button" class="button button--sm button--ghost" data-ref="remove" data-tooltip="${LABEL.DYNAMICS_RESET_HINT(title)}">${LABEL.DYNAMICS_RESET}</button>
     </div>
   `;
 
@@ -119,7 +120,11 @@ export function createDynamicsSlotView($parent, options) {
   const place =
     type === 'compressor'
       ? createTabs({
-          tabs: Object.entries(LABEL.DYNAMICS_PLACES).map(([tab, label]) => ({ id: tab, label })),
+          tabs: Object.entries(LABEL.DYNAMICS_PLACES).map(([tab, label]) => ({
+            id: tab,
+            label,
+            tooltip: LABEL.DYNAMICS_PLACE_HINTS[/** @type {'afterEq' | 'beforeEq'} */ (tab)]
+          })),
           active: slot.peek().place,
           label: LABEL.DYNAMICS_PLACE,
           className: 'dynamics-slot__place tabs--keys',

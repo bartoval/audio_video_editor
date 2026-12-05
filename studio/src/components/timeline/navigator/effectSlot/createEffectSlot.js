@@ -14,6 +14,7 @@ import { bindDisclosure, disclosureChevron } from '../../../../ui';
  * @property {string} id - unique on the page, for the body's id
  * @property {string} title
  * @property {string} onLabel - the switch's accessible name
+ * @property {string} [onHint] - what the switch does, on hover: off bypasses and keeps settings
  * @property {string} lampColor - the switch's lamp, the effect's colour (a CSS colour)
  * @property {string} [className] - the effect's own class, for its body's layout
  * @property {ReadonlySignal<boolean>} enabled - a clip is selected
@@ -45,7 +46,7 @@ export function createEffectSlot($parent, options) {
         <span class="dot" data-ref="changed" role="img" aria-label="${LABEL.CHANGED}" hidden></span>
         <span class="effect-slot__summary" data-ref="summary"></span>
       </button>
-      <input type="checkbox" class="switch switch--lamp" data-ref="on" aria-label="${options.onLabel}">
+      <input type="checkbox" class="switch switch--lamp" data-ref="on" aria-label="${options.onLabel}"${options.onHint ? ` data-tooltip="${options.onHint}"` : ''}>
     </div>
     <div class="effect-slot__body reveal" id="${id}-body" data-ref="body"></div>
   `;

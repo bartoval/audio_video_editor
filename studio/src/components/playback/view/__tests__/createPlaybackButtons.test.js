@@ -38,13 +38,25 @@ describe('createPlaybackButtons', () => {
     expect(handlers.onPlay).toHaveBeenCalledTimes(1);
   });
 
+  it('loops between the first two markers, and says to add two until there are', () => {
+    const $loop = () => document.querySelector(`[aria-label="${LABEL.LOOP_MARKERS}"]`);
+    buttons.setState({ hasMarkers: true, canLoop: false });
+    expect($loop().disabled).toBe(true);
+    expect($loop().dataset.tooltip).toBe(LABEL.LOOP_MARKERS_NEEDS_TWO);
+
+    buttons.setState({ canLoop: true });
+    expect($loop().disabled).toBe(false);
+    expect($loop().dataset.tooltip).toBe(LABEL.LOOP_MARKERS_HINT);
+  });
+
   it('shows what a press will do, and stays lit while playing', () => {
     expect($play().getAttribute('aria-label')).toBe(LABEL.PLAY);
     expect($play().classList.contains('is-active')).toBe(false);
 
     buttons.setState({ isPlaying: true });
     expect($play().getAttribute('aria-label')).toBe(LABEL.PAUSE);
-    expect($play().getAttribute('data-tooltip')).toBe(LABEL.PAUSE);
+    // The tooltip names the key as well
+    expect($play().getAttribute('data-tooltip')).toBe(LABEL.PAUSE_TIMELINE);
     expect($play().querySelector('.icon').classList.contains('icon-pause-fill')).toBe(true);
     expect($play().classList.contains('is-active')).toBe(true);
 

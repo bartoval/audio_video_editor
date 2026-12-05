@@ -85,6 +85,10 @@ export function createControlBar($parent) {
         $el.classList.toggle('has-error', !!state.error);
       }
 
+      if (state.canLoop !== undefined) {
+        buttons.setState({ canLoop: state.canLoop });
+      }
+
       if (state.hasMarkers !== undefined) {
         buttons.setState({ hasMarkers: state.hasMarkers });
       }
