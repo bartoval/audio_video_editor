@@ -8,7 +8,8 @@
  *
  * From the page: { type: 'start', bytes, sampleRate, records, lanes, chains, sources, rings,
  * first, length, tap }, answered by { type: 'ready', method }; then { type: 'next' }, answered by
- * { type: 'piece', left, right, done } (the arrays transferred), or once { type: 'measure' },
+ * { type: 'piece', left, right, done } (the arrays transferred; the last, done, also with the
+ * meters' readings, { master, voice }, over the range), or once { type: 'measure' },
  * answered by { type: 'measured', master, voice }: the loudness meters' readings over the range,
  * to its last frame (ADR 024; `tap`: the voice whose meter runs, -1 for none). Any failure:
  * { type: 'failed', message }.
@@ -201,7 +202,11 @@ async function start({
   return method;
 }
 
-/** The next piece of the mix, the last with the edge rule's fade when a tail still rings */
+/**
+ * The next piece of the mix, the last with the edge rule's fade (a tail still ringing there
+ * fades out; silence stays silence) and, measured to the range's last frame, the meters'
+ * readings
+ */
 async function next() {
   const current = /** @type {Export} */ (job);
   const left = current.length - current.rendered;
@@ -216,10 +221,11 @@ async function next() {
   }
   current.rendered += count;
 
-  const status = played();
+  played();
   const done = current.rendered >= current.length;
-  if (done && status.sounding > 0) fadeEnd(channels, Math.min(count, current.fade));
-  return { channels, done };
+  if (!done) return { channels, done, meters: null };
+  fadeEnd(channels, Math.min(count, current.fade));
+  return { channels, done, meters: current.link.meters() };
 }
 
 /** The meters' readings after every block of the range (they stop at its last frame) */
@@ -266,9 +272,9 @@ scope.onmessage = async ({ data }) => {
       finish();
       scope.postMessage({ type: 'measured', ...meters });
     } else if (data.type === 'next') {
-      const { channels, done } = await next();
+      const { channels, done, meters } = await next();
       if (done) finish();
-      scope.postMessage({ type: 'piece', left: channels[0], right: channels[1], done }, [
+      scope.postMessage({ type: 'piece', left: channels[0], right: channels[1], done, ...meters }, [
         channels[0].buffer,
         channels[1].buffer
       ]);
