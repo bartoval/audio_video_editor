@@ -329,6 +329,24 @@ describe('ShortcutService', () => {
       $save.remove();
     });
 
+    it('deletes nothing on the timeline from a control of the Mixer under it', () => {
+      const deleteTrack = vi.fn();
+      ShortcutService.setActionHandler('deleteSelectedTrack', deleteTrack);
+      const $timeline = document.createElement('section');
+      $timeline.className = 'studio-timeline';
+      $timeline.innerHTML = '<section id="mixer"><button>M</button></section>';
+      document.body.append($timeline);
+      const $mute = $timeline.querySelector('button');
+      $mute.focus();
+
+      $mute.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Backspace', cancelable: true, bubbles: true })
+      );
+
+      expect(deleteTrack).not.toHaveBeenCalled();
+      $timeline.remove();
+    });
+
     it('deletes what has the focus: a marker reached with Tab, nothing from another panel', () => {
       const deleteMarker = vi.fn(() => true);
       const deleteTrack = vi.fn();

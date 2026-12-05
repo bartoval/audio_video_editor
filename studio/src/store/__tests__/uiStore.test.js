@@ -52,6 +52,16 @@ describe('uiStore', () => {
     });
   });
 
+  describe('the Mixer', () => {
+    it('is closed until opened', () => {
+      expect(uiStore.getState().mixerOpen).toBe(false);
+
+      uiStore.actions.setMixerOpen(true);
+      expect(uiStore.getState().mixerOpen).toBe(true);
+      uiStore.actions.setMixerOpen(false);
+    });
+  });
+
   describe('pushToast', () => {
     it('adds a toast with auto-generated id', () => {
       uiStore.actions.pushToast({ type: 'success', msg: 'Saved!' });

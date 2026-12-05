@@ -29,12 +29,12 @@ Studio is static files (served with COOP/COEP) plus the service worker. Each pro
 
 ### 2. Storage: OPFS for files, IndexedDB for records
 
-| Data | Where | Why |
-| --- | --- | --- |
-| Project documents | IndexedDB | atomic writes, revision check (`writeWorkspace`) |
-| Media metadata, waveform peaks, video thumbnails | IndexedDB | small, looked up by index (`workspaceUuid`) |
-| Audio and video files, stems, renders | **OPFS** `media/<workspace>/<id>` | written in a stream from a worker, read with `getFile()` and `slice()` |
-| ML models | **OPFS** `models/<name>/<version>.onnx` | downloaded once, SHA-256 checked |
+| Data                                             | Where                                   | Why                                                                    |
+| ------------------------------------------------ | --------------------------------------- | ---------------------------------------------------------------------- |
+| Project documents                                | IndexedDB                               | atomic writes, revision check (`writeWorkspace`)                       |
+| Media metadata, waveform peaks, video thumbnails | IndexedDB                               | small, looked up by index (`workspaceUuid`)                            |
+| Audio and video files, stems, renders            | **OPFS** `media/<workspace>/<id>`       | written in a stream from a worker, read with `getFile()` and `slice()` |
+| ML models                                        | **OPFS** `models/<name>/<version>.onnx` | downloaded once, SHA-256 checked                                       |
 
 - The `localMedia` record keeps metadata and the OPFS path instead of `blob`. `getFile()` returns a `File`, so readers (`createObjectURL`, `mp4.js`) keep working.
 - **Write order:** file to OPFS first, then the record to IndexedDB. A crash between the two leaves an orphan file, never a record without its file. At start, files with no record are deleted.
@@ -76,10 +76,10 @@ An MCP client needs an address to connect to, and a browser tab cannot accept co
 
 30 s excerpt, RTX 4060 Laptop, Chrome, onnxruntime-web 1.31.1, SCNet-large ported as is (normalization, chunks, STFT 4096/1024 in JavaScript):
 
-| | Time for 30 s | Peak memory |
-| --- | --- | --- |
-| Native steammeros, CPU | 27.4 s | 6.4 GB RAM |
-| Browser, WebGPU | 153 s | 7.1 GB VRAM, 9.5 GB RAM |
+|                        | Time for 30 s | Peak memory             |
+| ---------------------- | ------------- | ----------------------- |
+| Native steammeros, CPU | 27.4 s        | 6.4 GB RAM              |
+| Browser, WebGPU        | 153 s         | 7.1 GB VRAM, 9.5 GB RAM |
 
 - **Correctness:** browser stems match the native ones at >100 dB SDR (max difference ≈1e-6).
 - **Bottleneck:** 98.6% of GPU time is onnxruntime-web's WebGPU `LstmCell` kernel. It dispatches once per time step (≈4,900 per 10 s chunk) and reaches ≈55 GFLOP/s. The rest of the network takes ≈0.3 s per 10 s chunk, STFT and iSTFT in JavaScript ≈0.6 s.

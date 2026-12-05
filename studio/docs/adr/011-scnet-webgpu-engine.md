@@ -14,22 +14,22 @@ The remaining choices depend on each other: the LSTM kernel sets the memory, mem
 
 A MAC is one multiply-accumulate. The network needs about 2,260 GMAC per chunk:
 
-| Stage | GMAC | Share | Time now |
-| --- | --- | --- | --- |
-| 12 bidirectional LSTMs (input projection + recurrence) | 1,389 | 61% | ≈18 s |
-| Linear layers after the LSTMs, DFT along time | 271 | 12% | ≈1.5 s |
-| Decoder: 3 fusion convolutions (3×3) | 387 | 17% | ≈2.9 s |
-| Decoder: transposed convolutions | 53 | 2% | ≈0.4 s |
-| Encoder: band, module and 3×3 convolutions | 163 | 7% | 1.5 s |
+| Stage                                                  | GMAC  | Share | Time now |
+| ------------------------------------------------------ | ----- | ----- | -------- |
+| 12 bidirectional LSTMs (input projection + recurrence) | 1,389 | 61%   | ≈18 s    |
+| Linear layers after the LSTMs, DFT along time          | 271   | 12%   | ≈1.5 s   |
+| Decoder: 3 fusion convolutions (3×3)                   | 387   | 17%   | ≈2.9 s   |
+| Decoder: transposed convolutions                       | 53    | 2%    | ≈0.4 s   |
+| Encoder: band, module and 3×3 convolutions             | 163   | 7%    | 1.5 s    |
 
 ### Measurements on the development GPU
 
-| What | Result |
-| --- | --- |
-| Our tiled GEMM (`gemm.wgsl`) on the model's large shapes | 1.0–1.8 TMAC/s |
-| The same on one LSTM step (170–1,728 rows) | 0.45–0.9 TMAC/s, 0.1–0.5 ms |
-| Our per-output kernels (LSTM, convolutions) | ≈0.1 TMAC/s |
-| One small dispatch, recorded and executed | ≈20 µs |
+| What                                                     | Result                      |
+| -------------------------------------------------------- | --------------------------- |
+| Our tiled GEMM (`gemm.wgsl`) on the model's large shapes | 1.0–1.8 TMAC/s              |
+| The same on one LSTM step (170–1,728 rows)               | 0.45–0.9 TMAC/s, 0.1–0.5 ms |
+| Our per-output kernels (LSTM, convolutions)              | ≈0.1 TMAC/s                 |
+| One small dispatch, recorded and executed                | ≈20 µs                      |
 
 So the kernels that are not tiled run 10–15× below what the same GPU does with tiles, and they hold 88% of the work. Dispatch count is not a cost: the 4,400 LSTM steps of a chunk add about 0.1 s.
 
@@ -84,15 +84,16 @@ WebGPU cannot tell how much memory is free. So the plan's buffers are created in
 - **STFT and iSTFT on the CPU**, in a second worker, overlapped with the GPU: while the GPU runs chunk N, the CPU prepares chunk N+1 and reconstructs chunk N−1. In JavaScript they cost about 1.2 s per 20 s chunk, below the GPU's time, so they add nothing. A GPU FFT is reconsidered only if a profile shows the CPU as the limit.
 - **Chunks of one length: 20 s, 50% overlap, the last one moved back** to end at the end of the track, so one plan serves the whole track (a track shorter than a chunk gets its own plan). Chosen by SDR on the 16 full MUSDB18-HQ test tracks steammeros keeps (66 minutes, `STEMS_SET=.stems/full`), against native steammeros:
 
-  | Chunks | Gate | Worst track, worst stem |
-  | --- | --- | --- |
-  | 20 s, 50%, last shorter (steammeros) | pass, identical | 0.000 dB |
-  | **20 s, 50%, last aligned** | **pass** | −0.18 dB (vocals) |
-  | 20 s, 25%, last shorter or aligned | fail | −1.4 / −1.1 dB (vocals) |
-  | 30 s, 25%, last aligned | fail | −0.64 dB (vocals) |
-  | 15 s and 11 s, 25% or 50% (excerpts) | fail | down to −4.6 dB (bass, 11 s) |
+  | Chunks                               | Gate            | Worst track, worst stem      |
+  | ------------------------------------ | --------------- | ---------------------------- |
+  | 20 s, 50%, last shorter (steammeros) | pass, identical | 0.000 dB                     |
+  | **20 s, 50%, last aligned**          | **pass**        | −0.18 dB (vocals)            |
+  | 20 s, 25%, last shorter or aligned   | fail            | −1.4 / −1.1 dB (vocals)      |
+  | 30 s, 25%, last aligned              | fail            | −0.64 dB (vocals)            |
+  | 15 s and 11 s, 25% or 50% (excerpts) | fail            | down to −4.6 dB (bass, 11 s) |
 
   The 50% overlap stays: 25% would compute a third less but loses more than 1 dB on some tracks. The 25 s excerpts are enough to check correctness, not chunking: on them the aligned last chunk covers most of the audio and loses 0.07 dB, on full tracks it touches the last seconds only.
+
 - **Sample rates:** the model runs at 44.1 kHz. `separateTrack()` converts the track to 44.1 kHz and each stem back to the track's own rate with steammeros' resampler, ported (`resample.js`: julius' windowed-sinc polyphase filter, the one SCNet's own inference uses), the way back streamed a stretch at a time. Stems have the track's rate and length (as native: sometimes a sample shorter), so they line up with it sample by sample and match the project's rate. The browser's resamplers were not used: `OfflineAudioContext` needs the whole stem in memory, and their filters differ from native. Checked against native steammeros on its excerpts at 48 and 22.05 kHz, mono, and a 3.4-minute track (`quality.py compare`): agreement 97–122 dB.
 - **Stems are float32**, as the model gives them; no 16-bit rounding.
 - **Streaming:** `separate()` hands over each stretch of the stems as soon as every chunk covering it has run (`onOutput`), from a one-chunk window: memory stays at about one chunk (≈30 MB) besides the input, for any length, and the app writes the stretches to OPFS. Chunks are normalized as they are copied, so no normalized copy of the track is kept. Gate unchanged (identical to native).
@@ -111,13 +112,13 @@ Computation in fp32, as the reference. **The app downloads the weights in fp16**
 
 Estimates from the measured throughputs, not requirements:
 
-| Stage (20 s chunk) | Now | Expected |
-| --- | --- | --- |
-| Separation network | 19.6 s | ≈2.3 s |
-| Decoder | 3.3 s | ≈0.4 s |
-| Encoder | 1.5 s | ≈0.3 s |
-| **Chunk** | **23 s** | **≈3 s** |
-| GPU memory | 5.7 GB | ≈1 GB |
+| Stage (20 s chunk) | Now      | Expected |
+| ------------------ | -------- | -------- |
+| Separation network | 19.6 s   | ≈2.3 s   |
+| Decoder            | 3.3 s    | ≈0.4 s   |
+| Encoder            | 1.5 s    | ≈0.3 s   |
+| **Chunk**          | **23 s** | **≈3 s** |
+| GPU memory         | 5.7 GB   | ≈1 GB    |
 
 A 4-minute track at the reference chunking (24 chunks) would take about 70 s, against about 220 s for native steammeros on this machine's CPU. Chunk length and overlap closer to training would lower it further if the quality gate allows.
 

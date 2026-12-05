@@ -27,10 +27,13 @@
   gap: var(--space-3);
 }
 
-/* Buttons take the remaining space: playback centered, markers on the right */
+/* Buttons take the remaining space: playback centered, markers on the right; a column too
+   narrow for every group takes the last ones on a second line */
 .transport-buttons {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: var(--space-3);
 }
 
@@ -40,7 +43,8 @@
   gap: 2px;
 }
 
-.transport-group--markers {
+.transport-group--markers,
+.transport-group--mixer {
   padding-left: var(--space-3);
   border-left: 1px solid var(--border-subtle);
 }

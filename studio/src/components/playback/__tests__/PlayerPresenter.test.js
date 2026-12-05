@@ -5,14 +5,16 @@ vi.mock('../../../services/EventService', () => ({
   on: vi.fn(() => vi.fn()),
   emitLocal: vi.fn()
 }));
-vi.mock('../../../store', () => ({
+vi.mock('../../../store', async () => ({
   playbackStore: {
     subscribe: vi.fn(() => vi.fn()),
     getState: vi.fn(() => ({ isPlaying: false, time: 0, isLoopEnabled: false }))
-  }
+  },
+  uiStore: (await vi.importActual('../../../store/uiStore')).default
 }));
 
 import PlayerPresenter from '../PlayerPresenter';
+import { uiStore } from '../../../store';
 
 describe('PlayerPresenter', () => {
   let player;
@@ -54,5 +56,17 @@ describe('PlayerPresenter', () => {
     // Times and lengths reach the timer
     player.setState({ currentTime: 3, duration: 10 });
     expect(timerText()).toBe('00:03.00');
+  });
+
+  it("opens and closes the Mixer's drawer, and shows it open whoever opened it", () => {
+    const $mixer = document.querySelector('[aria-controls="mixer"]');
+
+    $mixer.click();
+    expect(uiStore.getState().mixerOpen).toBe(true);
+    expect($mixer.getAttribute('aria-pressed')).toBe('true');
+
+    // Closed from the drawer itself
+    uiStore.actions.setMixerOpen(false);
+    expect($mixer.getAttribute('aria-pressed')).toBe('false');
   });
 });

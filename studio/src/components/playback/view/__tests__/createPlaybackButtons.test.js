@@ -18,12 +18,26 @@ describe('createPlaybackButtons', () => {
     document.body.innerHTML = '';
   });
 
-  it('names its two groups of controls', () => {
+  it('names its groups of controls', () => {
     const groups = [...document.querySelectorAll('[role="group"]')];
     expect(groups.map($group => $group.getAttribute('aria-label'))).toEqual([
       LABEL.PLAYBACK_CONTROLS,
-      LABEL.MARKER_NAVIGATION
+      LABEL.MARKER_NAVIGATION,
+      LABEL.MIXER
     ]);
+  });
+
+  it('opens and closes the Mixer, lit while it is open', () => {
+    handlers.onMixerToggle = vi.fn();
+    const $mixer = document.querySelector('[aria-controls="mixer"]');
+    expect($mixer.getAttribute('aria-pressed')).toBe('false');
+
+    $mixer.click();
+    expect(handlers.onMixerToggle).toHaveBeenCalledTimes(1);
+
+    buttons.setState({ mixerOpen: true });
+    expect($mixer.getAttribute('aria-pressed')).toBe('true');
+    expect($mixer.classList.contains('active')).toBe(true);
   });
 
   it('plays and pauses with one button, the design system play', () => {

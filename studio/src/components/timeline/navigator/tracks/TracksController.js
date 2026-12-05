@@ -12,8 +12,15 @@ import { clipHue, icon } from '../../../../ui';
 import { project, selectors } from '../../../../project';
 import { newId } from '../../../../project/model';
 import { mix } from '../../../../project/mix';
+import { STEM_ICONS } from '../../../../project/buses';
 import audioEngine from '../../../../services/audioEngine';
 import uiStore from '../../../../store/uiStore';
+
+/**
+ * A separation's stem's bus shows what it carries; other audio's has its own icon
+ * @param {{ stem?: string }} stem
+ */
+const iconOf = ({ stem }) => (stem && STEM_ICONS[stem] ? { icon: STEM_ICONS[stem] } : {});
 
 /**
  * TracksController - Manages audio tracks in the timeline
@@ -206,7 +213,8 @@ export default class TracksController {
    * the clip was, ADR 018), each stem going to a bus of its own, shared by the song's clips; a
    * song not on the timeline gets them on rows of their own. One step.
    * @param {string} audioId - the song
-   * @param {Array<{ id: string, label: string, duration: number }>} stems
+   * @param {Array<{ id: string, label: string, duration: number, stem?: string }>} stems - stem:
+   *   which of a separation's, so its bus shows what it carries
    */
   placeStems(audioId, stems) {
     if (stems.length === 0) return null;
@@ -222,7 +230,8 @@ export default class TracksController {
             bus: {
               id: busIds[index],
               name: stem.label || `${LABEL.STEM} ${index + 1}`,
-              kind: 'bus'
+              kind: 'bus',
+              ...iconOf(stem)
             }
           })
         );
@@ -235,7 +244,7 @@ export default class TracksController {
         project.execute({
           type: 'clip.toStems',
           clipId: clip.id,
-          stems: stems.map(stem => ({ audioId: stem.id, label: stem.label })),
+          stems: stems.map(stem => ({ audioId: stem.id, label: stem.label, ...iconOf(stem) })),
           busIds
         });
       }

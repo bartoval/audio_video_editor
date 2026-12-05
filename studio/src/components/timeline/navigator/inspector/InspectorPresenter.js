@@ -13,6 +13,7 @@ import { DynamicsPresenter } from '../dynamics';
 import { batch, computed, effect, fromStore, signal, untracked } from '../../../../lib/signal';
 import audioEngine from '../../../../services/audioEngine';
 import { MASTER } from '../../../../project/mix';
+import { busesOf } from '../../../../project/buses';
 import { CLIP_FIELDS } from './clipFields';
 import { playbackStore } from '../../../../store';
 import { audioRecord } from '../../../../services/local/LocalMedia';
@@ -72,7 +73,18 @@ const slotsOf = clip =>
  * The commands that keep a draft: stretch before the fades, which fit the clip's new length
  * @param {Partial<Clip>} draft
  */
-const draftCommands = ({ pitch, stretch, gain, pan, eq, gate, compressor, deesser, ...rest }) => {
+const draftCommands = ({
+  pitch,
+  stretch,
+  gain,
+  pan,
+  output,
+  eq,
+  gate,
+  compressor,
+  deesser,
+  ...rest
+}) => {
   const fades = Object.fromEntries(
     FADE_FIELDS.filter(field => field in rest).map(field => [field, rest[field]])
   );
@@ -82,6 +94,7 @@ const draftCommands = ({ pitch, stretch, gain, pan, eq, gate, compressor, deesse
     pitch !== undefined && { type: 'clip.setPitch', pitch },
     gain !== undefined && { type: 'clip.setGain', gain },
     pan !== undefined && { type: 'clip.setPan', pan },
+    output !== undefined && { type: 'clip.setOutput', output },
     eq !== undefined && { type: 'clip.setEq', eq },
     gate !== undefined && { type: 'clip.setGate', gate },
     compressor !== undefined && { type: 'clip.setCompressor', compressor },
@@ -125,6 +138,7 @@ const changedFields = (clip, draft) => {
     speed: differs('stretch'),
     gain: differs('gain'),
     pan: differs('pan'),
+    output: differs('output'),
     fadeIn: differs('fadeIn') || differs('fadeInCurve'),
     fadeOut: differs('fadeOut') || differs('fadeOutCurve'),
     eq: differs('eq'),
@@ -203,6 +217,13 @@ export default class InspectorPresenter {
   constructor($parent) {
     const clipId = computed(() => this.#clip.get()?.id ?? null);
     const shownSlots = computed(() => slotsOf(this.#shown.get()));
+    const buses = fromStore(project, () => project.getProject().buses);
+    const outputs = computed(() =>
+      busesOf({ buses: buses.get() })
+        // A clip goes to a bus or to Master; returns are fed by sends
+        .filter(bus => bus.kind !== 'return')
+        .map(({ id, name }) => ({ id, name }))
+    );
     const timelinePlaying = fromStore(playbackStore, () => playbackStore.getState().isPlaying);
     const timelineTime = fromStore(playbackStore, () => playbackStore.getState().time);
     // Where the clip is heard, as the meters read it: the timeline's playhead in the clip while
@@ -235,7 +256,8 @@ export default class InspectorPresenter {
         progress: this.#heardAt,
         playing: this.#preview.playing,
         level: this.#level,
-        compressorPlace: computed(() => shownSlots.get().compressor?.place ?? 'afterEq')
+        compressorPlace: computed(() => shownSlots.get().compressor?.place ?? 'afterEq'),
+        outputs
       },
       onField: (field, value) => this.#field(field, value),
       onFades: fades => this.#change(fades),
@@ -244,7 +266,8 @@ export default class InspectorPresenter {
       onCancel: () => this.#discard(),
       onSeek: time => this.#preview.seek(time),
       onHear: side => this.#hear(side),
-      onMatch: match => this.#setMatch(match)
+      onMatch: match => this.#setMatch(match),
+      onOutput: output => this.#change({ output })
     });
 
     const playing = computed(() => this.#preview.playing.get() || timelinePlaying.get());
@@ -271,6 +294,20 @@ export default class InspectorPresenter {
     });
 
     this.#disposers.push(
+      // A bus picked in the draft and then removed: the draft lets it go, the clip goes where
+      // the project sent it, so Apply never names a bus that is not there
+      effect(() => {
+        const ids = new Set(outputs.get().map(({ id }) => id));
+        untracked(() => {
+          const draft = this.#draft.peek();
+          if (draft.output === undefined || ids.has(draft.output)) return;
+          const kept = { ...draft };
+          delete kept.output;
+          this.#draft.set(kept);
+          const zone = this.#zone;
+          if (zone) zone.preview({ output: project.getProject().clips[zone.getId()]?.output });
+        });
+      }),
       // The meters are read only while the clip can be heard: the mixer taps one clip at a time
       effect(() => {
         const on = playing.get() && clipId.get() !== null;

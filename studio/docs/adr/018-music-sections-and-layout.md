@@ -18,11 +18,11 @@ The goal is a professional DAW that does not look like one from the 2000s: every
 
 A new project is one of three kinds:
 
-| Kind | Hint | What it opens |
-|---|---|---|
-| **Music** | Arrange and edit audio on the timeline | today's Music mode, unchanged |
-| **Production** | Edit, mix and master songs and stems, with every professional tool | the Song and Montage sections below, Advanced on |
-| **Video editing** | Put music and sound to a video, in sync | today's Video mode; its own section, designed later |
+| Kind              | Hint                                                               | What it opens                                       |
+| ----------------- | ------------------------------------------------------------------ | --------------------------------------------------- |
+| **Music**         | Arrange and edit audio on the timeline                             | today's Music mode, unchanged                       |
+| **Production**    | Edit, mix and master songs and stems, with every professional tool | the Song and Montage sections below, Advanced on    |
+| **Video editing** | Put music and sound to a video, in sync                            | today's Video mode; its own section, designed later |
 
 The rest of this ADR describes Production. Recording and MIDI come later, also in Production (section Consequences).
 
@@ -67,6 +67,7 @@ The rest of this ADR describes Production. Recording and MIDI come later, also i
 ### 3. Song: the Mixer
 
 - A drawer under the timeline, closed by default, opened from the transport. One strip per bus, then Master.
+- **Built** (2026-12-05): the drawer and its strips (what the bus carries as an icon, picked from it, a separation's stems' set by their stem; name, a standing fader in dB with its marks and a meter of each channel's peak after the fader, read from the engine once a frame while the drawer is open, Mute, Solo; a menu to rename or remove a bus, Master has none), **+ Bus**, and the clip's **To:** in its Inspector's Output (buses and Master; through the draft, kept by Apply). Solo is session state (`uiStore.soloBuses`): `mix(project, { solo })` mutes what it leaves unheard, and the strips it leaves unheard are faded. Still to come: pan and sends in the strip (Advanced), and picking a bus for its Inspector.
 - **Separating a song** starts from its Stems button in the library, in sight on its row (amber, `--fn-stems`). The first time, while the model is not on the device, a dialog says what it will do (the stems replace its clips on the timeline, or go on rows of their own), the model's download and, without WebGPU, that it runs on the CPU, slower (ADR 026); afterwards it starts at once. There is no engine to choose. Once made, the stems take the place of each of the song's clips on the timeline (`clip.toStems`: the first in the clip's row, the others in new rows below, each as the clip was, one undo step), or go on rows of their own when the song is not there yet. In the library they are listed under their song, open at first and closed from the same button ("4 stems", green once made, amber while still to make), each with a dot in its hue and only its own name: the song's format and length are not repeated. A song made into stems counts as gone: it keeps its file only so that Undo on the timeline can bring it back, and its row only heads its stems (no play, no menu, not counted). Selecting or dragging it takes its stems, and it goes with the last of them; Add and Delete say how many they act on.
 - Stems placed from one separation get one bus each (Vocals, Drums, Bass, Other), on the timeline and on rows of their own; pieces cut from a stem stay in its bus. Any clip's output is its **To:** field in the Inspector, Master by default.
 - Buses, outputs and sends, solo and Master's limiter are ADR 028's. Solo is session state; a solo leaves out what it does not hear (sends before the fader included), where a mute keeps a bus's pre-fader sends playing. The limiter lives on Master.
@@ -104,13 +105,13 @@ The rest of this ADR describes Production. Recording and MIDI come later, also i
 
 A switch in the header, **on by default**. It adds controls where they belong and never moves or removes one:
 
-| Area | Advanced adds |
-|---|---|
-| Transport | snap, Mono, **Ref** (a reference track, loudness-matched as in ADR 017), short-term / integrated / true peak |
-| Timeline | the automation lane of the parameter being automated |
-| Mixer | insert slots, sends, pan and width, dB scale and peak, phase invert, return buses |
-| Montage | tempo, key and loudness on clips, true peak, bass swap, tempo ramps, exact gaps, track markers |
-| Status bar | CPU, sample rate, latency; a warning while playback falls behind |
+| Area       | Advanced adds                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------------------------------ |
+| Transport  | snap, Mono, **Ref** (a reference track, loudness-matched as in ADR 017), short-term / integrated / true peak |
+| Timeline   | the automation lane of the parameter being automated                                                         |
+| Mixer      | insert slots, sends, pan and width, dB scale and peak, phase invert, return buses                            |
+| Montage    | tempo, key and loudness on clips, true peak, bass swap, tempo ramps, exact gaps, track markers               |
+| Status bar | CPU, sample rate, latency; a warning while playback falls behind                                             |
 
 ### 7. Fixes
 

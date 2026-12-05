@@ -32,6 +32,8 @@ describe('createEffectSlot', () => {
     expect(slot.el.className).toBe('effect-slot eq');
     expect(slot.el.getAttribute('aria-label')).toBe('EQ');
     expect($('summary').textContent).toBe('2 bands');
+    expect($('on').nextElementSibling).toBe($('toggle'));
+    expect($('toggle').lastElementChild.classList.contains('disclosure__chevron')).toBe(true);
     expect($('on').checked).toBe(true);
     expect($('on').style.getPropertyValue('--lamp-color')).toBe('var(--fn-eq)');
     expect(slot.body).toBe($('body'));

@@ -37,21 +37,21 @@ Footer    "3 changes · whole clip"                 [ Cancel ] [ Apply changes ]
 A clip has four slots, in this order: **Gate → EQ ⇄ Compressor → De-esser**. The compressor's `place` puts it before or after the EQ. A free insert list belongs to buses (ADR 018), not to a source.
 
 ```js
-clip.gate       // null | { on, threshold, depth, attack, hold, release }
-clip.eq         // ADR 014
-clip.compressor // null | { on, threshold, ratio, attack, release, knee, makeup, place: 'afterEq' | 'beforeEq' }
-clip.deesser    // null | { on, frequency, amount }
+clip.gate; // null | { on, threshold, depth, attack, hold, release }
+clip.eq; // ADR 014
+clip.compressor; // null | { on, threshold, ratio, attack, release, knee, makeup, place: 'afterEq' | 'beforeEq' }
+clip.deesser; // null | { on, frequency, amount }
 ```
 
-| Slot | Field | Range (new slot) |
-|---|---|---|
-| Gate | `threshold` | −80 to 0 dB (−45): opens there, closes 3 dB below |
-| | `depth` | −80 to 0 dB (−20): how far it turns the clip down while closed |
-| | `attack`, `hold`, `release` | 0.05–50 ms (1), 0–500 ms (50), 5–2000 ms (150); `hold`: how long it stays open once the level falls below where it closes |
-| Compressor | `threshold`, `ratio`, `knee` | −48 to 0 dB (−18), 1–20 (3), 0–24 dB (6) |
-| | `attack`, `release`, `makeup` | 0.1–100 ms (10), 10–1000 ms (100), −12 to 24 dB (0) |
-| De-esser | `frequency` | 2000–12000 Hz (6500): where its high band starts |
-| | `amount` | 0–12 dB (6): the most it turns the high band down; 0 is a bypass |
+| Slot       | Field                         | Range (new slot)                                                                                                          |
+| ---------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Gate       | `threshold`                   | −80 to 0 dB (−45): opens there, closes 3 dB below                                                                         |
+|            | `depth`                       | −80 to 0 dB (−20): how far it turns the clip down while closed                                                            |
+|            | `attack`, `hold`, `release`   | 0.05–50 ms (1), 0–500 ms (50), 5–2000 ms (150); `hold`: how long it stays open once the level falls below where it closes |
+| Compressor | `threshold`, `ratio`, `knee`  | −48 to 0 dB (−18), 1–20 (3), 0–24 dB (6)                                                                                  |
+|            | `attack`, `release`, `makeup` | 0.1–100 ms (10), 10–1000 ms (100), −12 to 24 dB (0)                                                                       |
+| De-esser   | `frequency`                   | 2000–12000 Hz (6500): where its high band starts                                                                          |
+|            | `amount`                      | 0–12 dB (6): the most it turns the high band down; 0 is a bypass                                                          |
 
 How each sounds, and its fixed constants: ADR 024.
 

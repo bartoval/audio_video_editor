@@ -12,6 +12,7 @@ import { StatusBarPresenter } from './components/footer';
 import { AppLoader } from './components/loader';
 import Mediator from './components/Mediator';
 import { SidePanel } from './components/sidePanel';
+import { MixerPresenter } from './components/mixer';
 import * as Workspace from './services/workspace';
 import * as Api from './services/api';
 import * as Offline from './services/local';
@@ -122,6 +123,8 @@ class App {
     new Navigator(root.querySelector('.studio-timeline'), {
       inspectorPane: sidePanel.getPane('inspector')
     });
+    // Under the timeline, closed until the transport opens it
+    new MixerPresenter(root.querySelector('.studio-timeline'));
 
     try {
       const response = await Api.load();

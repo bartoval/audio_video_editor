@@ -40,13 +40,13 @@ A switch in the app, "Allow agent", is off by default and lasts for the session.
 
 ### 4. Tools
 
-| Tool | Runs | Gives back |
-|---|---|---|
-| `get_project` | read the project store | the project document, with each clip's length and the timeline length (selectors) |
-| `list_library` | read the audio library | id, name and duration of each audio, to add as clips |
-| one tool per command (`clip_split`, `marker_add`, …) | `project.execute` | `{ ok }` or `{ ok: false, error }` |
-| `run_commands` | `project.transaction` | the same; several commands as one undo step |
-| `undo`, `redo` | the project history | `{ ok }` |
+| Tool                                                 | Runs                   | Gives back                                                                        |
+| ---------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------- |
+| `get_project`                                        | read the project store | the project document, with each clip's length and the timeline length (selectors) |
+| `list_library`                                       | read the audio library | id, name and duration of each audio, to add as clips                              |
+| one tool per command (`clip_split`, `marker_add`, …) | `project.execute`      | `{ ok }` or `{ ok: false, error }`                                                |
+| `run_commands`                                       | `project.transaction`  | the same; several commands as one undo step                                       |
+| `undo`, `redo`                                       | the project history    | `{ ok }`                                                                          |
 
 - Every change an agent makes goes through the same history: the user can undo it with Ctrl+Z, step by step. Each call is labelled "Agent: …" in the history.
 - There is no save tool. Saving stays the user's action (decided with ADR 008), so an agent's changes stay unsaved until the user keeps them.

@@ -73,14 +73,14 @@ Two states on the linked peak level: open at `threshold`, closed 3 dB below it (
 
 Split band, relative: a fourth-order Linkwitz-Riley crossover at `frequency` (two Butterworth sections each way; low + high is an all-pass, flat in magnitude). The high band's level against the whole band's, both linked peaks; while the high band dominates, the high band alone is turned down, up to `amount`. Its constants, in one place in `dynamics.cpp`, are start values to tune by ear:
 
-| Constant | Value | Why |
-|---|---|---|
-| Levels' fall | 20 ms | they jump to each peak and fall back with this time constant: over a low voice's cycles (10 ms at 100 Hz), free between words |
-| Relative threshold | −12 dB | a vowel's high band sits 25 to 40 dB under the whole, an "s" within a few dB |
-| Slope | 1.5 | dB taken off for each dB above it, up to `amount` |
-| Attack | 0.5 ms | catches the start of an "s" |
-| Release | 60 ms | lets the band back without pumping on the next sibilant |
-| Floor | −50 dBFS | under it nothing is reduced: breaths, room noise, hiss |
+| Constant           | Value    | Why                                                                                                                           |
+| ------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Levels' fall       | 20 ms    | they jump to each peak and fall back with this time constant: over a low voice's cycles (10 ms at 100 Hz), free between words |
+| Relative threshold | −12 dB   | a vowel's high band sits 25 to 40 dB under the whole, an "s" within a few dB                                                  |
+| Slope              | 1.5      | dB taken off for each dB above it, up to `amount`                                                                             |
+| Attack             | 0.5 ms   | catches the start of an "s"                                                                                                   |
+| Release            | 60 ms    | lets the band back without pumping on the next sibilant                                                                       |
+| Floor              | −50 dBFS | under it nothing is reduced: breaths, room noise, hiss                                                                        |
 
 ### 10. Reductions and the engine's call
 
@@ -107,23 +107,25 @@ For the tapped voice, each slot publishes after every block the most it reduced 
 - The Inspector's meter, Match loudness, Match target and the export's report can be wired: nothing of theirs is built here.
 - **Cost**, the same module with and without the meters, master and one tapped voice, µs per 128-frame block (2667 µs at 48 kHz), Node 24 on the machine of `docs/bench/audio-engine.md`:
 
-| Material | Added |
-|---|---|
-| A song mastered loud (−3.1 dBTP), on one voice | 1.5 |
-| The module's fixture: 8 voices, sines near their peaks | 2.2 |
-| Worst: a tone growing louder all the time, the true peak's filter on every frame | 4.3 |
+| Material                                                                         | Added |
+| -------------------------------------------------------------------------------- | ----- |
+| A song mastered loud (−3.1 dBTP), on one voice                                   | 1.5   |
+| The module's fixture: 8 voices, sines near their peaks                           | 2.2   |
+| Worst: a tone growing louder all the time, the true peak's filter on every frame | 4.3   |
 
-  The aim was under 1 µs; it is not met. About 0.5 µs per meter is the K-weighting, whose recursion sets the pace, with the windows and the histograms; the rest is the true peak's filter where the signal is near its peak.
+The aim was under 1 µs; it is not met. About 0.5 µs per meter is the K-weighting, whose recursion sets the pace, with the windows and the histograms; the rest is the true peak's filter where the signal is near its peak.
+
 - **Cost of the dynamics**, one voice, the same module (the meters stopped: their cost follows the signal the slots change), µs per block:
 
-| Slot | A song | Noise | Worst |
-|---|---|---|---|
-| Gate | 0.5 | 0.8 | 1.8 (opening and closing all the time) |
-| Compressor | 2.7 | 3.7 | 3.5 (reducing all the time) |
-| De-esser | 3.5 | 3.6 | 3.75 (reducing all the time) |
-| EQ, 4 bands (for comparison) | 1.5 | 1.4 | |
-| EQ and all three | 8.2 | 9.5 | |
+| Slot                         | A song | Noise | Worst                                  |
+| ---------------------------- | ------ | ----- | -------------------------------------- |
+| Gate                         | 0.5    | 0.8   | 1.8 (opening and closing all the time) |
+| Compressor                   | 2.7    | 3.7   | 3.5 (reducing all the time)            |
+| De-esser                     | 3.5    | 3.6   | 3.75 (reducing all the time)           |
+| EQ, 4 bands (for comparison) | 1.5    | 1.4   |                                        |
+| EQ and all three             | 8.2    | 9.5   |                                        |
 
-  Where it would pay to go further: the de-esser's crossover is four sections a frame, three as an all-pass and a high band (low + high is the all-pass, so the output is all-pass − (1 − gain) · high); the compressor's and the de-esser's `log` and `exp` per frame could run every few frames, the gain interpolated between.
+Where it would pay to go further: the de-esser's crossover is four sections a frame, three as an all-pass and a high band (low + high is the all-pass, so the output is all-pass − (1 − gain) · high); the compressor's and the de-esser's `log` and `exp` per frame could run every few frames, the gain interpolated between.
+
 - The Inspector wires the slots through their commands and reads `tap(clipId, 'reduction')` for its summaries; nothing of its is built here.
 - The meters assume 48 kHz: another project rate needs the K-weighting's coefficients for it.

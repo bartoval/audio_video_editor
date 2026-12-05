@@ -60,6 +60,12 @@ export const PLAYBACK = {
   SYNC_THRESHOLD_MS: 50 // Audio-video sync tolerance
 };
 
+/** Ids of elements one component makes and another points at (aria-controls, aria-labelledby) */
+export const ELEMENT_ID = {
+  MIXER: 'mixer',
+  MIXER_TITLE: 'mixer-title'
+};
+
 export const SELECTOR = {
   STUDIO: '.studio'
 };

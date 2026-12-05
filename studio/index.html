@@ -1,106 +1,119 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="icon" type="image/png" href="/favicon.png">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
     <title>Video Audio Sync Studio</title>
     <style>
-        /* Inline critical styles for instant loader */
-        .app-loader--initial {
-            position: fixed;
-            inset: 0;
-            z-index: 9999;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            background: #1a1b1f;
+      /* Inline critical styles for instant loader */
+      .app-loader--initial {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #1a1b1f;
+      }
+      .app-loader--initial .loader-rings {
+        position: relative;
+        width: 80px;
+        height: 80px;
+      }
+      .app-loader--initial .ring {
+        position: absolute;
+        inset: 0;
+        border: 3px solid transparent;
+        border-radius: 50%;
+        background: transparent;
+        box-sizing: border-box;
+      }
+      .app-loader--initial .ring:nth-child(1) {
+        border-top-color: #8b80ff;
+        animation: spin 1.2s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+      }
+      .app-loader--initial .ring:nth-child(2) {
+        inset: 8px;
+        border-right-color: #a29aff;
+        animation: spin 1.2s cubic-bezier(0.5, 0, 0.5, 1) infinite reverse;
+        animation-delay: -0.4s;
+      }
+      .app-loader--initial .ring:nth-child(3) {
+        inset: 16px;
+        border-bottom-color: #8b80ff;
+        animation: spin 1.2s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+        animation-delay: -0.8s;
+      }
+      @keyframes spin {
+        0% {
+          transform: rotate(0deg);
         }
-        .app-loader--initial .loader-rings {
-            position: relative;
-            width: 80px;
-            height: 80px;
+        100% {
+          transform: rotate(360deg);
         }
-        .app-loader--initial .ring {
-            position: absolute;
-            inset: 0;
-            border: 3px solid transparent;
-            border-radius: 50%;
-            background: transparent;
-            box-sizing: border-box;
-        }
-        .app-loader--initial .ring:nth-child(1) {
-            border-top-color: #8b80ff;
-            animation: spin 1.2s cubic-bezier(0.5, 0, 0.5, 1) infinite;
-        }
-        .app-loader--initial .ring:nth-child(2) {
-            inset: 8px;
-            border-right-color: #a29aff;
-            animation: spin 1.2s cubic-bezier(0.5, 0, 0.5, 1) infinite reverse;
-            animation-delay: -0.4s;
-        }
-        .app-loader--initial .ring:nth-child(3) {
-            inset: 16px;
-            border-bottom-color: #8b80ff;
-            animation: spin 1.2s cubic-bezier(0.5, 0, 0.5, 1) infinite;
-            animation-delay: -0.8s;
-        }
-        @keyframes spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-        }
+      }
     </style>
-</head>
-<body>
-
-<!-- Initial loader - shown immediately, removed by JS -->
-<div id="initial-loader" class="app-loader--initial" role="status" aria-live="polite" aria-label="Loading studio">
-    <div class="loader-rings" aria-hidden="true">
+  </head>
+  <body>
+    <!-- Initial loader - shown immediately, removed by JS -->
+    <div
+      id="initial-loader"
+      class="app-loader--initial"
+      role="status"
+      aria-live="polite"
+      aria-label="Loading studio"
+    >
+      <div class="loader-rings" aria-hidden="true">
         <div class="ring"></div>
         <div class="ring"></div>
         <div class="ring"></div>
+      </div>
     </div>
-</div>
 
-<!-- Main App Container -->
-<main class="studio">
+    <!-- Main App Container -->
+    <main class="studio">
+      <!-- Header: project selector, then the actions -->
+      <header class="studio-header level"></header>
 
-    <!-- Header: project selector, then the actions -->
-    <header class="studio-header level"></header>
-
-    <!-- Side column: the video (Video projects), its transport, then the library and the Inspector -->
-    <section class="studio-workspace" aria-label="Workspace">
-
+      <!-- Side column: the video (Video projects), its transport, then the library and the Inspector -->
+      <section class="studio-workspace" aria-label="Workspace">
         <!-- The video, over the library -->
-        <section class="studio-preview surface surface--window" aria-label="Video" aria-labelledby="preview-title">
-            <h2 id="preview-title" class="visually-hidden">Video</h2>
-            <!-- Video component injected here -->
+        <section
+          class="studio-preview surface surface--window"
+          aria-label="Video"
+          aria-labelledby="preview-title"
+        >
+          <h2 id="preview-title" class="visually-hidden">Video</h2>
+          <!-- Video component injected here -->
         </section>
 
         <!-- The transport, under what it plays: the Player component injected here -->
         <div class="studio-transport"></div>
 
         <!-- Library and Inspector -->
-        <aside class="studio-library surface surface--window" aria-label="Audio library" aria-labelledby="library-title">
-            <h2 id="library-title" class="visually-hidden">Audio library</h2>
-            <div class="library"></div>
+        <aside
+          class="studio-library surface surface--window"
+          aria-label="Audio library"
+          aria-labelledby="library-title"
+        >
+          <h2 id="library-title" class="visually-hidden">Audio library</h2>
+          <div class="library"></div>
         </aside>
+      </section>
 
-    </section>
-
-    <!-- Timeline, the whole height beside the side column -->
-    <section class="studio-timeline" aria-label="Timeline" aria-labelledby="timeline-title">
+      <!-- Timeline, the whole height beside the side column -->
+      <section class="studio-timeline" aria-label="Timeline" aria-labelledby="timeline-title">
         <h2 id="timeline-title" class="visually-hidden">Timeline</h2>
         <!-- Timeline component injected here -->
-    </section>
+      </section>
 
-    <!-- Status Bar -->
-    <footer class="studio-footer">
+      <!-- Status Bar -->
+      <footer class="studio-footer">
         <!-- StatusBar component injected here -->
-    </footer>
+      </footer>
+    </main>
 
-</main>
-
-<script type="module" src="src/App.js"></script>
-</body>
+    <script type="module" src="src/App.js"></script>
+  </body>
 </html>

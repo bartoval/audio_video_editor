@@ -44,6 +44,8 @@ import { levelShare } from '../dynamics/dynamicsRows';
  * @property {ReadonlySignal<boolean>} playing - the preview
  * @property {ReadonlySignal<{ clip: number | null, master: number | null } | null>} level - LUFS
  * @property {ReadonlySignal<'afterEq' | 'beforeEq'>} compressorPlace
+ * @property {ReadonlySignal<Array<{ id: string, name: string }>>} outputs - the buses a clip
+ *   can go to, Master last
  *
  * @typedef {Object} InspectorViewOptions
  * @property {InspectorState} state
@@ -56,6 +58,7 @@ import { levelShare } from '../dynamics/dynamicsRows';
  * @property {(time: number) => void} onSeek
  * @property {(side: 'before' | 'after') => void} onHear
  * @property {(match: boolean) => void} onMatch
+ * @property {(output: string) => void} onOutput - the bus the clip goes to
  */
 
 /** Seconds as the fade fields show them */
@@ -125,9 +128,40 @@ const fadeRow = (name, label) => `
   </div>
 `;
 
+/** @type {Array<'gate' | 'eq' | 'compressor' | 'deesser'>} */
+const effectStages = ['gate', 'eq', 'compressor', 'deesser'];
+
+/** The path follows the effect switches and the order of the modules below it. */
+const signalPath = () => `
+  <ol class="inspector-path" data-ref="signalPath" aria-label="${LABEL.INSPECTOR_SIGNAL_PATH}">
+    <li><span class="dot dot--lamp"></span>${LABEL.INSPECTOR_CLIP}</li>
+    ${effectStages
+      .map(stage => {
+        const title = stage === 'eq' ? LABEL.EQ_TITLE : LABEL.DYNAMICS_TITLES[stage];
+        return `<li data-ref="path-${stage}" style="--stage-color: var(--fn-${stage})">
+        <span class="dot dot--lamp"></span>
+        ${stage === 'compressor' ? LABEL.INSPECTOR_COMP_SHORT : title}
+        <span class="visually-hidden" data-bypass>${LABEL.INSPECTOR_BYPASSED}</span>
+      </li>`;
+      })
+      .join('')}
+    <li><span class="dot dot--lamp"></span>${LABEL.INSPECTOR_OUTPUT}</li>
+  </ol>`;
+
+/**
+ * Keep the nodes mounted unless the compressor changes place.
+ * @param {HTMLElement} $eq
+ * @param {HTMLElement} $compressor
+ * @param {boolean} before
+ */
+function placeCompressor($eq, $compressor, before) {
+  if (before && $compressor.nextElementSibling !== $eq) $eq.before($compressor);
+  else if (!before && $eq.nextElementSibling !== $compressor) $eq.after($compressor);
+}
+
 const template = () => `
   <div class="inspector-panel">
-    <div class="inspector-clip">
+    <div class="inspector-clip" data-ref="clipHeader">
       <div class="inspector-clip__text">
         <span class="inspector-clip__name" data-ref="clipName"></span>
         <small class="inspector-clip__source" data-ref="clipSource"></small>
@@ -138,10 +172,12 @@ const template = () => `
         </button>
         <div data-ref="waveformContainer" class="inspector-waveform-container surface surface--well surface--tinted"></div>
       </div>
-      <div data-ref="hear"></div>
     </div>
     <div class="inspector-hearing">
-      <p class="inspector-hearing__text" data-ref="hearing"></p>
+      <div class="inspector-hearing__mode">
+        <div data-ref="hear"></div>
+        <p class="inspector-hearing__text" id="inspector-hearing-status" data-ref="hearing"></p>
+      </div>
       <label class="inspector-match" data-tooltip="${LABEL.INSPECTOR_MATCH_HINT}">
         <input type="checkbox" class="switch switch--lamp" data-ref="match" disabled>
         <span>${LABEL.INSPECTOR_MATCH_LOUDNESS}</span>
@@ -170,6 +206,10 @@ const template = () => `
       </section>
       <section class="inspector-section inspector-section--output surface surface--card" aria-labelledby="inspector-output-heading">
         <h2 class="inspector-heading" id="inspector-output-heading">${LABEL.INSPECTOR_OUTPUT}</h2>
+        <div class="setting">
+          <label class="setting__label" for="inspector-output" data-tooltip="${LABEL.INSPECTOR_TO_HINT}">${LABEL.INSPECTOR_TO}${changedDot('output')}</label>
+          <select id="inspector-output" data-ref="output" class="select select--sm inspector-output" disabled></select>
+        </div>
         ${faderRow(CLIP_FIELDS.pan)}
         <div class="setting">
           <span class="setting__label" data-tooltip="${LABEL.LEVEL_HINT}">${LABEL.LEVEL}<span class="inspector-unit">${LABEL.LEVEL_UNIT}</span></span>
@@ -183,6 +223,7 @@ const template = () => `
           <h2 class="inspector-heading" id="inspector-effects-heading">${LABEL.INSPECTOR_EFFECTS}</h2>
           <span class="inspector-note">${LABEL.INSPECTOR_SIGNAL_ORDER}</span>
         </div>
+        ${signalPath()}
         <!-- Gate, EQ, compressor (or compressor, EQ), de-esser -->
         <div class="inspector-effects">
           <div data-ref="gate"></div>
@@ -281,6 +322,7 @@ export default class InspectorView extends View {
       className: 'inspector-hear tabs--keys',
       onSelect: side => this.#options.onHear(/** @type {'before' | 'after'} */ (side))
     });
+    hear.el.setAttribute('aria-describedby', 'inspector-hearing-status');
     this.#ref('hear').replaceWith(hear.el);
     // Opening the fades changes nothing of the clip: it is the view's own
     const fades = bindDisclosure(this.#ref('fadesToggle'), this.#ref('fades'));
@@ -293,6 +335,7 @@ export default class InspectorView extends View {
       Array.from(this.#$panel.querySelectorAll('[data-changed]'))
     );
     const $match = /** @type {HTMLInputElement} */ (this.#ref('match'));
+    const $output = /** @type {HTMLSelectElement} */ (this.#ref('output'));
     const $play = this.#ref('playBtn');
 
     this.#disposers.push(
@@ -305,7 +348,7 @@ export default class InspectorView extends View {
       effect(() => {
         const on = enabled();
         this.#$panel.classList.toggle('is-disabled', !on);
-        [...$fadeInputs, this.#ref('fadesToggle'), $play].forEach($control => {
+        [...$fadeInputs, this.#ref('fadesToggle'), $play, $output].forEach($control => {
           /** @type {HTMLInputElement} */ ($control).disabled = !on;
         });
       }),
@@ -324,6 +367,22 @@ export default class InspectorView extends View {
         // Together the fades fit in the clip: each can take what the other leaves
         fadeIn.max = formatSeconds(Math.max(0, duration - clip.fadeOut));
         fadeOut.max = formatSeconds(Math.max(0, duration - clip.fadeIn));
+      }),
+      // Where the clip goes: a bus of the Mixer, or Master
+      effect(() => {
+        const outputs = state.outputs.get();
+        $output.replaceChildren(
+          ...outputs.map(({ id, name }) => {
+            const $option = document.createElement('option');
+            $option.value = id;
+            $option.textContent = name;
+            return $option;
+          })
+        );
+        $output.value = state.shown.peek()?.output ?? '';
+      }),
+      effect(() => {
+        $output.value = state.shown.get()?.output ?? '';
       }),
       // Changes not kept yet: marked, counted, kept or dropped. Before and After sound the same
       // until something changes
@@ -357,7 +416,12 @@ export default class InspectorView extends View {
       }),
       effect(() => {
         const hue = state.hue.get();
-        if (hue === null || this.#$panel.style.getPropertyValue('--clip-hue') === hue) return;
+        this.#ref('clipHeader').classList.toggle('surface--clip-reflection', hue !== null);
+        if (hue === null) {
+          this.#$panel.style.removeProperty('--clip-hue');
+          return;
+        }
+        if (this.#$panel.style.getPropertyValue('--clip-hue') === hue) return;
         this.#$panel.style.setProperty('--clip-hue', hue);
         // The waveform reads its colour when it draws
         waveform.refresh();
@@ -391,13 +455,28 @@ export default class InspectorView extends View {
       }),
       // The compressor's place in the chain: after the EQ, or before it
       effect(() => {
-        const $eq = this.#ref('eq');
-        const $compressor = this.#ref('compressor');
         const before = state.compressorPlace.get() === 'beforeEq';
-        // Moved only when its place changes: a browser takes a node out and back even where it
-        // is, and the slot would play its reveal again on every change of the draft
-        if (before && $compressor.nextElementSibling !== $eq) $eq.before($compressor);
-        else if (!before && $eq.nextElementSibling !== $compressor) $eq.after($compressor);
+        placeCompressor(this.#ref('eq'), this.#ref('compressor'), before);
+        placeCompressor(this.#ref('path-eq'), this.#ref('path-compressor'), before);
+      }),
+      // Without a clip the path stays in place, its lamps dark
+      effect(() => {
+        const clip = state.shown.get();
+        const $path = this.#ref('signalPath');
+        $path.classList.toggle('is-disabled', !clip);
+        $path
+          .querySelectorAll('.dot--lamp')
+          .forEach($lamp => $lamp.classList.toggle('is-off', !clip));
+        if (!clip) return;
+        for (const stage of effectStages) {
+          const $stage = this.#ref(`path-${stage}`);
+          // The EQ switch starts on with a flat curve; an unset dynamics slot starts off.
+          const active = clip[stage]?.on ?? stage === 'eq';
+          $stage.querySelector('.dot--lamp').classList.toggle('is-off', !active);
+          if (active) delete $stage.dataset.tooltip;
+          else $stage.dataset.tooltip = LABEL.INSPECTOR_BYPASSED;
+          $stage.querySelector('[data-bypass]').toggleAttribute('hidden', active);
+        }
       })
     );
 
@@ -478,6 +557,8 @@ export default class InspectorView extends View {
       this.#options.onFades({ [fade]: Math.max(0, Number($field.value) || 0) });
     } else if (fade) {
       this.#options.onFades({ [fade]: $field.value });
+    } else if ($field.dataset.ref === 'output') {
+      this.#options.onOutput($field.value);
     } else if ($field.dataset.ref === 'match') {
       this.#options.onMatch(/** @type {HTMLInputElement} */ ($field).checked);
     }

@@ -1,6 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { VOLUME_CEILING, VOLUME_FLOOR, dbToGain, formatVolume, gainToDb } from '../volume';
-import { LIMITS } from '../../../../../project/model';
+import {
+  VOLUME_CEILING,
+  VOLUME_FLOOR,
+  dbToGain,
+  formatVolume,
+  gainToDb,
+  parseVolume
+} from '../volume';
+import { LIMITS } from '../../../project/model';
 
 describe('volume', () => {
   it('shows the project gain in tenths of a decibel, silence at the bottom', () => {
@@ -33,5 +40,12 @@ describe('volume', () => {
     expect(formatVolume(0)).toBe('0.0 dB');
     expect(formatVolume(-6.5)).toBe('−6.5 dB');
     expect(formatVolume(VOLUME_FLOOR)).toBe('−∞ dB');
+  });
+
+  it('reads a typed volume: decibels in either minus or decimal mark, "−∞" for silence', () => {
+    expect(parseVolume('-6,5')).toBe(-6.5);
+    expect(parseVolume('−12')).toBe(-12);
+    expect(parseVolume('−∞')).toBe(VOLUME_FLOOR);
+    expect(parseVolume('loud')).toBeNaN();
   });
 });

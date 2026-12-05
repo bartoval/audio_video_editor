@@ -16,13 +16,13 @@ The export writes one WAV, or an MP4 with the video. Delivering audio means more
 - **Range:** all, or the selection or loop; the caller passes it.
 - **Presets** are data (`lib/export/presets.js`): a format, and what a file must meet. A preset never changes the audio beyond its format.
 
-| Preset | Format | Must meet |
-|---|---|---|
-| Streaming | WAV 24-bit, 48 kHz | −14 LUFS ± 1 LU, −1 dBTP |
-| CD | WAV 16-bit, 44.1 kHz | — |
-| Broadcast | WAV 24-bit, 48 kHz | −23 LUFS ± 0.5 LU (EBU R128), −1 dBTP |
-| Archive | WAV 32-bit float, 48 kHz, as rendered | — |
-| Custom | 32-bit float, 24 or 16 bits; 48 or 44.1 kHz | — |
+| Preset    | Format                                      | Must meet                             |
+| --------- | ------------------------------------------- | ------------------------------------- |
+| Streaming | WAV 24-bit, 48 kHz                          | −14 LUFS ± 1 LU, −1 dBTP              |
+| CD        | WAV 16-bit, 44.1 kHz                        | —                                     |
+| Broadcast | WAV 24-bit, 48 kHz                          | −23 LUFS ± 0.5 LU (EBU R128), −1 dBTP |
+| Archive   | WAV 32-bit float, 48 kHz, as rendered       | —                                     |
+| Custom    | 32-bit float, 24 or 16 bits; 48 or 44.1 kHz | —                                     |
 
 ### 2. Stems
 

@@ -21,35 +21,35 @@ The fixture (8 clips: mono and stereo, every curve, every band type and slope, m
 
 ## Cost offline (one Worker, 240 s, every clip its own 2 MB ring in memory)
 
-| Profile | EQ | Clips | Native µs per clip per block | WASM µs per clip per block | WASM × real time |
-|---|---|---|---|---|---|
-| worst | yes | 20 | 29.0 | 1.79 | 74.5× |
-| worst | no | 20 | 11.7 | 0.34 | 395× |
-| worst | yes | 40 | — | 1.83 | 36.4× |
-| worst | no | 40 | — | 0.35 | 192× |
-| worst | yes | 80 | 30.3 | 1.83 | 18.3× |
-| worst | no | 80 | 11.9 | 0.37 | 90.5× |
-| worst | yes | 160 | (not run: 14.7 GB) | 1.77 | 9.4× |
-| worst | no | 160 | | 0.36 | 46.3× |
-| worst | yes | 320 | (not run: 29.5 GB) | 1.73 | 4.8× |
-| worst | no | 320 | | 0.35 | 23.7× |
-| spread | yes | 40 | 264 µs per block | 10.6 µs per block | 251× |
-| spread | no | 40 | 140 µs per block | 1.8 µs per block | 1477× |
+| Profile | EQ  | Clips | Native µs per clip per block | WASM µs per clip per block | WASM × real time |
+| ------- | --- | ----- | ---------------------------- | -------------------------- | ---------------- |
+| worst   | yes | 20    | 29.0                         | 1.79                       | 74.5×            |
+| worst   | no  | 20    | 11.7                         | 0.34                       | 395×             |
+| worst   | yes | 40    | —                            | 1.83                       | 36.4×            |
+| worst   | no  | 40    | —                            | 0.35                       | 192×             |
+| worst   | yes | 80    | 30.3                         | 1.83                       | 18.3×            |
+| worst   | no  | 80    | 11.9                         | 0.37                       | 90.5×            |
+| worst   | yes | 160   | (not run: 14.7 GB)           | 1.77                       | 9.4×             |
+| worst   | no  | 160   |                              | 0.36                       | 46.3×            |
+| worst   | yes | 320   | (not run: 29.5 GB)           | 1.73                       | 4.8×             |
+| worst   | no  | 320   |                              | 0.35                       | 23.7×            |
+| spread  | yes | 40    | 264 µs per block             | 10.6 µs per block          | 251×             |
+| spread  | no  | 40    | 140 µs per block             | 1.8 µs per block           | 1477×            |
 
 ## Cost on the audio thread (60 s, the benchmark's probe)
 
 Busy: time in `process()` over the block's 2.67 ms, measured with `Date.now()` (the worklet scope has no `performance.now()`), so 1 ms steps averaged over each second. Producer: a Worker writing every ring ahead of the published playhead.
 
-| Run | Profile | EQ | Clips | Late seconds | Behind | Busy mean | Busy worst second | Underruns | Producer ms per s |
-|---|---|---|---|---|---|---|---|---|---|
-| native (after B2) | worst | yes | 80 | 1 of 60 | 18 ms | | | | |
-| WASM, audio in memory | worst | yes | 80 | 0 of 58 | 5 ms | 7.2% | 8.2% | 0 | |
-| WASM, producer | worst | yes | 80 | 0 of 58 | 4 ms | 6.8% | 8.2% | 0 | 6.3 |
-| WASM, producer | worst | yes | 160 | 0 of 58 | 5 ms | 12.5% | 13.7% | 0 | 11.4 |
-| WASM, producer | worst | yes | 320 | 0 of 58 | 4 ms | 22.3% | 25.1% | 0 | 22.9 |
-| WASM, producer | spread | yes | 40 | 0 of 58 | 6 ms | 0.9% | 2.0% | 0 | 1.8 |
-| WASM, producer, headed | worst | yes | 80 | 0 of 58 | 6 ms | 6.5% | 7.9% | 0 | 6.7 |
-| WASM, producer, headed | worst | yes | 320 | 0 of 58 | 5 ms | 23.9% | 26.8% | 0 | 21.2 |
+| Run                    | Profile | EQ  | Clips | Late seconds | Behind | Busy mean | Busy worst second | Underruns | Producer ms per s |
+| ---------------------- | ------- | --- | ----- | ------------ | ------ | --------- | ----------------- | --------- | ----------------- |
+| native (after B2)      | worst   | yes | 80    | 1 of 60      | 18 ms  |           |                   |           |                   |
+| WASM, audio in memory  | worst   | yes | 80    | 0 of 58      | 5 ms   | 7.2%      | 8.2%              | 0         |                   |
+| WASM, producer         | worst   | yes | 80    | 0 of 58      | 4 ms   | 6.8%      | 8.2%              | 0         | 6.3               |
+| WASM, producer         | worst   | yes | 160   | 0 of 58      | 5 ms   | 12.5%     | 13.7%             | 0         | 11.4              |
+| WASM, producer         | worst   | yes | 320   | 0 of 58      | 4 ms   | 22.3%     | 25.1%             | 0         | 22.9              |
+| WASM, producer         | spread  | yes | 40    | 0 of 58      | 6 ms   | 0.9%      | 2.0%              | 0         | 1.8               |
+| WASM, producer, headed | worst   | yes | 80    | 0 of 58      | 6 ms   | 6.5%      | 7.9%              | 0         | 6.7               |
+| WASM, producer, headed | worst   | yes | 320   | 0 of 58      | 5 ms   | 23.9%     | 26.8%             | 0         | 21.2              |
 
 Every run, headless and headed, with and without EQ, audio in memory or from the producer: 0 late seconds, 0 underruns. All rows came from the spike's own benchmark page (headed runs played at −34 dB: 320 clips summed would be loud); it drove the spike's stand-in rings and went with them in stage 3, whose benchmark runs through the app's engine (`audio-engine.md`).
 

@@ -8,6 +8,7 @@ import * as SuperZoomService from './SuperZoomService';
 import PlaybackController from './PlaybackController';
 import { MasterClock } from '../lib';
 import { project } from '../project';
+import { ELEMENT_ID } from '../config/ui';
 
 const shortcuts = new Map();
 const actionHandlers = new Map();
@@ -69,8 +70,8 @@ const NON_TEXT_INPUTS = new Set([
 
 /**
  * Delete and Backspace act on what has the focus: a marker reached with Tab is removed; from a
- * control outside the timeline (the library, the Inspector) nothing on the timeline goes; else
- * the selected marker, or the selected clip
+ * control outside the timeline (the library, the Inspector) or in the Mixer under it nothing on
+ * the timeline goes; else the selected marker, or the selected clip
  */
 function deleteWhatHasFocus() {
   const $focus = /** @type {HTMLElement | null} */ (document.activeElement);
@@ -78,7 +79,13 @@ function deleteWhatHasFocus() {
     $focus?.closest?.('.marker-pin[data-marker-id]')
   )?.dataset.markerId;
   if (markerId) return actionHandlers.get('deleteMarker')?.(markerId) ?? false;
-  if ($focus && $focus !== document.body && !$focus.closest('.studio-timeline')) return false;
+  if (
+    $focus &&
+    $focus !== document.body &&
+    (!$focus.closest('.studio-timeline') || $focus.closest(`#${ELEMENT_ID.MIXER}`))
+  ) {
+    return false;
+  }
 
   if (actionHandlers.get('deleteSelectedMarker')?.()) return true;
 

@@ -8,6 +8,7 @@
      --well      what sits into a window: tracks of faders, waveforms, wells of tools
      --clip      a clip: glass tinted with --clip-hue, set by its row; .is-selected, .is-muted
      --tinted    with any role: the waveforms inside take --clip-hue (a well showing a clip)
+     --clip-reflection  raised glass lit from the top by --clip-hue: what stands for a clip
    A ring of light is drawn as its own layer (::before), so its gradient never tints the glass:
    a component never adds a ::before to a window, floating, card or clip. */
 /* A clip's hue is set by what holds it (the timeline row); quiet grey if nothing does */
@@ -74,6 +75,19 @@
   background: var(--glass-well);
   border-radius: var(--radius-2);
   box-shadow: var(--glass-well-shadow);
+}
+
+/* Raised glass with --clip-hue cast across its top, as a clip's light on what stands for it */
+.surface--clip-reflection {
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--clip-hue) 46%, transparent), transparent 90%)
+      top / 100% 1px no-repeat,
+    radial-gradient(
+      ellipse at top left,
+      color-mix(in srgb, var(--clip-hue) 16%, transparent),
+      transparent 75%
+    ),
+    var(--glass-raised);
 }
 
 .surface--clip {

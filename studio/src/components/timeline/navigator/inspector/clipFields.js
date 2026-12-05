@@ -2,7 +2,14 @@
 
 import { LABEL } from '../../../../config/constants';
 import { DB_STEP } from '../../../../lib/utils/format';
-import { VOLUME_CEILING, VOLUME_FLOOR, dbToGain, formatVolume, gainToDb } from './volume';
+import {
+  VOLUME_CEILING,
+  VOLUME_FLOOR,
+  dbToGain,
+  formatVolume,
+  gainToDb,
+  parseVolume
+} from '../../../../lib/audio/volume';
 
 /**
  * @typedef {import('../../../../project/model').Clip} Clip
@@ -81,7 +88,8 @@ export const CLIP_FIELDS = {
     live: true,
     read: clip => gainToDb(clip.gain),
     write: value => ({ gain: dbToGain(value) }),
-    format: formatVolume
+    format: formatVolume,
+    parse: parseVolume
   },
   pan: {
     name: 'pan',

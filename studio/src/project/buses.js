@@ -22,6 +22,7 @@ import {
 /** @typedef {import('./model').Clip} Clip */
 
 /** @typedef {'master' | 'bus' | 'return'} BusKind */
+/** @typedef {'voice' | 'drums' | 'bass' | 'guitar' | 'keys' | 'other' | 'fx'} BusIcon */
 /** @typedef {'eq' | 'gate' | 'compressor' | 'deesser' | 'limiter'} InsertType */
 
 /**
@@ -46,9 +47,18 @@ import {
  * @property {string | null} output - a bus; null for Master: the speakers
  * @property {BusInsert[]} inserts - in signal order; Master's limiter is always last
  * @property {BusSend[]} sends
+ * @property {BusIcon} [icon] - what it carries, its icon in the Mixer; none: a bus's own icon
  */
 
 export const MASTER = 'master';
+
+/** What a bus can show it carries */
+/** @type {BusIcon[]} */
+export const BUS_ICONS = ['voice', 'drums', 'bass', 'guitar', 'keys', 'other', 'fx'];
+
+/** The icon of a separation's stem's bus, by stem */
+/** @type {Record<string, BusIcon>} */
+export const STEM_ICONS = { vocals: 'voice', drums: 'drums', bass: 'bass', other: 'other' };
 
 /** @type {BusKind[]} */
 export const BUS_KINDS = ['bus', 'return'];

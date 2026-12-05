@@ -22,7 +22,7 @@ ADR 018 groups the parts of a song in buses: stems a bus each, returns fed by se
 
 ### 2. Commands
 
-`bus.add`, `bus.remove` (what went to it goes where it went, sends to it go; one undo step), `bus.rename`, `bus.move`, `bus.setGain`, `bus.setPan`, `bus.setMuted`, `bus.setOutput`, `bus.addInsert` (a type alone takes its defaults), `bus.setInsert` (some values), `bus.moveInsert`, `bus.removeInsert`, `bus.setSend { busId, to, gain | null, pre }`, `clip.setOutput`, `clip.setSend { clipId, to, gain | null }`. Each has its JSON Schema and one undo step. `clip.toStems` gives each stem of a separation a bus, named after it and going where the clip went; given the same `busIds`, the song's clips share them; stems placed on rows of their own get a bus each too. Pieces of a clip (split, cut, duplicate) keep its output and sends.
+`bus.add`, `bus.remove` (what went to it goes where it went, sends to it go; one undo step), `bus.rename`, `bus.setIcon` (what it carries: voice, drums, bass, guitar, keys, other, fx; none: a bus's own icon), `bus.move`, `bus.setGain`, `bus.setPan`, `bus.setMuted`, `bus.setOutput`, `bus.addInsert` (a type alone takes its defaults), `bus.setInsert` (some values), `bus.moveInsert`, `bus.removeInsert`, `bus.setSend { busId, to, gain | null, pre }`, `clip.setOutput`, `clip.setSend { clipId, to, gain | null }`. Each has its JSON Schema and one undo step. `clip.toStems` gives each stem of a separation a bus, named after it, showing what it carries (a stem's `icon`) and going where the clip went; given the same `busIds`, the song's clips share them; stems placed on rows of their own get a bus each too. Pieces of a clip (split, cut, duplicate) keep its output and sends.
 
 ### 3. Solo and the mix
 

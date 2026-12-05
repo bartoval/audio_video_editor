@@ -15,8 +15,8 @@ AI results (noise removal, another separation, later generated variations) and r
 The clip keeps its place, cut, fades, volume and effects; the active take only supplies the audio. Switching takes never changes anything else, and every take is heard through the same effects.
 
 ```js
-clip.takes   // Array<{ id, label, origin, audioId, source: { start, end } }>, the first is the original
-clip.takeId  // the take in use
+clip.takes; // Array<{ id, label, origin, audioId, source: { start, end } }>, the first is the original
+clip.takeId; // the take in use
 ```
 
 The exact migration of `clip.audioId` and `clip.source` into the takes is left to the implementation; `mix(project)` reads the active take's audio.

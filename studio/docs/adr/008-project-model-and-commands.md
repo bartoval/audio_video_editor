@@ -16,11 +16,11 @@ The first slice is already in place: a clip is described by a region of a librar
 
 ### 1. Three kinds of state, three owners
 
-| Kind | Examples | Saved | Undoable | Owner |
-|---|---|---|---|---|
-| Project | clips, rows, markers, video facts, bpm | yes (Save) | yes | `projectStore` |
-| Session | selection, active tool, zoom and scroll, snap, SuperZoom, open tab | no | no | `uiStore` |
-| Runtime | playhead time, playing, render status, server jobs | no | no | the engine; read through `playbackStore` and an engine store |
+| Kind    | Examples                                                           | Saved      | Undoable | Owner                                                        |
+| ------- | ------------------------------------------------------------------ | ---------- | -------- | ------------------------------------------------------------ |
+| Project | clips, rows, markers, video facts, bpm                             | yes (Save) | yes      | `projectStore`                                               |
+| Session | selection, active tool, zoom and scroll, snap, SuperZoom, open tab | no         | no       | `uiStore`                                                    |
+| Runtime | playhead time, playing, render status, server jobs                 | no         | no       | the engine; read through `playbackStore` and an engine store |
 
 Only project state goes through commands. Session state keeps plain store actions, and runtime state is written only by its owner.
 

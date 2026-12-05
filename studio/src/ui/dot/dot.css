@@ -8,3 +8,17 @@
   background: var(--dot-color);
   border-radius: var(--radius-full);
 }
+
+/* A lamp: lit in its colour with a ring and a glow; dark while off (.is-off) */
+.dot--lamp {
+  position: relative;
+  width: var(--space-2);
+  height: var(--space-2);
+  border: 1px solid var(--dot-color);
+  box-shadow: 0 0 var(--space-1) var(--dot-color);
+}
+
+.dot--lamp.is-off {
+  background: var(--led-off);
+  box-shadow: none;
+}

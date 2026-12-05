@@ -3,9 +3,8 @@
 /**
  * UI Store - the session state of the editor (ADR 008): not saved, not undoable.
  * The active tool, snapping and SuperZoom on or off, Advanced on or off, library audio being
- * dragged, the side column's width, whether the Inspector has changes not applied, the buses
- * soloed, and toasts. Services such as
- * ToolMode, SnappingService and SuperZoomService are facades over it.
+ * dragged, the side column's width, the Mixer open or closed, the buses soloed, and toasts.
+ * Services such as ToolMode, SnappingService and SuperZoomService are facades over it.
  */
 import { createStore } from './createStore';
 
@@ -22,6 +21,8 @@ const initialState = {
   draggingAudio: false,
   /** The side column's width as dragged, px; null: the layout's own (--side-column-width) */
   sideColumnWidth: null,
+  /** The Mixer's drawer under the timeline (ADR 018 §3): closed until opened */
+  mixerOpen: false,
   /** Buses soloed, by id: the mix leaves out what they do not hear (ADR 018, ADR 028) */
   /** @type {string[]} */
   soloBuses: []
@@ -94,6 +95,11 @@ const uiStore = createStore(initialState, {
     /** @param {number} width - px */
     setSideColumnWidth(state, width) {
       return state.sideColumnWidth === width ? undefined : { sideColumnWidth: width };
+    },
+
+    /** @param {boolean} open */
+    setMixerOpen(state, open) {
+      return state.mixerOpen === open ? undefined : { mixerOpen: open };
     },
 
     /**
