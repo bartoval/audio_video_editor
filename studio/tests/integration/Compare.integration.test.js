@@ -27,6 +27,14 @@ for (let channel = 0; channel < 2; channel++) {
     data[i] = LEVEL * Math.sin((2 * Math.PI * HZ * i) / RATE);
   });
 }
+// Steps: 2 s at -30 dBFS, then 2 s at -10, so each part of it has its own loudness
+const steps = new AudioBuffer({ length: 4 * RATE, numberOfChannels: 2, sampleRate: RATE });
+for (let channel = 0; channel < 2; channel++) {
+  steps.getChannelData(channel).forEach((_, i, data) => {
+    const level = i < 2 * RATE ? 10 ** (-30 / 20) : 10 ** (-10 / 20);
+    data[i] = level * Math.sin((2 * Math.PI * HZ * i) / RATE);
+  });
+}
 const engine = createEngine({ loader: new BufferLoader() });
 /** What the checks measured, by browser */
 const measures = {};
@@ -117,12 +125,13 @@ const slopeAt = gain => LEVEL * gain * 2 * Math.sin((Math.PI * HZ) / RATE);
 
 beforeAll(async () => {
   await userEvent.click(document.body);
-  await storeLibrary('compare', { 'compare-tone.wav': tone });
+  await storeLibrary('compare', { 'compare-tone.wav': tone, 'compare-steps.wav': steps });
 });
 
 afterEach(async () => {
   engine.compare(null);
   engine.setPreview('c0', null);
+  engine.setLoop(null);
   await wait(100);
 });
 
@@ -331,5 +340,60 @@ describe('Match loudness', () => {
     measures.afterAgainstRender = worst;
     expect(bits).toBeGreaterThan(100);
     expect(worst).toBeLessThan(1e-6);
+  });
+
+  it("measures the loop's part of the clip, and the whole clip when that part is under 3 s", async () => {
+    const STEPS = { audioId: 'compare-steps.wav' };
+    const project = projectOf(STEPS);
+    engine.setMix(mix(project));
+    await ready();
+    engine.setPreview('c0', draft({ ...STEPS, gain: 0.5 }));
+    const measured = async (start, end) =>
+      (await engine.measure(mix(project), { start, end, target: 'c0' })).integrated;
+
+    // 0.5 to 3.8 s of the clip: its loop part, 3.3 s
+    engine.setLoop({ start: 0.5, end: 3.8 });
+    engine.compare('c0');
+    const looped = await matched();
+    engine.compare(null);
+    // 2.5 to 4 s of it is 1.5 s: the whole clip
+    engine.setLoop({ start: 2.5, end: 6 });
+    engine.compare('c0');
+    const short = await matched();
+    const whole = await measured(0, 4);
+
+    expect(looped.before).toBe(await measured(0.5, 3.8));
+    expect(looped.before).not.toBe(whole);
+    expect(short.before).toBe(whole);
+    // The draft (6 dB down) measured over the same part: Before turned down by the difference
+    expect(looped.down).toBe('before');
+    expect(looped.db).toBeCloseTo(looped.after - looped.before, 12);
+  });
+
+  it("matches nothing when a version is under the meter's gate (-70 LUFS)", async () => {
+    engine.setMix(mix(projectOf({})));
+    await ready();
+    // The tone 80 dB down: every block under the gate
+    engine.setPreview('c0', draft({ gain: 10 ** (-80 / 20) }));
+    engine.compare('c0');
+    const loudness = await matched();
+
+    expect(loudness.state).toBe('silent');
+    expect(loudness.after).toBe(-Infinity);
+    expect(loudness.before).toBeGreaterThan(-70);
+    expect(loudness.down).toBeNull();
+    expect(loudness.db).toBe(0);
+  });
+
+  it('reports a measure that failed, and turns nothing down', async () => {
+    engine.setMix(mix(projectOf({})));
+    await ready();
+    const failing = vi.spyOn(engine, 'measure').mockRejectedValue(new Error('No worker'));
+    engine.setPreview('c0', draft({ gain: 2 }));
+    engine.compare('c0');
+    const loudness = await matched();
+    failing.mockRestore();
+
+    expect(loudness).toEqual({ state: 'failed', down: null, db: 0, before: null, after: null });
   });
 });
