@@ -80,16 +80,14 @@
   cursor: grab;
   box-sizing: border-box;
   border-radius: var(--radius-1);
-  /* The part of the timeline on screen: lit in the zoom's colour, so it reads at a glance */
+  /* The tint marks the visible range; the edge highlights on hover. */
   background: color-mix(in srgb, var(--fn-zoom) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--fn-zoom) 70%, transparent);
-  box-shadow:
-    0 0 10px color-mix(in srgb, var(--fn-zoom) 30%, transparent),
-    inset 0 0 8px color-mix(in srgb, var(--fn-zoom) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fn-zoom) 65%, transparent);
   z-index: 2;
 }
 
-.minimap-viewport:hover {
+.minimap-viewport:hover,
+.minimap-viewport:focus-visible {
   background: color-mix(in srgb, var(--fn-zoom) 26%, transparent);
   border-color: var(--fn-zoom);
 }
@@ -116,25 +114,28 @@
   height: 100%;
   cursor: ew-resize;
   z-index: 5;
+  display: grid;
+  place-items: center;
 }
 
-/* Resize grips at the viewport edges */
-.minimap-handle {
-  --minimap-grip: color-mix(in srgb, var(--fn-zoom) 55%, transparent);
+/* Paired grip lines distinguish the draggable edges from the ruler ticks. */
+.minimap-handle::before {
+  content: '';
+  width: 5px;
+  box-sizing: border-box;
+  height: 12px;
+  border-inline: 2px solid var(--fn-zoom);
+  pointer-events: none;
 }
 
 .minimap-handle-left {
   left: 0;
-  border-radius: var(--radius-1) 0 0 var(--radius-1);
-  background: linear-gradient(90deg, var(--minimap-grip), transparent);
 }
 
 .minimap-handle-right {
   right: 0;
-  border-radius: 0 var(--radius-1) var(--radius-1) 0;
-  background: linear-gradient(270deg, var(--minimap-grip), transparent);
 }
 
-.minimap-handle:hover {
-  --minimap-grip: var(--fn-zoom);
+.minimap-handle:hover::before {
+  border-color: var(--text-default);
 }

@@ -17,7 +17,7 @@
 
 .disclosure__chevron {
   display: inline-flex;
-  color: var(--text-faint);
+  color: var(--disclosure-chevron-color, var(--text-faint));
   font-size: var(--font-size-1);
   transition: transform var(--motion-elastic) var(--ease-spring);
 }

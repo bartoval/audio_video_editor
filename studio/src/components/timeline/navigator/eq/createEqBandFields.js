@@ -68,7 +68,7 @@ export function createEqBandFields($parent, options) {
       </select>
     </label>
     <div class="eq__band-actions">
-      <input type="checkbox" class="switch" data-ref="bandOn" aria-label="${LABEL.EQ_BAND_ON}" data-tooltip="${LABEL.EQ_BAND_ON}">
+      <input type="checkbox" class="switch switch--lamp eq__band-lamp" data-ref="bandOn" aria-label="${LABEL.EQ_BAND_ON}" data-tooltip="${LABEL.EQ_BAND_ON}">
       <button type="button" class="button button--sm" data-ref="listen" data-tooltip="${LABEL.EQ_LISTEN_HINT}">${LABEL.EQ_LISTEN}</button>
       <button type="button" class="button button--sm button--icon button--ghost eq__remove-band" data-ref="removeBand" aria-label="${LABEL.EQ_REMOVE_BAND}" data-tooltip="${LABEL.EQ_REMOVE_BAND}">${icon('trash', { size: 'sm' })}</button>
     </div>

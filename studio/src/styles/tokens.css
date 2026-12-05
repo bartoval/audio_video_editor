@@ -74,12 +74,12 @@
 
   /* Surfaces: app background < panel < raised; inset sits inside a panel */
   --surface-app: var(--gray-950);
-  /* Light behind the windows, so their glass has something to show: violet from the top right,
-     teal from the bottom left */
+  /* Soft teal light behind the windows at opposite corners. */
+  --surface-app-light: color-mix(in srgb, var(--teal-300) 8%, transparent);
   --surface-app-backdrop:
-    radial-gradient(70% 60% at 78% 0%, rgba(var(--iris-500-rgb), 0.3), transparent 65%),
-    radial-gradient(55% 50% at 0% 100%, rgba(94, 234, 212, 0.16), transparent 65%),
-    var(--surface-app);
+    radial-gradient(70% 60% at 78% 0%, var(--surface-app-light), transparent 45%),
+    radial-gradient(55% 50% at 0% 100%, var(--surface-app-light), transparent 45%),
+    var(--gray-900);
   --surface-panel: var(--gray-750);
   --surface-inset: var(--gray-900);
   --surface-raised: var(--gray-550);
@@ -128,7 +128,7 @@
   /* Markers: their lane, pins and ticks, wherever they show */
   --fn-marker: var(--amber-400);
   /* The zoom: the part of the timeline on screen, in the minimap */
-  --fn-zoom: var(--amber-400);
+  --fn-zoom: var(--iris-300);
   /* Stems: what makes them (the library's Stems button), and a song whose stems are made */
   --fn-stems: var(--amber-400);
   --fn-stems-made: var(--green-400);
@@ -260,17 +260,8 @@
     rgba(255, 255, 255, 0.26) 82%,
     rgba(255, 255, 255, 0.6)
   );
-  /* A window's rim: a violet neon tube, brighter at the lit corners. --glow-lit is the halo of
-     what is lit (a window's rim, a chosen or hovered choice), like the playhead's knob
-     (--accent-neon-knob-glow), softer along its length */
-  --glass-window-rim: linear-gradient(
-    150deg,
-    var(--iris-100),
-    var(--iris-300) 18%,
-    rgba(var(--iris-500-rgb), 0.75) 50%,
-    var(--iris-300) 82%,
-    var(--iris-200)
-  );
+  /* A neutral panel edge keeps the iris accent available for selection and focus. */
+  --glass-window-rim: var(--gray-500);
   --glow-lit:
     0 0 4px rgba(var(--iris-500-rgb), 0.7), 0 0 12px rgba(var(--iris-500-rgb), 0.45),
     0 0 28px rgba(var(--iris-500-rgb), 0.18);
@@ -302,9 +293,7 @@
   --track-hue-4: var(--blue-400);
   --track-hue-5: var(--green-400);
   --track-hue-6: var(--rose-400);
-  --clip-selected-glow:
-    0 0 0 1.5px var(--accent-neon-edge), 0 0 16px rgba(var(--iris-500-rgb), 0.45),
-    0 8px 18px rgba(0, 0, 0, 0.35);
+  --clip-selected-ring: 0 0 0 2px var(--iris-300);
   --glass-well: linear-gradient(180deg, rgba(0, 0, 0, 0.24), rgba(0, 0, 0, 0.12));
   --glass-well-shadow:
     inset 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.08);

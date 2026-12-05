@@ -476,7 +476,7 @@ body.tool-delete .track-content:hover {
   width: fit-content;
   max-width: calc(100% - 28px);
   padding: 1px 8px;
-  font-size: var(--font-size-1);
+  font-size: var(--font-size-2);
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--text-subtle);

@@ -1,13 +1,19 @@
 /* The Inspector fills its side-panel tab: a column, the clip on top and the actions at the
    bottom stay, the rest scrolls between */
 .inspector-panel {
+  --setting-label-color: var(--text-default);
+
   container: inspector / inline-size;
   display: flex;
   flex-direction: column;
   height: 100%;
 }
 
-/* The strip and the cards, one under the other; side by side when wide (below) */
+.inspector-panel.is-disabled {
+  --setting-label-color: var(--text-faint);
+}
+
+/* Cards stack in the sidebar and sit side by side in a wide Inspector. */
 .inspector-body {
   display: flex;
   flex: 1;
@@ -18,16 +24,18 @@
   padding: var(--space-4);
 }
 
-/* Which clip the Inspector edits, and Before | After: hear it as applied or with the changes */
+/* Keep clip identity, audition and comparison together above the scrolling settings. */
 .inspector-clip {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-1) var(--space-3);
   padding: var(--space-3) var(--space-4) var(--space-2);
 }
 
 .inspector-clip__text {
   display: flex;
+  grid-row: span 2;
   flex: 1;
   flex-direction: column;
   gap: 2px;
@@ -46,13 +54,14 @@
   overflow: hidden;
   color: var(--text-faint);
   font-family: var(--font-mono);
-  font-size: var(--font-size-1);
+  font-size: var(--font-size-2);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .inspector-hear {
   flex: none;
+  justify-self: end;
 }
 
 /* What is heard, and beside it the switch that matches loudness; both read on the first line */
@@ -110,7 +119,7 @@
 
 .inspector-heading {
   margin: 0 0 var(--space-2);
-  color: var(--text-subtle);
+  color: var(--setting-label-color);
   font: var(--type-heading);
 }
 
@@ -126,25 +135,20 @@
   font-size: var(--font-size-1);
 }
 
-/* Play the clip alone, over its waveform: the play lit in the clip's hue, as its waveform */
+/* The thumbnail seeks within the solo audition. */
 .inspector-strip {
   --button-tone: var(--clip-hue);
 
   display: flex;
+  justify-self: end;
   align-items: center;
   gap: var(--space-2);
 }
 
 .inspector-waveform-container {
-  flex-grow: 1;
-  min-width: 0;
-  max-width: 100%;
-  height: 56px;
+  width: calc(2 * var(--control-lg));
+  height: var(--control-sm);
   overflow: hidden;
-}
-
-.inspector-waveform-container .waveform {
-  --waveform-line-width: 2px;
 }
 
 /* The fades in one line, a row that opens their fields (ui/disclosure) */
@@ -197,29 +201,18 @@
   font-size: var(--font-size-2);
 }
 
+@container inspector (min-width: 520px) {
+  .inspector-clip {
+    display: flex;
+  }
+}
+
 /* A wide Inspector (the side panel in Video mode) puts the cards side by side in the order they
    read (Clip, Output, Effects), so a value stays near its name and nothing hides below the fold */
 @container inspector (min-width: 720px) {
-  /* One row under the strip, as tall as its taller side: every card holds all it shows */
   .inspector-body {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: auto 1fr;
-    grid-template-areas:
-      'strip strip'
-      'column effects';
-  }
-
-  .inspector-strip {
-    grid-area: strip;
-  }
-
-  .inspector-column {
-    grid-area: column;
-  }
-
-  .inspector-section--effects {
-    grid-area: effects;
   }
 
   /* Output takes the column's height, as tall as the effects beside it */
@@ -254,6 +247,6 @@
 }
 
 .inspector-unit {
-  color: var(--text-faint);
+  color: inherit;
   font-size: var(--font-size-1);
 }

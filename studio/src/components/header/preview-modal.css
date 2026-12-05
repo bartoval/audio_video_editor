@@ -1,9 +1,11 @@
 /* ============================================================================
  * Preview modal: export format choice, progress, then the rendered result
  * ============================================================================ */
-/* The media area stays black: it frames the video like the viewer does */
 .preview-modal {
   --dialog-body-padding: 0;
+}
+
+.preview-modal:has(video:not([hidden])) {
   --dialog-body-background: var(--surface-viewer);
 }
 
@@ -20,12 +22,14 @@
   height: auto;
 }
 
+.preview-modal:has(audio:not([hidden])) {
+  --dialog-body-padding: var(--space-8) var(--space-6);
+}
+
 .preview-audio {
   display: block;
-  width: 100%;
-  min-width: 400px;
-  padding: 40px var(--space-6);
-  background: var(--surface-panel);
+  width: 400px;
+  max-width: 100%;
 }
 
 /* ----------------------------------------------------------------------------
@@ -38,7 +42,6 @@
   justify-content: center;
   min-width: 320px;
   padding: 56px 40px;
-  background: var(--surface-panel);
 }
 
 .preview-spinner {

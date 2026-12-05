@@ -128,7 +128,7 @@ export const LABEL = {
   CANCEL: 'Cancel',
   UNTITLED: 'Untitled',
   APPLY_CHANGES: 'Apply changes',
-  INSPECTOR_NO_CLIP: 'No clip selected',
+  INSPECTOR_NO_CLIP: 'Select a clip',
   NEW_PROJECT: 'New project',
   NEW_PROJECT_FIRST: 'Start your first project',
   PROJECT_NAME: 'Name',
@@ -385,7 +385,7 @@ export const LABEL = {
   INSPECTOR_MATCH_HINT:
     'Plays Before and After equally loud, so you hear what the change does, not that it is louder',
   INSPECTOR_CHANGES: (/** @type {number} */ count) =>
-    count === 0 ? 'No changes' : `${count} change${count === 1 ? '' : 's'}`,
+    count === 0 ? 'No changes' : `${count} change${count === 1 ? '' : 's'}. Apply before switching clips.`,
   CHANGED: 'Changed',
   PLAY_PREVIEW: 'Play preview',
   PREVIEW_POSITION: 'Preview position',

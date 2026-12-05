@@ -9,13 +9,10 @@
   z-index: 95;
   height: 28px;
   cursor: crosshair;
-  /* A lit outline in the markers' colour, empty inside: the clips below are filled, so the lane
-     never reads as one of them; a gap of its own keeps them apart */
-  background: transparent;
-  border-radius: var(--radius-full);
-  box-shadow:
-    0 0 0 1px var(--fn-marker),
-    0 0 12px color-mix(in srgb, var(--fn-marker) 35%, transparent);
+  /* The pins carry the marker colour; a quiet separator locates the empty lane. */
+  background: var(--surface-inset);
+  border-radius: var(--radius-1);
+  box-shadow: inset 0 -1px var(--border-subtle);
   margin-top: 2px;
   margin-bottom: var(--space-3);
 }

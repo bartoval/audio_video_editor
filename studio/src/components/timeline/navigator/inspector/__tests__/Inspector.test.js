@@ -310,7 +310,9 @@ describe('Inspector', () => {
     it('says which clip it edits, and the part of which library file it plays', async () => {
       const $name = () => document.querySelector('[data-ref="clipName"]').textContent;
       const $source = () => document.querySelector('[data-ref="clipSource"]').textContent;
-      expect($name()).toBe(LABEL.INSPECTOR_NO_CLIP);
+      expect($name()).toBe('Select a clip');
+      const $panel = document.querySelector('.inspector-panel');
+      expect($panel.classList.contains('is-disabled')).toBe(true);
 
       const mockZone = createMockZone({
         label: 'Voice',
@@ -319,8 +321,15 @@ describe('Inspector', () => {
       inspector.set({ getSelected: () => mockZone });
 
       expect($name()).toBe('Voice');
+      expect($panel.classList.contains('is-disabled')).toBe(false);
       // The file's name arrives once read from the library
       await vi.waitFor(() => expect($source()).toBe('take 3.wav · 00:10.000–00:30.000'));
+
+      for (const label of ['take 3', 'take 3.wav']) {
+        inspector.set({ getSelected: () => createMockZone({ label, source: { start: 10, end: 30 } }) });
+        expect($name()).toBe(label);
+        expect($source()).toBe('00:10.000–00:30.000');
+      }
     });
 
     it('shows the fades in one line, a row that opens their fields', () => {
@@ -419,7 +428,7 @@ describe('Inspector', () => {
       // Its slot says it changed, and the footer counts it
       expect(document.querySelector('.eq [data-ref="changed"]').hidden).toBe(false);
       expect(document.querySelector('[data-ref="changes"]').textContent).toBe(
-        LABEL.INSPECTOR_CHANGES(1)
+        '1 change. Apply before switching clips.'
       );
 
       apply();
@@ -441,7 +450,7 @@ describe('Inspector', () => {
       expect(dot('fadeIn').hidden).toBe(false);
       expect(dot('fades').hidden).toBe(false);
       expect(dot('gain').hidden).toBe(true);
-      expect($changes.textContent).toBe(LABEL.INSPECTOR_CHANGES(3));
+      expect($changes.textContent).toBe('3 changes. Apply before switching clips.');
 
       // Back where the project has them: nothing to apply
       fireEvent.change(document.querySelector('[data-ref="pitch"]'), { target: { value: '0' } });
@@ -449,7 +458,7 @@ describe('Inspector', () => {
       fireEvent.change(document.querySelector('[data-ref="fadeIn"]'), { target: { value: '0' } });
 
       expect(dot('pitch').hidden).toBe(true);
-      expect($changes.textContent).toBe(LABEL.INSPECTOR_CHANGES(0));
+      expect($changes.textContent).toBe('No changes');
       expect(canApply()).toBe(false);
     });
 
@@ -851,8 +860,11 @@ describe('Inspector', () => {
       expect(zone.preview).toHaveBeenLastCalledWith({ pan: 0.5 });
     });
 
-    it("draws the clip's audio as a seekable waveform", () => {
+    it("draws the clip's seekable waveform beside Play in the clip header", () => {
+      const $preview = document.querySelector('.inspector-clip .inspector-strip');
       expect(audioEngine.source).toHaveBeenCalledWith('clip-1');
+      expect($preview.contains($playBtn())).toBe(true);
+      expect($preview.contains($waveform())).toBe(true);
       expect($waveform().getAttribute('role')).toBe('slider');
     });
 

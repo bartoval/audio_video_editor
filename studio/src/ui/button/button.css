@@ -19,7 +19,7 @@
   vertical-align: middle;
   cursor: pointer;
   user-select: none;
-  background: var(--glass-control);
+  background: var(--button-background, var(--glass-control));
   color: var(--button-color, var(--text-default));
   border: 1px solid var(--glass-control-edge);
   border-radius: var(--radius-full);
@@ -238,6 +238,12 @@
 .button--toned.disabled {
   background: color-mix(in srgb, var(--_tone) 5%, transparent);
   border-color: color-mix(in srgb, var(--_tone) 30%, transparent);
+}
+
+.button--flat,
+.button--flat:hover,
+.button--flat:active:not(:disabled) {
+  box-shadow: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -151,14 +151,14 @@
 }
 
 /* Stem separation: progress under the name, in place of the meta row */
-/* The Stems button: lit in the stems' colour (ui/button --toned) */
+/* The selection bar and the Stems button share a surface. Only the icon carries the action's hue. */
 .library-stems {
-  --button-tone: var(--fn-stems);
+  --button-background: var(--glass-raised-strong);
+  --disclosure-chevron-color: var(--fn-stems-made);
 }
 
-/* Made: the button now opens and closes them, in another hue than the one that makes them */
-.library-stems.is-made {
-  --button-tone: var(--fn-stems-made);
+.library-stems__icon {
+  color: var(--fn-stems);
 }
 
 /* A stem, under its song: set in, with a dot in its hue before its name */

@@ -94,6 +94,11 @@ test('the build plays a clip through the mixer, and exports it', async ({ page }
   await page.click('[data-action="preview"]');
   const audio = page.locator('.preview-audio');
   await expect(audio).toBeVisible({ timeout: 30_000 });
+  const controlsHeight = await audio.evaluate(element => {
+    const style = getComputedStyle(element);
+    return element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+  });
+  expect(controlsHeight).toBeGreaterThan(0);
   const bytes = await audio.evaluate(async element =>
     (await fetch(element.src)).blob().then(b => b.size)
   );

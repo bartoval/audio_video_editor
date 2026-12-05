@@ -1,6 +1,6 @@
 /* Waveform: min/max columns of an audio source; set the custom properties to restyle */
 .waveform {
-  /* A surface around it may tint it and make it glow (ui/surface: the clip) */
+  /* The enclosing surface supplies the clip colour. */
   --waveform-color: var(--waveform-tint, var(--waveform));
   --waveform-highlight-color: var(--accent-default);
   --waveform-line-width: 1px;

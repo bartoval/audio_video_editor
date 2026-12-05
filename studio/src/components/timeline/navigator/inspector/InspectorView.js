@@ -132,23 +132,23 @@ const template = () => `
         <span class="inspector-clip__name" data-ref="clipName"></span>
         <small class="inspector-clip__source" data-ref="clipSource"></small>
       </div>
+      <div class="inspector-strip">
+        <button type="button" data-ref="playBtn" data-action="play" class="button button--primary button--toned button--icon button--sm button--play" disabled aria-label="${LABEL.PLAY_PREVIEW}">
+          ${icon('play-fill')}
+        </button>
+        <div data-ref="waveformContainer" class="inspector-waveform-container surface surface--well surface--tinted"></div>
+      </div>
       <div data-ref="hear"></div>
     </div>
     <div class="inspector-hearing">
       <p class="inspector-hearing__text" data-ref="hearing"></p>
       <label class="inspector-match" data-tooltip="${LABEL.INSPECTOR_MATCH_HINT}">
-        <input type="checkbox" class="switch" data-ref="match" disabled>
+        <input type="checkbox" class="switch switch--lamp" data-ref="match" disabled>
         <span>${LABEL.INSPECTOR_MATCH_LOUDNESS}</span>
         <small class="inspector-match__offset" data-ref="matchOffset"></small>
       </label>
     </div>
     <div class="inspector-body">
-      <div class="inspector-strip">
-        <button type="button" data-ref="playBtn" data-action="play" class="button button--primary button--toned button--icon button--play" disabled aria-label="${LABEL.PLAY_PREVIEW}">
-          ${icon('play-fill')}
-        </button>
-        <div data-ref="waveformContainer" class="inspector-waveform-container surface surface--well surface--tinted"></div>
-      </div>
       <!-- The clip and where it goes, at hand; then its effects, in the order the sound goes through -->
       <!-- Clip over Output: one column beside the effects when the Inspector is wide -->
       <div class="inspector-column">
@@ -196,7 +196,7 @@ const template = () => `
     <div class="inspector-actions" data-ref="actions">
       <span class="inspector-actions__changes" data-ref="changes" aria-live="polite"></span>
       <button type="button" data-ref="cancelBtn" data-action="cancel" class="button button--sm" disabled>${LABEL.CANCEL}</button>
-      <button type="button" data-ref="applyBtn" data-action="apply" class="button button--primary button--sm" disabled>${LABEL.APPLY_CHANGES}</button>
+      <button type="button" data-ref="applyBtn" data-action="apply" class="button button--primary button--flat button--sm" disabled>${LABEL.APPLY_CHANGES}</button>
     </div>
   </div>
 `;
@@ -304,6 +304,7 @@ export default class InspectorView extends View {
       }),
       effect(() => {
         const on = enabled();
+        this.#$panel.classList.toggle('is-disabled', !on);
         [...$fadeInputs, this.#ref('fadesToggle'), $play].forEach($control => {
           /** @type {HTMLInputElement} */ ($control).disabled = !on;
         });

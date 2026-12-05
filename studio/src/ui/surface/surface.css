@@ -44,8 +44,8 @@
   --surface-rim: var(--glass-window-rim);
 
   background: var(--glass-window);
-  border-radius: var(--radius-4);
-  box-shadow: var(--glow-lit), var(--elevation-window);
+  border-radius: var(--radius-2);
+  box-shadow: var(--elevation-window);
 }
 
 .surface--floating {
@@ -77,12 +77,7 @@
 }
 
 .surface--clip {
-  --surface-rim: linear-gradient(
-    170deg,
-    color-mix(in srgb, var(--clip-hue) 85%, white),
-    color-mix(in srgb, var(--clip-hue) 30%, transparent) 50%,
-    color-mix(in srgb, var(--clip-hue) 55%, transparent)
-  );
+  --surface-rim: color-mix(in srgb, var(--clip-hue) 42%, transparent);
   --clip-tint: 24%;
 
   background: linear-gradient(
@@ -90,17 +85,16 @@
     color-mix(in srgb, var(--clip-hue) var(--clip-tint), var(--glass-clip-base)),
     color-mix(in srgb, var(--clip-hue) 8%, var(--glass-clip-base))
   );
-  border-radius: var(--radius-2);
+  border-radius: var(--radius-1);
   transition:
     --clip-tint var(--motion-fast) var(--ease-enter),
     box-shadow var(--motion-base) var(--ease-enter);
 }
 
-/* Waveforms inside take the clip's hue and glow: in a clip, or in a well that shows one */
+/* Use the clip's hue for its waveform on the timeline and in the Inspector. */
 .surface--clip,
 .surface--tinted {
   --waveform-tint: var(--clip-hue);
-  --waveform-glow: drop-shadow(0 0 3px color-mix(in srgb, var(--clip-hue) 55%, transparent));
 }
 
 .surface--clip:hover {
@@ -108,7 +102,7 @@
 }
 
 .surface--clip.is-selected {
-  box-shadow: var(--clip-selected-glow);
+  box-shadow: var(--clip-selected-ring);
 }
 
 /* Muted: it plays nothing. The hue gone, hatched like a disabled control, the waveform faint */

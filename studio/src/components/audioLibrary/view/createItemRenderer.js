@@ -22,8 +22,8 @@ const MENU_ITEMS = [...DOWNLOADS, { type: 'divider' }, DELETE];
  */
 const stemsControl = (count, open, busy) =>
   count > 0
-    ? `<button type="button" class="button button--sm button--primary button--toned library-stems is-made" data-ref="stems" aria-expanded="${open}">${disclosureChevron()}${LABEL.LIBRARY_STEMS_COUNT(count)}</button>`
-    : `<button type="button" class="button button--sm button--primary button--toned library-stems" data-ref="stems" data-tooltip="${LABEL.SEPARATE_STEMS}"${busy ? ' disabled' : ''}>${icon('music-note-list')}${LABEL.LIBRARY_STEMS}</button>`;
+    ? `<button type="button" class="button button--sm button--flat library-stems is-made" data-ref="stems" aria-expanded="${open}">${disclosureChevron()}${LABEL.LIBRARY_STEMS_COUNT(count)}</button>`
+    : `<button type="button" class="button button--sm button--flat library-stems" data-ref="stems" data-tooltip="${LABEL.SEPARATE_STEMS}"${busy ? ' disabled' : ''}>${icon('music-note-list', { className: 'library-stems__icon' })}${LABEL.LIBRARY_STEMS}</button>`;
 
 /**
  * @typedef {{ progress: number, download?: { received: number, total: number } }} StemsJob

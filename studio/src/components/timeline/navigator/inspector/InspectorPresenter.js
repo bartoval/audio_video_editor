@@ -495,18 +495,17 @@ export default class InspectorPresenter {
     this.#progress.set(0);
   }
 
-  /**
-   * Which clip, and where it plays from: its library file and the part of it,
-   * "song.wav · 00:10–00:20"; until the file's name is read only the part shows
-   */
+  /** Show the source range and include the filename when it adds information to the clip title. */
   #clipInfo() {
     const clip = this.#clip.get();
     if (!clip) return null;
 
     const part = `${formatTime(clip.source.start, { decimals: 3 })}–${formatTime(clip.source.end, { decimals: 3 })}`;
-    const name = this.#fileNames.get().get(clip.audioId);
+    const filename = this.#fileNames.get().get(clip.audioId);
+    const showFilename =
+      filename && clip.label !== filename && clip.label !== filename.replace(/\.[^.]+$/, '');
 
-    return { name: clip.label, source: name ? `${name} · ${part}` : part };
+    return { name: clip.label, source: showFilename ? `${filename} · ${part}` : part };
   }
 
   /** The clip's hue: its row's */

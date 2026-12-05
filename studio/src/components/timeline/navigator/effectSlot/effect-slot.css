@@ -21,15 +21,16 @@
 }
 
 .effect-slot__title {
-  font-weight: 500;
+  color: var(--setting-label-color, var(--text-default));
+  font: var(--type-label);
 }
 
 .effect-slot__summary {
   margin-left: auto;
   overflow: hidden;
-  color: var(--text-faint);
+  color: var(--setting-label-color, var(--text-subtle));
   font-family: var(--font-mono);
-  font-size: var(--font-size-1);
+  font-size: var(--font-size-2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -44,7 +45,7 @@
    and faded by their own state (the faders', the EQ curve's). They can still be set. */
 .effect-slot.is-off {
   --setting-label-color: var(--text-faint);
-  --setting-value-color: var(--text-faint);
+  --setting-value-color: var(--text-subtle);
   --field-color: var(--text-faint);
   --tabs-color: var(--text-faint);
   --tabs-selected-color: var(--text-faint);
@@ -54,13 +55,6 @@
   --button-color: var(--text-faint);
 }
 
-.effect-slot.is-off .effect-slot__title {
-  color: var(--text-faint);
-}
-
-/* And its body fades back, once for all it holds (--state-off); the head (name, switch) stays
-   clear to turn it on. A filter, not opacity: opacity is the reveal's, which opens and closes
-   the body */
-.effect-slot.is-off .effect-slot__body {
-  filter: opacity(var(--state-off));
+.effect-slot.is-disabled {
+  --setting-label-color: var(--text-faint);
 }

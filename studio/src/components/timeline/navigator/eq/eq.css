@@ -36,6 +36,10 @@
   font-size: var(--font-size-1);
 }
 
+.eq__field:has(:disabled) {
+  --setting-label-color: var(--text-faint);
+}
+
 .eq__band-actions {
   grid-column: 1 / -1;
   display: flex;
@@ -45,6 +49,10 @@
 
 .eq__remove-band {
   margin-left: auto;
+}
+
+.eq__band-lamp {
+  --lamp-color: var(--eq-color);
 }
 
 .eq__graph {
@@ -77,6 +85,10 @@
   fill: none;
   stroke: var(--eq-color);
   stroke-width: 2;
+}
+
+.eq__graph:not(.is-bypassed) .eq__curve {
+  filter: drop-shadow(0 0 2px var(--eq-color));
 }
 
 .eq__point {
