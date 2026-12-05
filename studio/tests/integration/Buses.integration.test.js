@@ -201,6 +201,38 @@ describe('buses', () => {
     expect(master.limiter).toBeLessThan(-1);
   });
 
+  it('plays the same after the mixer is rebuilt with more memory: buses, effects, the limiter, lanes', async () => {
+    const project = projectOf([
+      ...ROUTED,
+      limiter(),
+      // A lane (ADR 027): the tone 6 dB down for a while
+      {
+        type: 'clip.setInRange',
+        clipId: 'tone',
+        range: { start: 0.2, end: 0.5 },
+        offsets: { gain: -6 }
+      }
+    ]);
+    engine.setMix(mix(project));
+    await ready();
+    const render = await engine.renderOffline(mix(project), { end: 2 });
+    /** Blocks played the same as the render, bit for bit */
+    const same = blocks => {
+      for (const block of blocks.slice(0, -4)) {
+        expect(block.channels[0]).toEqual(
+          render.getChannelData(0).subarray(block.timeline, block.timeline + 128)
+        );
+      }
+      return blocks.length - 4;
+    };
+
+    expect(same(await played(700))).toBeGreaterThan(150);
+    await engine.outgrow();
+    expect(same(await played(700))).toBeGreaterThan(150);
+    expect(engine.status.get().latency).toBe(256);
+    expect(Object.keys(engine.levels()).sort()).toEqual([MASTER, 'music', 'verb', 'vox']);
+  });
+
   it('exports with the limiter on, under its ceiling, the same bits and length as with it off', async () => {
     const quiet = [{ type: 'clip.setGain', clipId: 'tone', gain: 0.5 }];
     const off = await engine.renderOffline(mix(projectOf(quiet)), { start: 0.5, end: 2.5 });

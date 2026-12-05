@@ -497,6 +497,61 @@ describe('a change while it plays', () => {
     }
   };
 
+  describe("a bus's effects in another order, and a send moved across its fader", () => {
+    // An EQ (+12 dB at the tone) then a compressor, on a bus at half, sending after its fader
+    const ordered = () =>
+      projectOf(
+        [{ id: 't', audioId: 'tone', output: 'x' }],
+        [
+          bus('x', {
+            gain: 0.5,
+            inserts: [
+              {
+                ...createInsert('eq', 'e'),
+                bands: [{ type: 'peaking', frequency: 440, gain: 12, q: 1, on: true }]
+              },
+              {
+                ...createInsert('compressor', 'c'),
+                threshold: -30,
+                ratio: 8,
+                attack: 1,
+                release: 50
+              }
+            ],
+            sends: [{ to: 'verb', gain: -3, pre: false }]
+          }),
+          bus('verb', { kind: 'return' })
+        ]
+      );
+    const MOVES = {
+      'the compressor moved before the EQ': ({ slotOf, mixer }) => {
+        const { inserts } = mix(ordered()).buses.x;
+        const swapped = [inserts[1], inserts[0]];
+        const data = chainData(swapped, id => (id === 'e' ? 0 : 1));
+        const address = mixer.heap.alloc(data.byteLength);
+        new Float64Array(mixer.memory.buffer, address, data.length).set(data);
+        return [busChainRecord(slotOf('x'), { address, doubles: data.length })];
+      },
+      'the send moved before the fader': ({ slotOf }) => [
+        busSendRecord(slotOf('x'), 0, { to: slotOf('verb'), gain: -3, pre: true })
+      ]
+    };
+
+    it.each(Object.keys(MOVES))('plays %s without a click: out, across, back in', name => {
+      const played = play(ordered(), {
+        changes: (block, context) => (block === at ? MOVES[name](context) : [])
+      });
+      const { most, level } = steepest(played);
+      measured[`steepest step against the tone's own, ${name}`] = most / own(level);
+      expect(most).toBeLessThanOrEqual(own(level) * 1.05);
+      const unchanged = play(ordered()).float;
+      expect([...played.float[0].subarray(-1000), ...played.float[1].subarray(-1000)]).not.toEqual([
+        ...unchanged[0].subarray(-1000),
+        ...unchanged[1].subarray(-1000)
+      ]);
+    });
+  });
+
   it.each(Object.keys(CHANGES))('changes %s without a click', name => {
     const played = play(base(), {
       changes: (block, context) => (block === at ? CHANGES[name](context) : [])

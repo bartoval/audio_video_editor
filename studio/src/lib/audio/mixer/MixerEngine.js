@@ -1888,6 +1888,11 @@ export class MixerEngine {
     this.#freeSlots = Array.from({ length: 1024 }, (_, i) => 1023 - i).filter(
       slot => !playing.some(voice => voice.slot === slot)
     );
+    // Buses removed and still fading in the old mixer are gone from the new one
+    const buses = new Set([...this.#buses.values()].map(state => state.slot));
+    this.#freeBusSlots = Array.from({ length: MAX_BUSES - 1 }, (_, i) => MAX_BUSES - 1 - i).filter(
+      slot => !buses.has(slot)
+    );
     playing.forEach(voice => {
       voice.sentEq = null;
       voice.sentSolo = null;
@@ -1980,6 +1985,15 @@ export class MixerEngine {
       clearInterval(this.#poll);
       this.#poll = undefined;
     }
+  }
+
+  /**
+   * Test hook: the mixer rebuilt with more memory, as when what it holds no longer fits (it is,
+   * once stopped); resolves when the new one has everything again
+   */
+  async outgrow() {
+    if (this.#playing) throw new Error('The mixer is rebuilt only while stopped');
+    await this.#rebuild();
   }
 
   /**

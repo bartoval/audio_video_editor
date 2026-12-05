@@ -45,12 +45,15 @@ enum Swap : int32_t {
 };
 constexpr int SWITCHES = 4;
 
-// A send to a bus (ADR 028): its level ramped, linear; leaving: fading out, then gone
+// A send to a bus (ADR 028): its level ramped, linear; leaving: fading out, then gone; flipping:
+// fading out to change sides of the fader (to `next_pre`), then back to `next_gain`
 struct Send {
   int32_t to;  // the bus; -1: none
   bool pre;    // before the fader (a bus's)
   bool leaving;
   Ramp gain;
+  bool flipping, next_pre;
+  double next_gain;
 };
 
 struct Voice {
@@ -155,6 +158,12 @@ struct Bus {
   double placed, left, right;      // the balance's gains, for pan `placed`
   int32_t chain[2 * MAX_BUS_INSERTS];  // its effects' slots in order, leaving ones at their place
   int32_t chain_count;
+  // Its effects in another order, while it sounds: its output dips to nothing (`dip` to 1),
+  // the order changes, and it comes back
+  int32_t next_chain[2 * MAX_BUS_INSERTS];
+  int32_t next_count;
+  bool reordering;
+  Ramp dip;
   Insert inserts[MAX_BUS_INSERTS];
   Send sends[MAX_SENDS];
   v2d sum[BLOCK];
@@ -1315,10 +1324,33 @@ void set_send(Send &send, int32_t to, double db, bool pre, bool live) {
     }
     return;
   }
-  if (send.to != to) send = Send{to, pre, false, {}};
-  send.pre = pre;
+  double gain = dmath::pow10(db / 20);
+  if (send.to != to) {
+    send = Send{to, pre, false, {}};
+    ramp_to(send.gain, gain, live ? ramp_frames : 0);
+    return;
+  }
   send.leaving = false;
-  ramp_to(send.gain, dmath::pow10(db / 20), live ? ramp_frames : 0);
+  if (send.flipping) {
+    // Back to the side it is on: no flip after all
+    if (pre == send.pre) {
+      send.flipping = false;
+      ramp_to(send.gain, gain, live ? ramp_frames : 0);
+    } else {
+      send.next_gain = gain;
+    }
+    return;
+  }
+  // To the other side of the fader while it sounds: out, across, back in
+  if (pre != send.pre && live) {
+    send.flipping = true;
+    send.next_pre = pre;
+    send.next_gain = gain;
+    ramp_to(send.gain, 0, ramp_frames);
+    return;
+  }
+  send.pre = pre;
+  ramp_to(send.gain, gain, live ? ramp_frames : 0);
 }
 
 // A voice's frames after its pan into its bus, and into the buses it sends to
@@ -1483,7 +1515,8 @@ void limit(Insert &insert, int a, int b) {
 bool rings(const Bus &bus, int a, int b) {
   for (int i = a; i < b; i++)
     if (peak(input[i]) >= TAIL_SILENCE) return true;
-  if (bus.gain.left || bus.pan.left || bus.muted.left || bus.unheard.left || bus.away.left)
+  if (bus.gain.left || bus.pan.left || bus.muted.left || bus.unheard.left || bus.away.left ||
+      bus.dip.left || bus.reordering)
     return true;
   for (const Send &send : bus.sends)
     if (send.to >= 0 && send.gain.left) return true;
@@ -1574,6 +1607,10 @@ void render_bus(int32_t index, int a, int b) {
   }
   if (index == tap_bus) tap_frames(reduced, a, b);
 
+  // Dipped while its effects change order
+  if (bus.dip.value != 0 || bus.dip.left > 0)
+    for (int i = a; i < b; i++) input[i] = input[i] * splat(1 - advance(bus.dip));
+
   // How much of it is heard, while a solo or its removal changes that
   bool hearing = bus.unheard.value != 0 || bus.unheard.left > 0;
   if (hearing)
@@ -1598,6 +1635,21 @@ void render_bus(int32_t index, int a, int b) {
 
   for (Send &send : bus.sends)
     if (send.to >= 0 && !send.pre) send_frames(send, input, a, b, nullptr);
+
+  // A send faded out to change sides of the fader comes back on the other side; effects that
+  // change order do so once the bus has dipped to nothing, then it comes back
+  for (Send &send : bus.sends) {
+    if (!send.flipping || send.gain.value != 0 || send.gain.left) continue;
+    send.flipping = false;
+    send.pre = send.next_pre;
+    ramp_to(send.gain, send.next_gain, ramp_frames);
+  }
+  if (bus.reordering && bus.dip.value == 1 && bus.dip.left == 0) {
+    for (int32_t k = 0; k < bus.next_count; k++) bus.chain[k] = bus.next_chain[k];
+    bus.chain_count = bus.next_count;
+    bus.reordering = false;
+    ramp_to(bus.dip, 0, ramp_frames);
+  }
 
   if (master) {
     for (int i = a; i < b; i++) {
@@ -1638,9 +1690,20 @@ void rest_buses() {
       ramp_to(insert.wet, insert.wet.target, 0);
     }
     for (Send &send : bus.sends) {
+      if (send.flipping) {
+        send.flipping = false;
+        send.pre = send.next_pre;
+        send.gain.target = send.next_gain;
+      }
       ramp_to(send.gain, send.gain.target, 0);
       if (send.leaving) send = Send{-1, false, false, {}};
     }
+    if (bus.reordering) {
+      for (int32_t k = 0; k < bus.next_count; k++) bus.chain[k] = bus.next_chain[k];
+      bus.chain_count = bus.next_count;
+      bus.reordering = false;
+    }
+    ramp_to(bus.dip, 0, 0);
     ramp_to(bus.gain, bus.gain.target, 0);
     ramp_to(bus.pan, bus.pan.target, 0);
     place_balance(bus, bus.pan.value);
@@ -1770,8 +1833,34 @@ void apply_chain(Bus &bus, const double *data, int32_t doubles) {
       reset(insert);
     }
   }
+  // The effects it had and keeps, in another order: while it sounds, it dips first
+  int32_t before[2 * MAX_BUS_INSERTS], after[2 * MAX_BUS_INSERTS];
+  int32_t kept_before = 0, kept_after = 0;
+  for (int32_t k = 0; k < bus.chain_count; k++)
+    if (kept[bus.chain[k]]) before[kept_before++] = bus.chain[k];
+  for (int32_t k = 0; k < count; k++) {
+    bool had = false;
+    for (int32_t j = 0; j < bus.chain_count; j++)
+      if (bus.chain[j] == order[k]) had = true;
+    if (had) after[kept_after++] = order[k];
+  }
+  bool moved = false;
+  for (int32_t k = 0; k < kept_after; k++)
+    if (before[k] != after[k]) moved = true;
+  if (moved && live) {
+    for (int32_t k = 0; k < length; k++) bus.next_chain[k] = chain[k];
+    bus.next_count = length;
+    bus.reordering = true;
+    ramp_to(bus.dip, 1, ramp_frames);
+    return;
+  }
   for (int32_t k = 0; k < length; k++) bus.chain[k] = chain[k];
   bus.chain_count = length;
+  // An order that waited goes, and the bus comes back
+  if (bus.reordering) {
+    bus.reordering = false;
+    ramp_to(bus.dip, 0, live ? ramp_frames : 0);
+  }
 }
 
 // After a block: what has faded out goes (effects, sends, buses removed); each bus's levels are
@@ -1790,6 +1879,12 @@ void finish_buses() {
       bus.chain[length++] = bus.chain[k];
     }
     bus.chain_count = length;
+    // An order waiting for its dip keeps only the effects still there
+    int32_t waiting = 0;
+    for (int32_t k = 0; k < bus.next_count; k++)
+      if (bus.inserts[bus.next_chain[k]].type != INSERT_NONE)
+        bus.next_chain[waiting++] = bus.next_chain[k];
+    bus.next_count = waiting;
 
     double rms = bus.level_frames ? dmath::sqrt(bus.squares / (2.0 * bus.level_frames)) : 0;
     const double values[3] = {bus.peak_left, bus.peak_right, rms};
