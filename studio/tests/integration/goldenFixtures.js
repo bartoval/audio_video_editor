@@ -172,5 +172,65 @@ export const FIXTURES = {
       pan: -0.4,
       gate: { ...createGate(), threshold: -35, depth: -80, attack: 0.05, hold: 0, release: 5 }
     }
+  ]),
+  // Lanes (ADR 027), in seconds of the library audio: a range's plateau, moving, held and
+  // switched values, a slot that is off switched on by its lane, values held at their range's end
+  automation: project([
+    {
+      audioId: 'noise.wav',
+      start: 0,
+      source: { start: 0.25, end: 1.75 },
+      eq,
+      gate: { ...createGate(), on: false, threshold: -20, depth: -30, hold: 10 },
+      compressor: { ...createCompressor(), threshold: -24, ratio: 4 },
+      deesser: { ...createDeesser(), frequency: 4000, amount: 9 },
+      automation: {
+        gain: [
+          [0.43, 0],
+          [0.45, -6],
+          [0.85, -6],
+          [0.87, 0]
+        ],
+        pan: [
+          [0.25, -0.5],
+          [1.75, 0.5]
+        ],
+        'gate.on': [
+          [0.54, 0],
+          [0.55, 1],
+          [1.15, 0]
+        ],
+        'eq.on': [
+          [0.94, 1],
+          [0.95, 0],
+          [1.35, 1]
+        ],
+        'compressor.threshold': [
+          [0.25, 0],
+          [1.75, -12]
+        ],
+        'compressor.makeup': [
+          [0.75, 0],
+          [1.25, 6]
+        ],
+        'deesser.frequency': [
+          [0.45, 0],
+          [1.45, -1]
+        ]
+      }
+    },
+    {
+      audioId: 'sine.wav',
+      start: 0.5 + 3 / RATE,
+      source: { start: 0.25, end: 1.75 },
+      gain: 0.5,
+      automation: {
+        gain: [
+          [0.25, -20],
+          [1.75, 30]
+        ],
+        pan: [[0.25, 1]]
+      }
+    }
   ])
 };

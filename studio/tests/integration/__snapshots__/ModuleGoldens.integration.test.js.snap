@@ -1,5 +1,31 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`Module goldens > renders each clip of "automation" and the whole mix as recorded 1`] = `
+{
+  "c0": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.235896,
+    "rms": 0.021871,
+    "sha256": "62cbfbd0a0f193d88da2df44d1498b924335b2985d7ec38094dbc7972b6f38f4",
+  },
+  "c1": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 1.990536,
+    "rms": 0.439566,
+    "sha256": "fa784d70e2d4c822f1904c77a60e2cde8eb169c09f4fba12e0908bbb1cb599b7",
+  },
+  "mix": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 1.990536,
+    "rms": 0.440114,
+    "sha256": "e91c053a35447fa57667c8d2a90e2539ce5c346c3ed0af6628f0c5c81f8f8f64",
+  },
+}
+`;
+
 exports[`Module goldens > renders each clip of "channels" and the whole mix as recorded 1`] = `
 {
   "c0": {
@@ -208,6 +234,33 @@ exports[`Module goldens > renders each clip of "placement" and the whole mix as 
     "peak": 1.196388,
     "rms": 0.185838,
     "sha256": "0f8ab7c7cb0378ef02f6d26f9db7c8773707de49c7993d6629a37f3330f6ec0f",
+  },
+}
+`;
+
+exports[`Module loudness > measures "automation", the master and its first clip, as recorded 1`] = `
+{
+  "clip": {
+    "integrated": -27.114283629215457,
+    "momentary": -Infinity,
+    "momentaryMax": -25.259788459369684,
+    "range": null,
+    "samplePeak": -13.921362594372619,
+    "seconds": 2.5,
+    "shortTerm": -29.284356755737694,
+    "shortTermMax": -29.284356755737694,
+    "truePeak": -13.872448911023238,
+  },
+  "master": {
+    "integrated": -1.2590814156834793,
+    "momentary": -155.28333380558186,
+    "momentaryMax": 2.214337905989755,
+    "range": null,
+    "samplePeak": 5.9794000977418875,
+    "seconds": 2.5,
+    "shortTerm": -5.585152597023609,
+    "shortTermMax": -5.585152597023609,
+    "truePeak": 5.992180296267509,
   },
 }
 `;
