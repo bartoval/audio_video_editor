@@ -1,0 +1,27 @@
+/* Setting: one row of a panel, its name, its control and its value; the columns line up down
+   the panel. --setting-height is the row's least height (a control's, by default). */
+.setting {
+  display: grid;
+  /* A little air either side of the control, so it does not run the whole card */
+  grid-template-columns: 96px minmax(0, 1fr) 80px;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-height: var(--setting-height, var(--control-lg));
+}
+
+/* Its name, and what follows it: a dot for a change not applied yet, a unit */
+.setting__label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  color: var(--text-subtle);
+  font: var(--type-label);
+}
+
+.setting__value {
+  color: var(--text-default);
+  font: var(--type-value);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

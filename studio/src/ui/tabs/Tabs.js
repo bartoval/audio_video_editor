@@ -6,6 +6,7 @@
  * @property {string} label
  * @property {boolean} [disabled]
  * @property {string} [badge] - small pill after the label, e.g. 'Soon'
+ * @property {string} [tooltip] - what the tab is, shown on hover
  */
 
 /**
@@ -47,6 +48,10 @@ export function createTabs({ tabs, active = tabs[0]?.id, label = '', className =
     $tab.dataset.tab = tab.id;
     $tab.disabled = Boolean(tab.disabled);
     $tab.append(tab.label);
+
+    if (tab.tooltip) {
+      $tab.dataset.tooltip = tab.tooltip;
+    }
 
     if (tab.badge) {
       const $badge = document.createElement('span');

@@ -1,0 +1,67 @@
+/* An effect's slot in the Inspector (ADR 017): a head that opens and closes it, with its
+ * summary and on switch; the EQ and the dynamics fill its body */
+.effect-slot {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.effect-slot__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.effect-slot__toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--text-default);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.effect-slot__chevron {
+  display: inline-flex;
+  color: var(--text-faint);
+  font-size: var(--font-size-1);
+  transition: transform var(--motion-elastic) var(--ease-spring);
+}
+
+.effect-slot.is-open .effect-slot__chevron {
+  transform: rotate(90deg);
+}
+
+.effect-slot__title {
+  font-weight: 500;
+}
+
+.effect-slot__summary {
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.effect-slot__body {
+  padding-bottom: var(--space-2);
+  transition: opacity var(--motion-base) var(--ease-enter);
+}
+
+/* Off: still there to set, quieter */
+.effect-slot.is-off .effect-slot__title {
+  color: var(--text-faint);
+}
+
+.effect-slot.is-off .effect-slot__body {
+  opacity: 0.55;
+}

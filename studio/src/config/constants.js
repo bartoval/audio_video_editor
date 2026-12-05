@@ -358,8 +358,6 @@ export const LABEL = {
   DELETE_TRACKS: 'Delete tracks',
   DELETE_TRACKS_PROMPT: (/** @type {number} */ count) =>
     `Are you sure you want to delete ${count} selected track${count > 1 ? 's' : ''}?`,
-  INSPECTOR_CLOSE: 'Close inspector',
-  INSPECTOR_CLOSE_HINT: 'Close (I)',
   INSPECTOR_CLIP: 'Clip',
   INSPECTOR_EFFECTS: 'Effects',
   INSPECTOR_SIGNAL_ORDER: 'in signal order',
@@ -368,16 +366,21 @@ export const LABEL = {
   INSPECTOR_HEAR: 'Hear',
   INSPECTOR_BEFORE: 'Before',
   INSPECTOR_AFTER: 'After',
-  INSPECTOR_HEARING_CLIP: 'Hearing the clip',
+  INSPECTOR_HEARING_CLIP: 'Change a setting to compare',
   INSPECTOR_HEARING_BEFORE: 'Hearing the clip as applied',
   INSPECTOR_HEARING_AFTER: 'Hearing your changes',
-  /** Match loudness (ADR 017 §3): which version is turned down, "Before −3.3 dB to match" */
+  INSPECTOR_BEFORE_HINT: 'The clip as applied. Switch while it plays to compare',
+  INSPECTOR_AFTER_HINT: 'The clip with your changes, not applied yet',
+  /** Match loudness (ADR 017 §3), under its switch: which version is turned down, "Before −3.3 dB" */
   INSPECTOR_MATCH: (/** @type {'before' | 'after'} */ version, /** @type {number} */ db) =>
-    `${version === 'before' ? 'Before' : 'After'} ${db.toFixed(1).replace('-', '−')} dB to match`,
-  INSPECTOR_MATCH_SAME: 'Same loudness',
-  INSPECTOR_MATCH_PENDING: 'Matching loudness…',
-  INSPECTOR_MATCH_SILENT: 'Too quiet to match loudness',
-  INSPECTOR_MATCH_FAILED: 'Loudness could not be matched',
+    `${version === 'before' ? 'Before' : 'After'} ${db.toFixed(1).replace('-', '−')} dB`,
+  INSPECTOR_MATCH_SAME: 'Already equal',
+  INSPECTOR_MATCH_PENDING: 'Measuring…',
+  INSPECTOR_MATCH_SILENT: 'Too quiet',
+  INSPECTOR_MATCH_FAILED: 'Not measured',
+  INSPECTOR_MATCH_LOUDNESS: 'Match loudness',
+  INSPECTOR_MATCH_HINT:
+    'Plays Before and After equally loud, so you hear what the change does, not that it is louder',
   INSPECTOR_CHANGES: (/** @type {number} */ count) =>
     count === 0 ? 'No changes' : `${count} change${count === 1 ? '' : 's'}`,
   CHANGED: 'Changed',

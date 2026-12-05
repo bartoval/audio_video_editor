@@ -1,94 +1,18 @@
-/* ============================================================================
- * Inspector Panel
- *
- * Two placements: docked in the side panel (.inspector-panel--docked, default
- * in the app) or floating and draggable (fallback when there is no side panel).
- * ============================================================================ */
-/* A column: the clip on top and the actions at the bottom stay, the rest scrolls between */
+/* The Inspector fills its side-panel tab: a column, the clip on top and the actions at the
+   bottom stay, the rest scrolls between */
 .inspector-panel {
   container: inspector / inline-size;
   display: flex;
   flex-direction: column;
-  position: fixed;
-  bottom: 20px;
-  right: 20px;
-  width: 320px;
-  max-height: 90vh;
-  overflow: hidden;
-  z-index: 1040;
-  background: var(--surface-panel);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-4);
-  box-shadow: var(--elevation-3);
-  opacity: 0;
-  visibility: hidden;
-  transition:
-    opacity var(--motion-base) var(--ease-enter),
-    visibility var(--motion-base) var(--ease-enter),
-    transform var(--motion-base) var(--ease-enter);
-  transform: translateY(10px);
-}
-
-.inspector-panel.open {
-  opacity: 1;
-  visibility: visible;
-  transform: translateY(0);
-}
-
-/* Docked: a normal block inside its tab; the tab is the header */
-.inspector-panel--docked {
-  position: static;
-  width: auto;
-  max-height: none;
   height: 100%;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  opacity: 1;
-  visibility: visible;
-  transform: none;
-  transition: none;
 }
 
-.inspector-panel--docked .inspector-header {
-  display: none;
-}
-
-.inspector-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
-  cursor: move;
-  user-select: none;
-}
-
-.inspector-title {
-  font-weight: 600;
-  color: var(--text-default);
-}
-
-.inspector-close {
-  width: 28px;
-  height: 28px;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-full);
-  color: var(--text-subtle);
-  cursor: pointer;
-  font-size: var(--font-size-3);
-  transition: background-color var(--motion-fast) var(--ease-enter);
-}
-
-.inspector-close:hover {
-  background: var(--surface-hover);
-  color: var(--text-default);
-}
-
+/* The strip and the cards, one under the other; side by side when wide (below) */
 .inspector-body {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
   min-height: 0;
   overflow-y: auto;
   padding: var(--space-4);
@@ -131,22 +55,50 @@
   flex: none;
 }
 
+/* What is heard, and beside it the switch that matches loudness; both read on the first line */
 .inspector-hearing {
-  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
   padding: 0 var(--space-4) var(--space-3);
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-subtle);
   font-size: var(--font-size-2);
 }
 
-/* A section is a card (ui/surface): the panel reads as one material */
-.inspector-section {
-  margin-bottom: var(--space-3);
-  padding: var(--space-3);
+.inspector-hearing__text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
 }
 
-.inspector-section:last-child {
-  margin-bottom: 0;
+/* The switch and its name, and under the name by how much a version is turned down: the line is
+   there when empty, so nothing moves */
+.inspector-match {
+  display: grid;
+  flex: none;
+  grid-template-columns: auto auto;
+  align-items: center;
+  gap: 2px var(--space-2);
+  cursor: pointer;
+}
+
+.inspector-match__offset {
+  grid-column: 2;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-1);
+  white-space: nowrap;
+}
+
+.inspector-match:has(:disabled) {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+
+/* A section is a card (ui/surface): the panel reads as one material */
+.inspector-section {
+  padding: var(--space-3);
 }
 
 .inspector-heading {
@@ -172,7 +124,6 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-bottom: var(--space-3);
 }
 
 .inspector-waveform-container {
@@ -185,40 +136,6 @@
 
 .inspector-waveform-container .waveform {
   --waveform-line-width: 2px;
-}
-
-/* A setting: its name, the control, the value; the columns line up down the panel */
-.inspector-field {
-  display: grid;
-  /* A little air either side of the fader, so it does not run the whole card */
-  grid-template-columns: 96px minmax(0, 1fr) 80px;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
-  min-height: 36px;
-}
-
-.inspector-field__label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  color: var(--text-subtle);
-  font: var(--type-label);
-}
-
-/* A value not applied yet */
-.inspector-changed {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-full);
-  background: var(--text-subtle);
-}
-
-.inspector-value {
-  color: var(--text-default);
-  font: var(--type-value);
-  text-align: right;
 }
 
 /* The fades in one line, a row that opens their fields */
@@ -268,11 +185,6 @@
   width: 72px;
 }
 
-.inspector-seconds .input {
-  font-family: var(--font-mono);
-  text-align: right;
-}
-
 /* As wide as the longest option: the two fades line up */
 .inspector-curve {
   width: 104px;
@@ -297,10 +209,6 @@
 /* A wide Inspector (the side panel in Video mode) puts the cards side by side, still in signal
    order, so a value stays near its name and nothing hides below the fold */
 @container inspector (min-width: 720px) {
-  .inspector-clip__text {
-    flex: 0 1 auto;
-  }
-
   .inspector-body {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -309,16 +217,11 @@
       'strip strip'
       'clip effects'
       'clip output';
-    gap: var(--space-3);
     align-content: start;
   }
 
   .inspector-strip {
     grid-area: strip;
-  }
-
-  .inspector-section {
-    margin-bottom: 0;
   }
 
   .inspector-section--clip {
@@ -359,7 +262,7 @@
 .inspector-level {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--space-1);
 }
 
 .inspector-unit {

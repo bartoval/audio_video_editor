@@ -6,6 +6,7 @@ import { EVENT, LABEL } from '../../../../../config/constants';
 import { project } from '../../../../../project';
 import audioEngine from '../../../../../services/audioEngine';
 import { createEq } from '../../../../../project/eq';
+import { createClip } from '../../../../../project/model';
 import { COMPRESSOR_FIELDS, createCompressor, createGate } from '../../../../../project/dynamics';
 import { POSITIONS, fieldRow } from '../../dynamics/dynamicsRows';
 
@@ -27,7 +28,8 @@ vi.mock('../../../../../project', async () => ({
 const sent = () => project.execute.mock.calls.map(([command]) => command);
 
 // The engine's audition: each one records where it started, and its clock is moved by the test
-const engine = vi.hoisted(() => ({ auditions: [], gate: null, master: null, listeners: [] }));
+// Taps read what the test puts at `${target}:${kind}`
+const engine = vi.hoisted(() => ({ auditions: [], gate: null, taps: {}, listeners: [] }));
 vi.mock('../../../../../services/audioEngine', () => ({
   default: {
     audition: vi.fn(async (clipId, { from = 0, onEnded } = {}) => {
@@ -37,9 +39,15 @@ vi.mock('../../../../../services/audioEngine', () => ({
       engine.auditions.push(audition);
       return audition;
     }),
-    tap: vi.fn(() => ({ read: () => engine.master })),
+    tap: vi.fn((target, kind) => ({ read: () => engine.taps[`${target}:${kind}`] ?? null })),
+    source: vi.fn(() => ({
+      waveform: { duration: 20, read: ({ columns }) => new Float32Array(columns * 2) },
+      status: () => ({ state: 'ready', version: 1 })
+    })),
+    listen: vi.fn(),
     compare: vi.fn(),
     hear: vi.fn(),
+    setMatch: vi.fn(),
     status: {
       get: () => ({ clips: {} }),
       subscribe: vi.fn(listener => {
@@ -54,32 +62,25 @@ describe('Inspector', () => {
   let $container;
   let inspector;
 
-  // Mock zone with the clip's audio in the engine: its waveform and its state
-  const createMockZone = (overrides = {}) => {
-    const audio = {
-      waveform: {
-        duration: overrides.bufferDuration ?? 20,
-        read: ({ columns }) => new Float32Array(columns * 2)
-      },
-      status: () => ({ state: 'ready', version: 1 })
-    };
-
+  /**
+   * A clip on the timeline, as the Inspector uses it: the project's clip (createClip, with these
+   * fields), which it shows and plays with the draft
+   */
+  const createMockZone = (fields = {}) => {
+    const clip = createClip({
+      id: 'clip-1',
+      rowId: 'row-a',
+      audioId: 'take-3',
+      label: 'Test Track',
+      source: { start: 0, end: 20 },
+      ...fields
+    });
     return {
-      getId: () => 'clip-1',
+      getId: () => clip.id,
+      getClip: vi.fn(() => clip),
       preview: vi.fn(),
       revert: vi.fn(),
-      getAudio: vi.fn(() => audio),
-      getStart: vi.fn().mockReturnValue(overrides.timelineStart ?? 0),
-      getEnd: vi.fn().mockReturnValue(overrides.timelineEnd ?? 60),
-      getDuration: vi.fn().mockReturnValue(overrides.duration ?? 20),
-      getLabel: vi.fn().mockReturnValue(overrides.label ?? 'Test Track'),
-      getSpeed: vi.fn().mockReturnValue(overrides.speed ?? 1),
-      getGain: vi.fn().mockReturnValue(overrides.gain ?? 1),
-      getPitch: vi.fn().mockReturnValue(overrides.pitch ?? 0),
-      setSpeed: vi.fn(),
-      setGain: vi.fn(),
-      setPitch: vi.fn(),
-      ...overrides
+      hearEq: vi.fn()
     };
   };
 
@@ -109,10 +110,7 @@ describe('Inspector', () => {
       inspector = new Inspector($container);
       inspector.open();
       inspector.set({
-        getSelected: () =>
-          createMockZone({
-            getClip: () => ({ rowId: 'row-b', audioId: 'take-3', source: { start: 0, end: 20 } })
-          })
+        getSelected: () => createMockZone({ rowId: 'row-b' })
       });
 
       const $panel = /** @type {HTMLElement} */ (document.querySelector('.inspector-panel'));
@@ -131,23 +129,6 @@ describe('Inspector', () => {
 
       const $panel = document.querySelector('.inspector-panel');
       expect($panel).toBeTruthy();
-    });
-
-    it('panel is hidden by default', () => {
-      inspector = new Inspector($container);
-
-      const $panel = document.querySelector('.inspector-panel');
-      expect($panel.classList.contains('open')).toBe(false);
-    });
-
-    it('renders header with close button', () => {
-      inspector = new Inspector($container);
-
-      const $header = document.querySelector('.inspector-header');
-      const $closeBtn = $header.querySelector('.inspector-close');
-
-      expect($header).toBeTruthy();
-      expect($closeBtn).toBeTruthy();
     });
 
     it('renders pitch, speed and volume controls', () => {
@@ -182,19 +163,17 @@ describe('Inspector', () => {
       inspector = new Inspector($container);
     });
 
-    it('open() adds open class', () => {
-      inspector.open();
+    it('tells the side panel when it opens and closes, so its tab follows', () => {
+      const reported = [];
+      const off = EventService.on(EVENT.INSPECTOR_VISIBILITY, ({ isOpen }) =>
+        reported.push(isOpen)
+      );
 
-      const $panel = document.querySelector('.inspector-panel');
-      expect($panel.classList.contains('open')).toBe(true);
-    });
-
-    it('close() removes open class', () => {
       inspector.open();
       inspector.close();
+      off();
 
-      const $panel = document.querySelector('.inspector-panel');
-      expect($panel.classList.contains('open')).toBe(false);
+      expect(reported).toEqual([true, false]);
     });
 
     it('toggle() opens when closed', () => {
@@ -206,15 +185,6 @@ describe('Inspector', () => {
     it('toggle() closes when open', () => {
       inspector.open();
       inspector.toggle();
-
-      expect(inspector.isOpen()).toBe(false);
-    });
-
-    it('close button closes panel', () => {
-      inspector.open();
-
-      const $closeBtn = document.querySelector('.inspector-close');
-      fireEvent.click($closeBtn);
 
       expect(inspector.isOpen()).toBe(false);
     });
@@ -284,13 +254,8 @@ describe('Inspector', () => {
     });
 
     it('displays zone properties', () => {
-      // Note: getSpeed returns stretch factor, UI shows playback speed (inverted)
-      // stretch=0.8 means playback at 125%, stretch=1.5 means playback at 67%
-      const mockZone = createMockZone({
-        pitch: 3,
-        speed: 0.8, // stretch factor: 1/0.8 = 125% playback speed
-        gain: 0.8
-      });
+      // The project keeps a stretch, the Inspector shows a speed: 0.8 plays at 125%
+      const mockZone = createMockZone({ pitch: 3, stretch: 0.8, gain: 0.8 });
       const mockContainer = { getSelected: () => mockZone };
 
       inspector.set(mockContainer);
@@ -318,7 +283,7 @@ describe('Inspector', () => {
 
       const mockZone = createMockZone({
         label: 'Voice',
-        getClip: () => ({ audioId: 'take-3', source: { start: 10, end: 30 } })
+        source: { start: 10, end: 30 }
       });
       inspector.set({ getSelected: () => mockZone });
 
@@ -334,7 +299,10 @@ describe('Inspector', () => {
       expect($toggle.disabled).toBe(true);
 
       const zone = createMockZone({
-        getFades: () => ({ fadeIn: 0.5, fadeOut: 1.2, fadeInCurve: 'log', fadeOutCurve: 'linear' })
+        fadeIn: 0.5,
+        fadeOut: 1.2,
+        fadeInCurve: 'log',
+        fadeOutCurve: 'linear'
       });
       inspector.set({ getSelected: () => zone });
 
@@ -456,7 +424,7 @@ describe('Inspector', () => {
       expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_AFTER);
 
       // From the first change the engine plays both versions of the clip
-      expect(audioEngine.compare).toHaveBeenLastCalledWith(mockZone.getId());
+      expect(audioEngine.compare).toHaveBeenLastCalledWith(mockZone.getId(), { match: true });
 
       tab('before').click();
       expect(audioEngine.hear).toHaveBeenLastCalledWith('before');
@@ -479,8 +447,9 @@ describe('Inspector', () => {
       expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_AFTER);
     });
 
-    it("shows Match loudness's offset after what is heard, for the compared clip only", () => {
+    it("shows Match loudness's offset under its switch, for the compared clip only", () => {
       const $hearing = () => document.querySelector('[data-ref="hearing"]').textContent;
+      const $offset = () => document.querySelector('[data-ref="matchOffset"]').textContent;
       fireEvent.input(document.querySelector('[data-ref="gain"]'), { target: { value: '6' } });
       const report = loudness =>
         engine.listeners.forEach(listener =>
@@ -491,14 +460,45 @@ describe('Inspector', () => {
         );
 
       report({ state: 'pending', down: null, db: 0, before: null, after: null });
-      expect($hearing()).toBe(
-        `${LABEL.INSPECTOR_HEARING_AFTER} · ${LABEL.INSPECTOR_MATCH_PENDING}`
-      );
+      expect($offset()).toBe(LABEL.INSPECTOR_MATCH_PENDING);
       report({ state: 'ready', down: 'after', db: -6.02, before: -20, after: -13.98 });
-      expect($hearing()).toBe(`${LABEL.INSPECTOR_HEARING_AFTER} · After −6.0 dB to match`);
-      // Another clip compared, or none: no line
-      engine.listeners.forEach(listener => listener({ clips: {}, compare: null }));
+      expect($offset()).toBe('After −6.0 dB');
+      // What is heard keeps its own line
       expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_AFTER);
+      // Another clip compared, or none: no offset, its line kept in place
+      engine.listeners.forEach(listener => listener({ clips: {}, compare: null }));
+      expect($offset()).toBe(' ');
+    });
+
+    it('turns Match loudness off and on, and keeps it so while the draft changes', () => {
+      const $match = () => document.querySelector('[data-ref="match"]');
+      // On, in place, usable once there is something to compare
+      expect($match().checked).toBe(true);
+      expect($match().disabled).toBe(true);
+
+      fireEvent.input(document.querySelector('[data-ref="gain"]'), { target: { value: '-6' } });
+      expect($match().disabled).toBe(false);
+
+      $match().click();
+      expect(audioEngine.setMatch).toHaveBeenLastCalledWith(false);
+      fireEvent.change(document.querySelector('[data-ref="pan"]'), { target: { value: '-50' } });
+      expect(audioEngine.compare).toHaveBeenLastCalledWith(mockZone.getId(), { match: false });
+      expect($match().checked).toBe(false);
+
+      $match().click();
+      expect(audioEngine.setMatch).toHaveBeenLastCalledWith(true);
+      expect($match().checked).toBe(true);
+    });
+
+    it('says how to start comparing, and what Before, After and Match loudness are', () => {
+      const $hearing = () => document.querySelector('[data-ref="hearing"]').textContent;
+      const tab = id => document.querySelector(`.inspector-hear [data-tab="${id}"]`);
+      expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_CLIP);
+      expect(tab('before').dataset.tooltip).toBe(LABEL.INSPECTOR_BEFORE_HINT);
+      expect(tab('after').dataset.tooltip).toBe(LABEL.INSPECTOR_AFTER_HINT);
+      expect(document.querySelector('.inspector-match').dataset.tooltip).toBe(
+        LABEL.INSPECTOR_MATCH_HINT
+      );
     });
 
     it('drops the draft on Cancel, and when another clip is chosen', () => {
@@ -516,6 +516,12 @@ describe('Inspector', () => {
 
       expect(mockZone.revert).toHaveBeenCalledTimes(2);
       expect(project.execute).not.toHaveBeenCalled();
+    });
+
+    it('plays a band heard alone on the clip whole again when another clip is chosen', () => {
+      inspector.set({ getSelected: () => createMockZone({ id: 'clip-2' }) });
+
+      expect(audioEngine.listen).toHaveBeenCalledWith('clip-1', null);
     });
 
     it('keeps a draft the project refuses, to change or cancel', () => {
@@ -581,15 +587,7 @@ describe('Inspector', () => {
 
     beforeEach(() => {
       inspector = new Inspector($container);
-      zone = createMockZone({
-        getClip: () => ({
-          audioId: 'take-3',
-          source: { start: 0, end: 20 },
-          gate: null,
-          compressor: { ...createCompressor(), ratio: 4 },
-          deesser: DEESSER
-        })
-      });
+      zone = createMockZone({ compressor: { ...createCompressor(), ratio: 4 }, deesser: DEESSER });
       inspector.set({ getSelected: () => zone });
     });
 
@@ -694,9 +692,12 @@ describe('Inspector', () => {
     });
 
     it('reads what the dynamics take away and the level while the clip plays', async () => {
-      zone.reduction = vi.fn(() => ({ gate: 0, compressor: -3.62, deesser: -1 }));
-      zone.loudness = vi.fn(() => ({ momentary: -14.24 }));
-      engine.master = { momentary: -12 };
+      audioEngine.tap.mockClear();
+      engine.taps = {
+        'clip-1:reduction': { gate: 0, compressor: -3.62, deesser: -1 },
+        'clip-1:loudness': { momentary: -14.24 },
+        'master:loudness': { momentary: -12 }
+      };
       const $summary = slot('compressor').querySelector('[data-ref="summary"]');
       expect($summary.textContent).toBe('4:1');
 
@@ -710,7 +711,11 @@ describe('Inspector', () => {
       fireEvent.click(document.querySelector('[data-ref="playBtn"]'));
       await vi.waitFor(() => expect($summary.textContent).toBe('4:1'));
       expect(document.querySelector('[data-ref="levelValue"]').textContent).toBe('–');
-      engine.master = null;
+      // The clip's reduction tap was made when it was selected, and kept: each read says what
+      // changed since the one before
+      const reductionTaps = audioEngine.tap.mock.calls.filter(([, kind]) => kind === 'reduction');
+      expect(reductionTaps).toEqual([]);
+      engine.taps = {};
     });
   });
 
@@ -760,14 +765,14 @@ describe('Inspector', () => {
     });
 
     it("draws the clip's audio as a seekable waveform", () => {
-      expect(zone.getAudio).toHaveBeenCalled();
+      expect(audioEngine.source).toHaveBeenCalledWith('clip-1');
       expect($waveform().getAttribute('role')).toBe('slider');
     });
 
     it('updates when the selected clip finishes rendering, with no other change', () => {
       // A fade can be as long as the clip
       const $fadeIn = () => document.querySelector('[data-ref="fadeIn"]');
-      zone.getDuration.mockReturnValue(13);
+      zone.getClip.mockReturnValue({ ...zone.getClip(), source: { start: 0, end: 13 } });
 
       EventService.emitLocal(EVENT.CLIP_AUDIO_CHANGED, { clip: createMockZone() });
       expect($fadeIn().max).toBe('20');
@@ -838,7 +843,7 @@ describe('Inspector', () => {
     it('never plays a clip deselected while its audio was loading', async () => {
       let resolve;
       engine.gate = new Promise(done => (resolve = done));
-      const slow = createMockZone({ getId: () => 'slow' });
+      const slow = createMockZone({ id: 'slow' });
       inspector.set({ getSelected: () => slow });
 
       fireEvent.click($playBtn());
@@ -852,15 +857,14 @@ describe('Inspector', () => {
   });
 
   describe('edge cases', () => {
-    it('handles a zone without audio', () => {
+    it('plays nothing without a selected clip', () => {
       inspector = new Inspector($container);
-
-      const mockZone = createMockZone();
-      mockZone.getAudio = undefined;
-      inspector.set({ getSelected: () => mockZone });
+      inspector.set({ getSelected: () => null });
 
       const $playBtn = document.querySelector('[data-ref="playBtn"]');
-      expect(() => fireEvent.click($playBtn)).not.toThrow();
+      expect($playBtn.disabled).toBe(true);
+      $playBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(audioEngine.audition).not.toHaveBeenCalled();
     });
 
     it('handles null container', () => {

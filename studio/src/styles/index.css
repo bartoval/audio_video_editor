@@ -18,6 +18,8 @@
 @import '../ui/slider/slider.css' layer(ui);
 @import '../ui/field/field.css' layer(ui);
 @import '../ui/switch/switch.css' layer(ui);
+@import '../ui/dot/dot.css' layer(ui);
+@import '../ui/setting/setting.css' layer(ui);
 @import '../ui/dialog/dialog.css' layer(ui);
 @import '../ui/layout/layout.css' layer(ui);
 @import '../ui/progress/progress.css' layer(ui);
@@ -43,6 +45,7 @@
 @import '../components/timeline/navigator/thumbs/thumbs.css' layer(components);
 @import '../components/header/preview-modal.css' layer(components);
 @import '../components/timeline/navigator/inspector/inspector.css' layer(components);
+@import '../components/timeline/navigator/effectSlot/effect-slot.css' layer(components);
 @import '../components/timeline/navigator/eq/eq.css' layer(components);
 @import '../components/timeline/navigator/dynamics/dynamics.css' layer(components);
 @import '../components/footer/status-bar.css' layer(components);

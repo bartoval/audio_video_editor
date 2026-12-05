@@ -11,18 +11,18 @@ import { DynamicsPresenter } from '../dynamics';
 import { batch, computed, effect, fromStore, signal, untracked } from '../../../../lib/signal';
 import audioEngine from '../../../../services/audioEngine';
 import { MASTER } from '../../../../project/mix';
-import { dbToGain, gainToDb } from './volume';
+import { CLIP_FIELDS } from './clipFields';
 import { playbackStore } from '../../../../store';
 import { audioRecord } from '../../../../services/local/LocalMedia';
 import { getUuid } from '../../../../services/workspace';
 import { formatDuration } from '../../../../lib';
-import { DEFAULT_FADE_CURVE } from '../../../../project/fades';
 
 /**
  * @typedef {import('../../../../project/model').Clip} Clip
  * @typedef {import('../dynamics/dynamicsRows').Slots} Slots
  * @typedef {import('../dynamics/dynamicsRows').Reduction} Reduction
  * @typedef {import('../../../../lib/audio/engine/types').CompareStatus} CompareStatus
+ * @typedef {import('./clipFields').ClipField} ClipField
  */
 
 /**
@@ -59,16 +59,12 @@ const fall = (shown, read) => ({
 });
 
 /**
- * A clip's dynamics slots: the project's, or the draft's over them
- * @param {Partial<Clip> | null | undefined} clip
- * @param {Partial<Clip>} [draft]
+ * A clip's dynamics slots
+ * @param {Clip | null} clip
  * @returns {Slots}
  */
-const slotsOf = (clip, draft = {}) => ({
-  gate: 'gate' in draft ? (draft.gate ?? null) : (clip?.gate ?? null),
-  compressor: 'compressor' in draft ? (draft.compressor ?? null) : (clip?.compressor ?? null),
-  deesser: 'deesser' in draft ? (draft.deesser ?? null) : (clip?.deesser ?? null)
-});
+const slotsOf = clip =>
+  clip ? { gate: clip.gate, compressor: clip.compressor, deesser: clip.deesser } : NO_SLOTS;
 
 /**
  * The commands that keep a draft: stretch before the fades, which fit the clip's new length
@@ -100,164 +96,180 @@ const draftCommands = ({ pitch, stretch, gain, pan, eq, gate, compressor, deesse
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * Which of the Inspector's fields the draft changes: a value not the project's. Moved and
+ * Which of the Inspector's settings the draft changes: a value not the project's. Moved and
  * brought back is no change.
- * @param {any} zone - the selected clip
+ * @param {Clip} clip - as the project has it
  * @param {Partial<Clip>} draft
  * @returns {Record<string, boolean>}
  */
-const changedFields = (zone, draft) => {
-  const fades = zone.getFades?.() ?? {};
-  const committed = {
-    pitch: zone.getPitch?.() ?? 0,
-    stretch: zone.getSpeed?.() ?? 1,
-    gain: zone.getGain?.() ?? 1,
-    pan: zone.getPan?.() ?? 0,
-    eq: zone.getClip?.()?.eq ?? null,
-    ...slotsOf(zone.getClip?.()),
-    // A clip without a fade's curve plays the smooth one
-    fadeIn: fades.fadeIn ?? 0,
-    fadeOut: fades.fadeOut ?? 0,
-    fadeInCurve: fades.fadeInCurve ?? DEFAULT_FADE_CURVE,
-    fadeOutCurve: fades.fadeOutCurve ?? DEFAULT_FADE_CURVE
-  };
-  const differs = (/** @type {string} */ field) =>
-    field in draft && !same(draft[field], committed[field]);
+const changedFields = (clip, draft) => {
+  const differs = (/** @type {keyof Clip} */ field) =>
+    field in draft && !same(draft[field], clip[field]);
 
   return {
     pitch: differs('pitch'),
     speed: differs('stretch'),
     gain: differs('gain'),
+    pan: differs('pan'),
     fadeIn: differs('fadeIn') || differs('fadeInCurve'),
     fadeOut: differs('fadeOut') || differs('fadeOutCurve'),
     eq: differs('eq'),
     gate: differs('gate'),
     compressor: differs('compressor'),
-    deesser: differs('deesser'),
-    pan: differs('pan')
+    deesser: differs('deesser')
   };
 };
 
-/** Orchestrates Inspector state, store subscriptions and playback */
+/**
+ * The Inspector of the selected clip: its settings over a draft (ADR 008), heard on the clip at
+ * once and kept by Apply changes in one undo step; Before and After compared by the engine
+ * (ADR 017 §3). The selected clip comes from the tracks; its values from the project.
+ */
 export default class InspectorPresenter {
   #view = null;
   /** The selected clip's EQ */
   #eq = null;
-  #isOpen = false;
-  #selectedZone = null;
-  /**
-   * @type {Partial<Clip>} changes heard and seen on the clip but not in the project yet:
-   * Apply changes keeps them in one undo step, Cancel drops them
-   */
-  #draft = {};
-  /**
-   * @type {'before' | 'after'} what is heard of the clip: as the project has it, or with the
-   * draft. From the first change the engine plays both, in sync (ADR 017 §3); the draft stays,
-   * and a change goes back to After.
-   */
-  #hearing = 'after';
-  /** The selected clip and its EQ with the draft over it: the EQ follows them */
-  /** @type {import('../../../../lib/signal').Signal<string | null>} */
-  #shownClipId = signal(/** @type {string | null} */ (null));
-  /** @type {import('../../../../lib/signal').Signal<import('../../../../project/eq').Eq | null>} */
-  #shownEq = signal(/** @type {import('../../../../project/eq').Eq | null} */ (null));
-  /** The draft's EQ is not the project's: its slot shows a dot */
-  #eqChanged = signal(false);
-  /** The selected clip's gate, compressor and de-esser: the draft's over the project's */
-  /** @type {import('../../../../lib/signal').Signal<Slots>} */
-  #shownSlots = signal(NO_SLOTS);
-  /** @type {import('../../../../lib/signal').Signal<Slots>} */
-  #committedSlots = signal(NO_SLOTS);
-  /** What the clip's dynamics take away now, dB; null while nothing plays */
-  /** @type {import('../../../../lib/signal').Signal<Reduction | null>} */
-  #reduction = signal(/** @type {Reduction | null} */ (null));
   #dynamics = null;
-  /** The master's loudness, read with the clip's for the Output's Level */
+  #isOpen = false;
+  /** The selected clip on the timeline: it shows and plays the draft */
+  #zone = null;
+  /** The selected clip's audio in the engine: its waveform, and its version */
+  /** @type {{ waveform: any, status: () => { version: unknown } } | null} */
+  #source = null;
+  /** What its dynamics take away: one tap, so each read follows the one before */
+  /** @type {{ read: () => Reduction | null } | null} */
+  #reductionTap = null;
+  /** @type {import('../../../../lib/signal').Signal<Clip | null>} the clip as the project has it */
+  #clip = signal(/** @type {Clip | null} */ (null));
+  /**
+   * @type {import('../../../../lib/signal').Signal<Partial<Clip>>} changes heard and seen on the
+   * clip but not in the project yet: Apply changes keeps them in one undo step, Cancel drops them
+   */
+  #draft = signal(/** @type {Partial<Clip>} */ ({}));
+  /** The clip shown: the draft over the project's */
+  #shown = computed(() => {
+    const clip = this.#clip.get();
+    return clip && { ...clip, ...this.#draft.get() };
+  });
+  #changed = computed(() => {
+    const clip = this.#clip.get();
+    return clip ? changedFields(clip, this.#draft.get()) : {};
+  });
+  /**
+   * What is heard of the clip: as the project has it, or with the draft. From the first change
+   * the engine plays both, in sync (ADR 017 §3); a change goes back to After.
+   */
+  #hearing = signal(/** @type {'before' | 'after'} */ ('after'));
+  /** Match loudness while comparing: session state, never in the project */
+  #match = signal(true);
+  #matchText = signal('');
+  /** File names of library audio, by id: read once, for the clip's source */
+  #fileNames = signal(/** @type {Map<string, string>} */ (new Map()));
+  /** The clip's audio in the engine: a stretch or pitch replaces it */
+  #waveform = signal(/** @type {any} */ (null));
+  #audioVersion = signal(/** @type {unknown} */ (null));
+  /** What the clip's dynamics take away now, dB; null while nothing plays */
+  #reduction = signal(/** @type {Reduction | null} */ (null));
+  /** The loudness now, LUFS: the clip's and the master's; null while nothing plays */
+  #level = signal(/** @type {{ clip: number | null, master: number | null } | null} */ (null));
+  /** The master's loudness, read with the clip's */
   /** @type {{ read: () => { momentary: number | null } | null } | null} */
   #masterLoudness = null;
   #frame = 0;
-  /** @type {(() => void) | null} */
-  #disposeMeters = null;
-  /** File names of library audio, by id: read once, for the clip's source */
-  /** @type {Map<string, string>} */
-  #fileNames = new Map();
-  #unsubscribeTab = null;
-  #unsubscribeClipAudio = null;
-  #unsubscribeEngine = null;
-  /** Which audio of the clip the waveform shows: its version in the engine */
-  #shownAudio = null;
+  #progress = signal(0);
   #preview = new ClipPreview({
-    onTime: time => this.#view?.setWaveformProgress(time),
-    onEnd: () => this.#view?.setPlayState(false)
+    onTime: time => this.#progress.set(time),
+    onEnd: () => this.#progress.set(0)
   });
+  /** @type {Array<() => void>} */
+  #disposers = [];
 
   constructor($parent) {
+    const clipId = computed(() => this.#clip.get()?.id ?? null);
+    const shownSlots = computed(() => slotsOf(this.#shown.get()));
+
     this.#view = new InspectorView($parent, {
-      onClose: () => this.close(),
-      onPitchPreview: value => this.#handlePitchPreview(value),
-      onPitchChange: value => this.#handlePitchChange(value),
-      onSpeedChange: value => this.#handleSpeedChange(value),
-      onGainPreview: value => this.#change({ gain: dbToGain(Number(value)) }),
-      onGainChange: value => this.#change({ gain: dbToGain(Number(value)) }),
-      onPanPreview: value => this.#change({ pan: Number(value) / 100 }),
-      onPanChange: value => this.#change({ pan: Number(value) / 100 }),
-      onFadeChange: fades => this.#change(fades),
-      onPlayClick: () => this.#handlePlayClick(),
+      state: {
+        shown: this.#shown,
+        changed: this.#changed,
+        clip: computed(() => this.#clipInfo()),
+        hue: computed(() => this.#hue()),
+        duration: computed(() => {
+          const clip = this.#clip.get();
+          return clip ? selectors.clipDuration(clip) : 0;
+        }),
+        hearing: this.#hearing,
+        match: this.#match,
+        matchText: this.#matchText,
+        waveform: this.#waveform,
+        audioVersion: this.#audioVersion,
+        progress: this.#progress,
+        playing: this.#preview.playing,
+        level: this.#level,
+        compressorPlace: computed(() => shownSlots.get().compressor?.place ?? 'afterEq')
+      },
+      onField: (field, value) => this.#field(field, value),
+      onFades: fades => this.#change(fades),
+      onPlay: () => this.#togglePreview(),
       onApply: () => this.#apply(),
       onCancel: () => this.#discard(),
       onSeek: time => this.#preview.seek(time),
-      onHear: side => this.#hear(side)
+      onHear: side => this.#hear(side),
+      onMatch: match => this.#setMatch(match)
     });
+
     const timelinePlaying = fromStore(playbackStore, () => playbackStore.getState().isPlaying);
     const playing = computed(() => this.#preview.playing.get() || timelinePlaying.get());
     this.#eq = new EqPresenter(this.#view.getEqContainer(), {
-      clipId: this.#shownClipId,
-      eq: this.#shownEq,
-      changed: this.#eqChanged,
+      clipId,
+      eq: computed(() => this.#shown.get()?.eq ?? null),
+      changed: computed(() => Boolean(this.#changed.get().eq)),
       playing,
       // A band being dragged is heard at once, on the timeline and in the preview; letting
       // go puts the EQ in the draft
-      onHear: eq => this.#selectedZone?.hearEq?.(eq),
+      onHear: eq => this.#zone?.hearEq(eq),
       onChange: eq => this.#change({ eq }),
-      onListen: band => this.#selectedZone?.listen?.(band),
+      onListen: band => this.#zone && audioEngine.listen(this.#zone.getId(), band),
       // What plays now: the preview, else the clip on the timeline
-      readSpectrum: frequencies => this.#selectedZone?.spectrum?.(frequencies) ?? null
+      readSpectrum: frequencies =>
+        this.#zone ? audioEngine.tap(this.#zone.getId(), 'spectrum').read(frequencies) : null
     });
     this.#dynamics = new DynamicsPresenter(this.#view.getDynamicsContainers(), {
-      clipId: this.#shownClipId,
-      slots: this.#shownSlots,
-      committed: this.#committedSlots,
+      clipId,
+      slots: shownSlots,
+      committed: computed(() => slotsOf(this.#clip.get())),
       reduction: this.#reduction,
       onChange: (type, value) => this.#change({ [type]: value })
     });
-    // The meters are read only while the clip can be heard: the mixer taps one clip at a time
-    this.#disposeMeters = effect(() => {
-      const on = playing.get() && this.#shownClipId.get() !== null;
-      cancelAnimationFrame(this.#frame);
-      untracked(() => {
-        this.#reduction.set(null);
-        if (on) this.#readMeters();
-        else this.#view?.setLevel(null);
-      });
-    });
-    // The clip changed (a command, undo) or its new audio is ready (pitch, speed)
-    this.#unsubscribeClipAudio = EventService.on(EVENT.CLIP_AUDIO_CHANGED, ({ clip }) => {
-      if (clip === this.#selectedZone) {
-        this.#updateView();
-      }
-    });
-    // Before and After are compared by the engine: its Match loudness shows under the header
-    this.#unsubscribeEngine = audioEngine.status.subscribe(({ compare }) => {
-      const shown = compare && compare.clipId === this.#selectedZone?.getId?.();
-      this.#view?.setMatch(shown ? matchText(compare.loudness) : '');
-    });
-    this.#unsubscribeTab = EventService.on(EVENT.SIDE_PANEL_TAB, ({ tab }) => {
-      if (tab === 'inspector' && !this.#isOpen) {
-        this.open();
-      } else if (tab !== 'inspector' && this.#isOpen) {
-        this.close();
-      }
-    });
+
+    this.#disposers.push(
+      // The meters are read only while the clip can be heard: the mixer taps one clip at a time
+      effect(() => {
+        const on = playing.get() && clipId.get() !== null;
+        cancelAnimationFrame(this.#frame);
+        untracked(() => {
+          this.#reduction.set(null);
+          if (on) this.#readMeters();
+          else this.#level.set(null);
+        });
+      }),
+      // The clip changed (a command, undo) or its new audio is ready (pitch, speed)
+      EventService.on(EVENT.CLIP_AUDIO_CHANGED, ({ clip }) => {
+        if (clip === this.#zone) this.#read();
+      }),
+      // Before and After are compared by the engine: its Match loudness shows by its switch
+      audioEngine.status.subscribe(({ compare }) => {
+        const shown = compare && compare.clipId === this.#clip.peek()?.id;
+        this.#matchText.set(shown ? matchText(compare.loudness) : '');
+      }),
+      EventService.on(EVENT.SIDE_PANEL_TAB, ({ tab }) => {
+        if (tab === 'inspector' && !this.#isOpen) {
+          this.open();
+        } else if (tab !== 'inspector' && this.#isOpen) {
+          this.close();
+        }
+      })
+    );
   }
 
   toggle() {
@@ -270,14 +282,12 @@ export default class InspectorPresenter {
 
   open() {
     this.#isOpen = true;
-    this.#view?.open();
     EventService.emitLocal(EVENT.INSPECTOR_VISIBILITY, { isOpen: true });
   }
 
   close() {
     this.#discard();
     this.#isOpen = false;
-    this.#view?.close();
     this.#stopPreview();
     EventService.emitLocal(EVENT.INSPECTOR_VISIBILITY, { isOpen: false });
   }
@@ -286,62 +296,71 @@ export default class InspectorPresenter {
     return this.#isOpen;
   }
 
+  /** @param {{ getSelected?: () => any } | null} tracksContainer - the tracks, for their selection */
   set(tracksContainer) {
-    const previousZone = this.#selectedZone;
-    const nextZone = tracksContainer?.getSelected?.() ?? null;
+    const zone = tracksContainer?.getSelected?.() ?? null;
 
-    // Another clip: the draft of this one is dropped
-    if (nextZone !== previousZone) {
+    if (zone !== this.#zone) {
+      // Another clip: the draft of this one is dropped, a band heard alone plays whole again
       this.#discard();
+      if (this.#zone) audioEngine.listen(this.#zone.getId(), null);
+      this.#zone = zone;
+      this.#source = zone ? audioEngine.source(zone.getId()) : null;
+      this.#reductionTap = zone ? audioEngine.tap(zone.getId(), 'reduction') : null;
+      this.#preview.setClip(zone?.getId() ?? null);
+      this.#progress.set(0);
+      this.#waveform.set(this.#source?.waveform ?? null);
     }
 
-    if (!tracksContainer) {
-      this.#selectedZone = null;
-    } else {
-      this.#selectedZone = tracksContainer.getSelected?.() ?? null;
-    }
-
-    if (previousZone !== this.#selectedZone) {
-      // A band heard alone on the clip left: it plays whole again
-      previousZone?.listen?.(null);
-      this.#preview.setClip(this.#selectedZone?.getId?.() ?? null);
-      this.#view?.setPlayState(false);
-      this.#view?.setWaveformSource(this.#selectedZone?.getAudio?.()?.waveform ?? null);
-    }
-
-    this.#updateView();
+    this.#read();
   }
 
   destroy() {
-    this.#disposeMeters?.();
+    this.#disposers.forEach(dispose => dispose());
+    this.#disposers = [];
     cancelAnimationFrame(this.#frame);
     this.#eq?.destroy();
     this.#eq = null;
     this.#dynamics?.destroy();
     this.#dynamics = null;
-    this.#unsubscribeTab?.();
-    this.#unsubscribeClipAudio?.();
-    this.#unsubscribeEngine?.();
     this.#preview.destroy();
     this.#view?.destroy();
     this.#view = null;
   }
 
+  /** The selected clip as the project has it now, and its audio's version */
+  #read() {
+    const clip = this.#zone?.getClip() ?? null;
+    batch(() => {
+      this.#clip.set(clip);
+      this.#audioVersion.set(this.#source?.status().version ?? null);
+    });
+    if (clip) this.#readFileName(clip.audioId);
+  }
+
   /** The selected clip's reduction and level, and the master's, once a frame */
   #readMeters = () => {
-    const zone = this.#selectedZone;
-    const read = zone?.reduction?.() ?? null;
+    const clipId = this.#zone?.getId();
+    const read = this.#reductionTap?.read() ?? null;
     if (read) this.#reduction.set(fall(this.#reduction.peek(), read));
     this.#masterLoudness ??= audioEngine.tap(MASTER, 'loudness');
-    this.#view?.setLevel({
-      clip: zone?.loudness?.()?.momentary ?? null,
+    this.#level.set({
+      clip: clipId ? (audioEngine.tap(clipId, 'loudness').read()?.momentary ?? null) : null,
       master: this.#masterLoudness.read()?.momentary ?? null
     });
     this.#frame = requestAnimationFrame(this.#readMeters);
   };
 
-  #handlePitchPreview(value) {
-    this.#view?.setPitchValue(value);
+  /**
+   * A fader moved: heard at once, or, for pitch and speed, rendered again and previewed from
+   * the start
+   * @param {ClipField['name']} name
+   * @param {number} value
+   */
+  #field(name, value) {
+    const field = CLIP_FIELDS[name];
+    this.#change(field.write(value));
+    if (!field.live) this.#stopPreview();
   }
 
   /**
@@ -349,61 +368,46 @@ export default class InspectorPresenter {
    * @param {Partial<Clip>} fields
    */
   #change(fields) {
-    const zone = this.#selectedZone;
+    const zone = this.#zone;
+    if (!zone) return;
 
-    if (!zone) {
-      return;
-    }
-
-    this.#draft = { ...this.#draft, ...fields };
+    this.#draft.set({ ...this.#draft.peek(), ...fields });
     // After: the clip with its draft, compared with it as applied
     zone.preview(fields);
-    audioEngine.compare(zone.getId());
+    audioEngine.compare(zone.getId(), { match: this.#match.peek() });
 
-    if (this.#hearing === 'before') {
-      this.#hearing = 'after';
+    if (this.#hearing.peek() === 'before') {
+      this.#hearing.set('after');
       audioEngine.hear('after');
     }
-
-    this.#updateView();
   }
 
   /**
-   * Hear the clip as the project has it (before) or with the draft (after), to compare: the
-   * engine swaps them where they play
+   * Hear the clip as the project has it (before) or with the draft (after): the engine swaps
+   * them where they play
    * @param {'before' | 'after'} side
    */
   #hear(side) {
-    if (!this.#selectedZone || side === this.#hearing) {
-      return;
-    }
+    if (!this.#zone || side === this.#hearing.peek()) return;
 
-    this.#hearing = side;
+    this.#hearing.set(side);
     audioEngine.hear(side);
-    this.#updateView();
   }
 
-  #handlePitchChange(value) {
-    this.#change({ pitch: Number(value) });
-    // The clip's audio is rendered again: preview the new one from the start
-    this.#stopPreview();
-  }
-
-  #handleSpeedChange(value) {
-    const speed = Number(value) / 100;
-
-    this.#change({ stretch: speed > 0 ? 1 / speed : 1 });
-    this.#stopPreview();
+  /**
+   * Turn Match loudness on or off; it stays so for the next compares
+   * @param {boolean} match
+   */
+  #setMatch(match) {
+    this.#match.set(match);
+    audioEngine.setMatch(match);
   }
 
   /** The draft into the project, one undo step; a refused one stays, to change or cancel */
   #apply() {
-    const zone = this.#selectedZone;
-    const commands = draftCommands(this.#draft);
-
-    if (!zone || commands.length === 0) {
-      return;
-    }
+    const zone = this.#zone;
+    const commands = draftCommands(this.#draft.peek());
+    if (!zone || commands.length === 0) return;
 
     const clipId = zone.getId();
     const result = project.transaction('Edit clip', () =>
@@ -412,153 +416,83 @@ export default class InspectorPresenter {
 
     if (!result.ok) {
       uiStore.actions.pushToast({ type: NOTIFY_TYPE.WARNING, msg: result.error });
-
       return;
     }
 
-    this.#draft = {};
-    this.#hearing = 'after';
-    zone.revert();
-    audioEngine.compare(null);
-    this.#updateView();
+    this.#endDraft();
   }
 
   /** The clip back as the project has it */
   #discard() {
-    if (Object.keys(this.#draft).length === 0) {
-      return;
-    }
+    const draft = this.#draft.peek();
+    if (Object.keys(draft).length === 0) return;
 
-    const changedAudio = 'pitch' in this.#draft || 'stretch' in this.#draft;
-    this.#draft = {};
-    this.#hearing = 'after';
-    this.#selectedZone?.revert();
-    audioEngine.compare(null);
+    const changedAudio = 'pitch' in draft || 'stretch' in draft;
+    this.#endDraft();
     if (changedAudio) this.#stopPreview();
-    this.#updateView();
   }
 
-  async #handlePlayClick() {
-    if (!this.#selectedZone) {
-      return;
-    }
+  #endDraft() {
+    batch(() => {
+      this.#draft.set({});
+      this.#hearing.set('after');
+    });
+    this.#zone?.revert();
+    audioEngine.compare(null);
+  }
+
+  async #togglePreview() {
+    if (!this.#zone) return;
 
     if (this.#preview.isPlaying()) {
       this.#preview.pause();
-      this.#view?.setPlayState(false);
-
       return;
     }
 
     try {
-      if (await this.#preview.play()) {
-        this.#view?.setPlayState(true);
-      }
+      await this.#preview.play();
     } catch (error) {
       ErrorHandler.handle(error);
     }
   }
 
-  /**
-   * Where the clip plays from: its library file and the part of it, "song.wav · 00:10–00:20".
-   * The file's name is read once; until then only the part shows.
-   * @param {any} zone
-   */
-  #sourceOf(zone) {
-    const clip = zone.getClip?.();
-    if (!clip) return '';
-
-    const part = `${formatDuration(clip.source.start)}–${formatDuration(clip.source.end)}`;
-    const name = this.#fileNames.get(clip.audioId);
-
-    if (name === undefined) {
-      this.#fileNames.set(clip.audioId, '');
-      audioRecord(getUuid(), clip.audioId)
-        .then(record => {
-          const { filename, name: title } = record?.metadata ?? {};
-          this.#fileNames.set(clip.audioId, filename ?? title ?? clip.audioId);
-          if (this.#selectedZone === zone) this.#updateView();
-        })
-        .catch(() => this.#fileNames.set(clip.audioId, clip.audioId));
-    }
-
-    return name ? `${name} · ${part}` : part;
-  }
-
   #stopPreview() {
     this.#preview.stop();
-    this.#view?.setPlayState(false);
-    this.#view?.setWaveformProgress(0);
+    this.#progress.set(0);
   }
 
-  #updateView() {
-    const zone = this.#selectedZone;
+  /**
+   * Which clip, and where it plays from: its library file and the part of it,
+   * "song.wav · 00:10–00:20"; until the file's name is read only the part shows
+   */
+  #clipInfo() {
+    const clip = this.#clip.get();
+    if (!clip) return null;
 
-    if (!zone) {
-      this.#shownAudio = null;
-      this.#view?.setState({
-        hasSelection: false,
-        pitch: 0,
-        speed: 100,
-        gain: 0,
-        pan: 0,
-        fades: null,
-        duration: 0
-      });
-      batch(() => {
-        this.#shownClipId.set(null);
-        this.#shownEq.set(null);
-        this.#eqChanged.set(false);
-        this.#shownSlots.set(NO_SLOTS);
-        this.#committedSlots.set(NO_SLOTS);
-      });
+    const part = `${formatDuration(clip.source.start)}–${formatDuration(clip.source.end)}`;
+    const name = this.#fileNames.get().get(clip.audioId);
 
-      return;
-    }
+    return { name: clip.label, source: name ? `${name} · ${part}` : part };
+  }
 
-    // The project's values, with the draft over them
-    const draft = this.#draft;
-    const stretch = draft.stretch ?? zone.getSpeed?.() ?? 1;
-    const fades = { ...zone.getFades?.() };
-    FADE_FIELDS.filter(field => field in draft).forEach(field => (fades[field] = draft[field]));
-    const changed = changedFields(zone, draft);
-    const committedSlots = slotsOf(zone.getClip?.());
-    const slots = slotsOf(zone.getClip?.(), draft);
+  /** The clip's hue: its row's */
+  #hue() {
+    const clip = this.#clip.get();
+    return clip ? clipHue(selectors.rowIndex(project.getProject(), clip.rowId)) : null;
+  }
 
-    this.#view?.setState({
-      hasSelection: true,
-      changed,
-      changes: Object.values(changed).filter(Boolean).length,
-      hearing: this.#hearing,
-      clip: { name: zone.getLabel?.() ?? '', source: this.#sourceOf(zone) },
-      pitch: draft.pitch ?? zone.getPitch?.() ?? 0,
-      speed: Math.round((1 / (stretch || 1)) * 100),
-      gain: gainToDb(draft.gain ?? zone.getGain?.() ?? 1),
-      pan: Math.round((draft.pan ?? zone.getPan?.() ?? 0) * 100),
-      fades,
-      duration: zone.getDuration?.() ?? 0
-    });
+  /** @param {string} audioId */
+  #readFileName(audioId) {
+    if (this.#fileNames.peek().has(audioId)) return;
 
-    this.#view?.setWaveformDuration(zone.getDuration?.() ?? 0);
-    this.#view?.setClipHue(
-      clipHue(selectors.rowIndex(project.getProject(), zone.getClip?.()?.rowId))
-    );
-
-    // Signals: the EQ changes only if these do
-    batch(() => {
-      this.#shownClipId.set(zone.getId?.() ?? null);
-      this.#shownEq.set('eq' in draft ? (draft.eq ?? null) : (zone.getClip?.()?.eq ?? null));
-      this.#eqChanged.set(changed.eq);
-      this.#shownSlots.set(slots);
-      this.#committedSlots.set(committedSlots);
-    });
-    this.#view?.setCompressorPlace(slots.compressor?.place ?? 'afterEq');
-    // A stretch or pitch replaces the clip's audio: draw the new one
-    const audio = zone.getAudio?.()?.status()?.version ?? null;
-
-    if (audio !== this.#shownAudio) {
-      this.#shownAudio = audio;
-      this.#view?.refreshWaveform();
-    }
+    const named = (/** @type {string} */ name) =>
+      this.#fileNames.set(new Map(this.#fileNames.peek()).set(audioId, name));
+    named('');
+    audioRecord(getUuid(), audioId)
+      .then(record => {
+        const { filename, name } = record?.metadata ?? {};
+        named(filename ?? name ?? audioId);
+      })
+      .catch(() => named(audioId));
   }
 }

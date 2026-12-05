@@ -1,8 +1,9 @@
 // @ts-check
 
-import { effect } from '../../../../lib/signal';
+import { computed, effect } from '../../../../lib/signal';
 import { LABEL } from '../../../../config/constants';
-import { createFader, createMeter, createTabs, icon } from '../../../../ui';
+import { createFader, createMeter, createTabs } from '../../../../ui';
+import { createEffectSlot } from '../effectSlot/createEffectSlot';
 import { POSITIONS, formatReduction, reductionShare, summarizeSlot } from './dynamicsRows';
 
 /**
@@ -37,19 +38,18 @@ const ARROWS = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
  * @param {FieldRow} row
  */
 const fieldMarkup = (id, { name, label, description }) => `
-  <div class="dynamics-field">
-    <label class="dynamics-field__label" for="${id}-${name}" data-tooltip="${description}">
-      ${label}<span class="dynamics-slot__dot" data-changed="${name}" role="img" aria-label="${LABEL.CHANGED}" hidden></span>
+  <div class="setting">
+    <label class="setting__label" for="${id}-${name}" data-tooltip="${description}">
+      ${label}<span class="dot" data-changed="${name}" role="img" aria-label="${LABEL.CHANGED}" hidden></span>
     </label>
     <input id="${id}-${name}" data-field="${name}" type="range" class="slider" min="0" max="0" step="1" value="0" disabled>
-    <span class="dynamics-field__value" data-value="${name}"></span>
+    <span class="setting__value" data-value="${name}"></span>
   </div>
 `;
 
 /**
- * One dynamics slot in the Inspector's effects (ADR 017), like the EQ's: a head with its name,
- * a dot when changed, a summary and its on switch; opened, its reduction now, its fields built
- * from the slot's table (some under Advanced) and Remove. Bypassed, it stays editable.
+ * One of the clip's dynamics in the Inspector, in its effect slot (ADR 017): opened, its
+ * reduction now, its fields built from the slot's table (some under Advanced) and Remove
  * @param {HTMLElement} $parent
  * @param {DynamicsSlotViewOptions} options
  */
@@ -57,49 +57,46 @@ export function createDynamicsSlotView($parent, options) {
   const { rows, slot, changed, reduction, enabled, edited } = options;
   const { type, title, shown, advanced } = rows;
   const id = `dynamics-${type}`;
-  const el = document.createElement('section');
-  el.className = `dynamics-slot dynamics-slot--${type}`;
-  el.setAttribute('aria-label', title);
-  el.innerHTML = `
-    <div class="dynamics-slot__header">
-      <button type="button" class="dynamics-slot__toggle" data-ref="toggle" aria-expanded="false" aria-controls="${id}-body">
-        <span class="dynamics-slot__chevron">${icon('chevron-right')}</span>
-        <span class="dynamics-slot__title">${title}</span>
-        <span class="dynamics-slot__dot" data-ref="changed" role="img" aria-label="${LABEL.CHANGED}" hidden></span>
-        <span class="dynamics-slot__summary" data-ref="summary"></span>
-      </button>
-      <input type="checkbox" class="switch switch--lamp dynamics-slot__on" data-ref="on" aria-label="${LABEL.DYNAMICS_ON(title)}">
+  const effectSlot = createEffectSlot($parent, {
+    id,
+    title,
+    onLabel: LABEL.DYNAMICS_ON(title),
+    lampColor: 'var(--fn-dynamics)',
+    className: `dynamics-slot dynamics-slot--${type}`,
+    enabled,
+    on: computed(() => slot.get().on),
+    changed: computed(() => Boolean(changed.get().slot)),
+    // What it takes away now: the compressor's summary says it
+    summary: computed(() => {
+      const current = slot.get();
+      return summarizeSlot(type, current, current.on ? reduction.get() : null);
+    }),
+    onBypass: options.onBypass
+  });
+  const el = effectSlot.el;
+  effectSlot.body.innerHTML = `
+    <div data-ref="place"></div>
+    <div class="setting">
+      <span class="setting__label">${LABEL.DYNAMICS_REDUCTION}</span>
+      <span data-ref="meter"></span>
+      <span class="setting__value" data-ref="reduction">${formatReduction(0)}</span>
     </div>
-    <div class="dynamics-slot__body reveal" id="${id}-body" data-ref="body" hidden>
-      <div data-ref="place"></div>
-      <div class="dynamics-field">
-        <span class="dynamics-field__label">${LABEL.DYNAMICS_REDUCTION}</span>
-        <span data-ref="meter"></span>
-        <span class="dynamics-field__value" data-ref="reduction">${formatReduction(0)}</span>
-      </div>
-      ${shown.map(row => fieldMarkup(id, row)).join('')}
-      ${
-        advanced.length > 0
-          ? `<details class="dynamics-slot__advanced">
-              <summary class="dynamics-slot__advanced-toggle">${LABEL.DYNAMICS_ADVANCED}</summary>
-              ${advanced.map(row => fieldMarkup(id, row)).join('')}
-            </details>`
-          : ''
-      }
-      <div class="dynamics-slot__actions">
-        <button type="button" class="button button--sm button--ghost" data-ref="remove" data-tooltip="${LABEL.DYNAMICS_RESET_HINT}">${LABEL.DYNAMICS_RESET}</button>
-      </div>
+    ${shown.map(row => fieldMarkup(id, row)).join('')}
+    ${
+      advanced.length > 0
+        ? `<details class="dynamics-slot__advanced">
+            <summary class="dynamics-slot__advanced-toggle">${LABEL.DYNAMICS_ADVANCED}</summary>
+            ${advanced.map(row => fieldMarkup(id, row)).join('')}
+          </details>`
+        : ''
+    }
+    <div class="dynamics-slot__actions">
+      <button type="button" class="button button--sm button--ghost" data-ref="remove" data-tooltip="${LABEL.DYNAMICS_RESET_HINT}">${LABEL.DYNAMICS_RESET}</button>
     </div>
   `;
-  $parent.append(el);
 
   const $ = (/** @type {string} */ ref) =>
     /** @type {HTMLElement} */ (el.querySelector(`[data-ref="${ref}"]`));
-  const $toggle = $('toggle');
-  const $changed = $('changed');
-  const $summary = $('summary');
-  const $on = /** @type {HTMLInputElement} */ ($('on'));
-  const $body = $('body');
   const $reduction = $('reduction');
   const $remove = /** @type {HTMLButtonElement} */ ($('remove'));
   // Gain taken away fills from the right, in the dynamics' colour: never read as a level
@@ -119,8 +116,8 @@ export function createDynamicsSlotView($parent, options) {
       : null;
   if (place) {
     const $row = document.createElement('div');
-    $row.className = 'dynamics-field';
-    $row.innerHTML = `<span class="dynamics-field__label">${LABEL.DYNAMICS_PLACE}</span>`;
+    $row.className = 'setting';
+    $row.innerHTML = `<span class="setting__label">${LABEL.DYNAMICS_PLACE}</span>`;
     $row.append(place.el);
     $('place').replaceWith($row);
   } else {
@@ -153,16 +150,6 @@ export function createDynamicsSlotView($parent, options) {
     return { row, $input, $value, $dot, fader, onInput, onKey };
   });
 
-  // Opening and closing is the view's own: it changes nothing of the clip, nor the other slots
-  const handleToggle = () => {
-    const open = $toggle.getAttribute('aria-expanded') !== 'true';
-    $toggle.setAttribute('aria-expanded', String(open));
-    el.classList.toggle('is-open', open);
-    $body.hidden = !open;
-  };
-
-  $toggle.addEventListener('click', handleToggle);
-  $on.addEventListener('change', options.onBypass);
   $remove.addEventListener('click', options.onRemove);
 
   const disposers = [
@@ -170,11 +157,6 @@ export function createDynamicsSlotView($parent, options) {
       const on = enabled.get();
       const current = slot.get();
       const marked = changed.get();
-      el.classList.toggle('is-disabled', !on);
-      el.classList.toggle('is-off', !current.on);
-      $on.disabled = !on;
-      $on.checked = current.on;
-      $changed.hidden = !marked.slot;
       $remove.disabled = !on || !edited.get();
       place?.select(current.place);
       fields.forEach(({ row, $input, $value, $dot, fader }) => {
@@ -185,12 +167,9 @@ export function createDynamicsSlotView($parent, options) {
         fader.sync();
       });
     }),
-    // What it takes away now: the meter, and the compressor's summary
+    // What it takes away now
     effect(() => {
-      const on = enabled.get();
-      const current = slot.get();
-      const now = current.on ? reduction.get() : null;
-      $summary.textContent = on ? summarizeSlot(type, current, now) : '';
+      const now = slot.get().on ? reduction.get() : null;
       meter.set(reductionShare(now), now === null ? '' : formatReduction(now));
       $reduction.textContent = formatReduction(now ?? 0);
     })
@@ -200,8 +179,6 @@ export function createDynamicsSlotView($parent, options) {
     el,
     destroy() {
       disposers.forEach(dispose => dispose());
-      $toggle.removeEventListener('click', handleToggle);
-      $on.removeEventListener('change', options.onBypass);
       $remove.removeEventListener('click', options.onRemove);
       fields.forEach(({ $input, fader, onInput, onKey }) => {
         $input.removeEventListener('input', onInput);
@@ -209,7 +186,7 @@ export function createDynamicsSlotView($parent, options) {
         fader.destroy();
       });
       place?.destroy();
-      el.remove();
+      effectSlot.destroy();
     }
   };
 }

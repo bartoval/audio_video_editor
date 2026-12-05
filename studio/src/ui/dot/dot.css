@@ -1,0 +1,10 @@
+/* Dot: a small mark after a name, such as a change not applied yet; its colour is --dot-color */
+.dot {
+  --dot-color: var(--text-subtle);
+
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: var(--dot-color);
+  border-radius: var(--radius-full);
+}

@@ -31,8 +31,12 @@
   color: var(--text-faint);
 }
 
-/* Numbers without spin buttons: arrow keys and typing still change them */
+/* Numbers are values: in the values' type, aligned on their units; without spin buttons,
+   arrow keys and typing still change them */
 .input[type='number'] {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
   appearance: textfield;
 }
 

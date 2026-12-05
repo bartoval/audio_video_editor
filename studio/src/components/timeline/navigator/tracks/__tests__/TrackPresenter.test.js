@@ -100,7 +100,6 @@ describe('TrackPresenter', () => {
 
   it('draws the audio the engine plays for it', () => {
     expect(audioEngine.source).toHaveBeenCalledWith(CLIP.id);
-    expect(clip.getAudio().waveform).toBeDefined();
     expect(clip.getDuration()).toBe(15);
   });
 
@@ -155,25 +154,6 @@ describe('TrackPresenter', () => {
 
     project.execute({ type: 'clip.setEq', clipId: CLIP.id, eq });
     expect(audioEngine.setPreview).toHaveBeenLastCalledWith(CLIP.id, null);
-  });
-
-  it('asks the engine for a band heard alone and for the spectrum', () => {
-    const band = createEq().bands[1];
-    clip.listen(band);
-
-    expect(audioEngine.listen).toHaveBeenCalledWith(CLIP.id, band);
-    expect(clip.spectrum([100])).toEqual([-30]);
-    expect(audioEngine.tap).toHaveBeenCalledWith(CLIP.id, 'spectrum');
-  });
-
-  it('keeps one reduction tap, so each read follows the one before', () => {
-    clip.reduction();
-    clip.reduction();
-
-    const reductionTaps = audioEngine.tap.mock.calls.filter(([, kind]) => kind === 'reduction');
-    expect(reductionTaps).toEqual([[CLIP.id, 'reduction']]);
-    clip.loudness();
-    expect(audioEngine.tap).toHaveBeenCalledWith(CLIP.id, 'loudness');
   });
 
   it('shows a skeleton while new audio is rendered, then draws it and tells the Inspector', () => {

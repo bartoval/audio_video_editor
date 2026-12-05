@@ -3,7 +3,7 @@ import { createTabs } from '../Tabs';
 
 const TABS = [
   { id: 'a', label: 'Alpha' },
-  { id: 'b', label: 'Beta' },
+  { id: 'b', label: 'Beta', tooltip: 'The second' },
   { id: 'c', label: 'Gamma', disabled: true, badge: 'Soon' }
 ];
 
@@ -28,6 +28,11 @@ describe('createTabs', () => {
     expect(tab('b').getAttribute('aria-selected')).toBe('false');
     expect(tab('c').disabled).toBe(true);
     expect(tab('c').querySelector('.tabs__badge').textContent).toBe('Soon');
+  });
+
+  it('tells what a tab is in its tooltip, when it has one', () => {
+    expect(tab('b').dataset.tooltip).toBe('The second');
+    expect(tab('a').hasAttribute('data-tooltip')).toBe(false);
   });
 
   it('lets a tab be disabled and enabled again', () => {
