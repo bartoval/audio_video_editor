@@ -6,8 +6,8 @@
  * what playback would give, bit for bit, as fast as the files are read and the mix computed.
  * The mix is handed on in pieces, each when it is asked for: it is never whole in memory.
  *
- * From the page: { type: 'start', bytes, sampleRate, records, sources, rings, first, length,
- * tap }, answered by { type: 'ready', method }; then { type: 'next' }, answered by
+ * From the page: { type: 'start', bytes, sampleRate, records, lanes, sources, rings, first,
+ * length, tap }, answered by { type: 'ready', method }; then { type: 'next' }, answered by
  * { type: 'piece', left, right, done } (the arrays transferred), or once { type: 'measure' },
  * answered by { type: 'measured', master, voice }: the loudness meters' readings over the range,
  * to its last frame (ADR 024; `tap`: the voice whose meter runs, -1 for none). Any failure:
@@ -20,6 +20,7 @@ import {
   OfflineMixer,
   RECORD,
   TRANSPORT,
+  lanesRecord,
   paramsRecord,
   poolRecord,
   record,
@@ -97,12 +98,14 @@ async function step() {
 /**
  * @param {{ bytes: ArrayBuffer | WebAssembly.Module, sampleRate: number,
  *   records: import('./module.js').MixerRecord[], sources: ExportSource[], rings: ExportRings,
+ *   lanes?: Array<{ slot: number, data: Float64Array, count: number }>,
  *   edge: number, first: number, length: number, tap?: number }} options
  */
 async function start({
   bytes,
   sampleRate,
   records,
+  lanes = [],
   sources,
   rings,
   edge,
@@ -151,6 +154,13 @@ async function start({
     poolRecord(pool, rings.count, rings.samples),
     ...sources.map(({ index, channels, frames }) => sourceInfoRecord(index, channels, frames)),
     ...records,
+    // Each voice's automation, in this memory (ADR 027)
+    ...lanes.map(({ slot, data, count }) => {
+      const address = mixer.heap.alloc(data.byteLength);
+      if (address === null) throw new Error('The export has no memory for its automation');
+      new Float64Array(mixer.memory.buffer, address, data.length).set(data);
+      return lanesRecord(slot, { address, count });
+    }),
     ...(tap >= 0 ? [record(RECORD.TAP, tap)] : []),
     record(RECORD.PAUSE, -1, [], first)
   ]);

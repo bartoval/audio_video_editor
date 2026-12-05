@@ -19,6 +19,7 @@ import {
   RECORD,
   RING_SAMPLES,
   createMemory,
+  lanesRecord,
   levelRecord,
   listenRecord,
   loopRecord,
@@ -31,6 +32,7 @@ import {
   voiceRecords
 } from './module';
 import { FFT_SIZE, createSpectrum } from './spectrum';
+import { laneData, sameLanes } from './lanes';
 import { loudnessOf } from './loudness';
 // Bundled with what it imports: as a plain file the build inlines it, and a worklet loaded from a
 // data: URL cannot import ./module.js
@@ -71,6 +73,8 @@ import WORKLET_URL from './mixer-worklet.js?worker&url';
  * @property {EqBand | null} sentSolo
  * @property {Record<DynamicsSlot, unknown>} sentDynamics - its dynamics slots as the mixer has
  *   them (null: off), to send only a change
+ * @property {Record<string, Array<[number, number]>>} sentLanes - its lanes as the mixer has them
+ * @property {number | null} lanes - where they are in the mixer's memory
  * @property {Voice | null} [twin] - while its clip is compared: the voice of the clip as committed
  * @property {Voice} [of] - a twin's: the clip's voice it is the committed version of
  *
@@ -115,6 +119,9 @@ const MATCH_FLOOR = -70;
 
 /** A voice's dynamics as a fresh mixer has them: all off */
 const NO_DYNAMICS = () => ({ gate: null, compressor: null, deesser: null });
+/** A voice's lanes in the mixer's memory, to free with it */
+const lanesOf = (/** @type {{ lanes: number | null }} */ { lanes }) =>
+  lanes === null ? [] : [lanes];
 
 /** How long a play waits for the audio of its first second, s (ADR 016) */
 const START_LIMIT = 2;
@@ -188,9 +195,15 @@ export class MixerEngine {
   /** Renders being made, by id */
   /** @type {Map<string, Promise<void>>} */
   #rendering = new Map();
-  /** Slots and sources the mixer may still read: freed once it applied the group after them */
-  /** @type {Array<{ sequence: number, at: number, slots: number[], source: string | null }>} */
+  /**
+   * Slots, sources and lanes (their addresses) the mixer may still read: freed once it applied
+   * the group after them
+   * @type {Array<{ sequence: number, at: number, slots: number[], source: string | null, lanes?: number[] }>}
+   */
   #leaving = [];
+  /** Lanes replaced in the group being built: freed once the mixer has applied it */
+  /** @type {number[]} */
+  #lanesGone = [];
   #edgeFade = 0;
   /** @type {{ start: number, end: number } | null} seconds */
   #loop = null;
@@ -317,7 +330,9 @@ export class MixerEngine {
       solo: null,
       sentEq: null,
       sentSolo: null,
-      sentDynamics: NO_DYNAMICS()
+      sentDynamics: NO_DYNAMICS(),
+      sentLanes: {},
+      lanes: null
     };
     voice.twin = twin;
     this.#compare = {
@@ -586,6 +601,8 @@ export class MixerEngine {
     const records = [];
     /** @type {Array<[number, number]>} */
     const spans = [];
+    /** @type {Array<{ slot: number, data: Float64Array, count: number }>} */
+    const lanes = [];
     let tap = -1;
     for (const id of ids) {
       if (clip !== null && id !== clip) continue;
@@ -611,6 +628,9 @@ export class MixerEngine {
         ...voiceRecords(slot, this.#placement(entryClip, frames, ids.indexOf(id), null)),
         ringSourceRecord(slot, source.index)
       );
+      // Written into the worker's memory by the worker
+      const { data, count } = laneData(entryClip.automation ?? {}, PROJECT_RATE);
+      if (count) lanes.push({ slot, data, count });
       if (id === clip) tap = slot;
       spans.push([at, at + duration]);
     }
@@ -618,6 +638,7 @@ export class MixerEngine {
     return {
       tap,
       records,
+      lanes,
       sources: [...sources.values()],
       rings: { samples, priming, horizon, margin, chunk, count: mostAtOnce(spans) + MORE_RINGS }
     };
@@ -876,7 +897,7 @@ export class MixerEngine {
   #dropTwin(twin) {
     if (this.#tapped === twin.slot) this.#tapped = null;
     const sequence = this.#send([record(RECORD.VOICE_REMOVE, twin.slot)]);
-    this.#leaving.push({ sequence, at: 0, slots: [twin.slot], source: null });
+    this.#leaving.push({ sequence, at: 0, slots: [twin.slot], source: null, lanes: lanesOf(twin) });
     if (twin.file) this.#release(twin.file.id, sequence);
     twin.file = null;
   }
@@ -1057,7 +1078,8 @@ export class MixerEngine {
       solo,
       gate: insertOf(clip, 'gate'),
       compressor: insertOf(clip, 'compressor'),
-      deesser: insertOf(clip, 'deesser')
+      deesser: insertOf(clip, 'deesser'),
+      automation: clip.automation ?? {}
     };
   }
 
@@ -1080,7 +1102,9 @@ export class MixerEngine {
       solo: null,
       sentEq: null,
       sentSolo: null,
-      sentDynamics: NO_DYNAMICS()
+      sentDynamics: NO_DYNAMICS(),
+      sentLanes: {},
+      lanes: null
     };
     this.#voices.set(id, voice);
     this.#load(voice);
@@ -1105,15 +1129,24 @@ export class MixerEngine {
    */
   #records(voice, order) {
     const { clip } = this.#heard(voice);
-    const all = voiceRecords(voice.slot, this.#placement(clip, voice.file, order, voice.solo));
+    const automation = clip.automation ?? {};
+    const sentLanes = voice.sentLanes;
+    const lanes = this.#writeLanes(voice);
+    const all = voiceRecords(voice.slot, {
+      ...this.#placement(clip, voice.file, order, voice.solo),
+      lanes
+    });
     const eq = eqOf(clip);
-    const changedEq = eq !== voice.sentEq;
+    // A lane on its switch sends the EQ's bands even while it is off
+    const changedEq =
+      eq !== voice.sentEq || Boolean(automation['eq.on']) !== Boolean(sentLanes['eq.on']);
     const changedSolo = voice.solo !== voice.sentSolo;
+    // New lanes may switch a slot that is off on: its records go again
     /** @type {Set<number>} */
     const changedSlots = new Set(
-      DYNAMICS_SLOTS.filter(slot => insertOf(clip, slot) !== voice.sentDynamics[slot]).flatMap(
-        slot => DYNAMICS_RECORDS[slot]
-      )
+      DYNAMICS_SLOTS.filter(
+        slot => lanes || insertOf(clip, slot) !== voice.sentDynamics[slot]
+      ).flatMap(slot => DYNAMICS_RECORDS[slot])
     );
     voice.sentEq = eq;
     voice.sentSolo = voice.solo;
@@ -1124,6 +1157,32 @@ export class MixerEngine {
       if (DYNAMICS_TYPES.has(item.type)) return changedSlots.has(item.type);
       return true;
     });
+  }
+
+  /**
+   * The voice's lanes, when they changed: written into the mixer's memory, where it reads them
+   * from the group that sends them (the old ones are freed once it has applied that group).
+   * Before the mixer starts, none: #start sends them.
+   * @param {Voice} voice
+   * @returns {{ address: number, count: number } | null}
+   */
+  #writeLanes(voice) {
+    const mixer = this.#mixer;
+    const automation = this.#heard(voice).clip.automation ?? {};
+    if (!mixer || this.#outgrown || sameLanes(automation, voice.sentLanes)) return null;
+    const { data, count } = laneData(automation, PROJECT_RATE);
+    const address = count ? mixer.heap.alloc(data.byteLength) : 0;
+    if (address === null) {
+      // Sent again once the mixer is rebuilt with more memory
+      this.#outgrown = true;
+      if (!this.#playing) this.#rebuild();
+      return null;
+    }
+    if (count) new Float64Array(mixer.memory.buffer, address, data.length).set(data);
+    if (voice.lanes !== null) this.#lanesGone.push(voice.lanes);
+    voice.lanes = count ? address : null;
+    voice.sentLanes = automation;
+    return { address, count };
   }
 
   /** @param {Voice} voice */
@@ -1314,7 +1373,13 @@ export class MixerEngine {
     if (this.#compare?.voice === voice) this.#endCompare();
     this.#voices.delete(id);
     const sequence = this.#send([record(RECORD.VOICE_REMOVE, voice.slot)]);
-    this.#leaving.push({ sequence, at: 0, slots: [voice.slot], source: null });
+    this.#leaving.push({
+      sequence,
+      at: 0,
+      slots: [voice.slot],
+      source: null,
+      lanes: lanesOf(voice)
+    });
     if (voice.file) this.#release(voice.file.id, sequence);
     const { [id]: _gone, ...clips } = this.#status.clips;
     this.#setStatus({ ...this.#status, clips });
@@ -1375,6 +1440,16 @@ export class MixerEngine {
       return 0;
     }
     this.#lastSequence = this.#mixer.link.send(records);
+    if (this.#lanesGone.length) {
+      this.#leaving.push({
+        sequence: this.#lastSequence,
+        at: 0,
+        slots: [],
+        source: null,
+        lanes: this.#lanesGone
+      });
+      this.#lanesGone = [];
+    }
     this.#startPolling();
     return this.#lastSequence;
   }
@@ -1447,6 +1522,13 @@ export class MixerEngine {
     const early = this.#early;
     this.#early = [];
     early.forEach(group => this.#send(group));
+    // The lanes of the voices placed before the mixer had a memory to write them in
+    this.#voices.forEach(voice =>
+      (voice.twin ? [voice, voice.twin] : [voice]).forEach(each => {
+        const lanes = this.#writeLanes(each);
+        if (lanes) this.#send([lanesRecord(each.slot, lanes)]);
+      })
+    );
   }
 
   #createReader() {
@@ -1492,6 +1574,7 @@ export class MixerEngine {
     this.#audition = null;
     this.#tapped = null;
     this.#leaving = this.#leaving.filter(({ source }) => source);
+    this.#lanesGone = [];
     const playing = [...this.#voices.values()].flatMap(voice =>
       voice.twin ? [voice, voice.twin] : [voice]
     );
@@ -1502,6 +1585,8 @@ export class MixerEngine {
       voice.sentEq = null;
       voice.sentSolo = null;
       voice.sentDynamics = NO_DYNAMICS();
+      voice.sentLanes = {};
+      voice.lanes = null;
     });
     this.#starting = this.#start(
       Math.ceil(count * this.#rings.samples * 4 * 1.5) + FIRST_MEMORY / 4,
@@ -1534,9 +1619,10 @@ export class MixerEngine {
     if (!mixer) return;
     const status = mixer.link.status();
     const now = performance.now();
-    this.#leaving = this.#leaving.filter(({ sequence, at, slots, source }) => {
+    this.#leaving = this.#leaving.filter(({ sequence, at, slots, source, lanes = [] }) => {
       if (status.applied < sequence || now < at) return true;
       slots.forEach(slot => this.#freeSlots.push(slot));
+      lanes.forEach(address => mixer.heap.free(address));
       const gone = source ? this.#sources.get(source) : null;
       // Unless a voice took the file again meanwhile
       if (source && gone && gone.refs <= 0) {

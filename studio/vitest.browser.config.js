@@ -29,7 +29,8 @@ export default defineConfig({
           })
         },
         // The module's goldens must be the same bytes in Firefox; what it decodes for the import,
-        // the import itself, the reader's rings (ADR 016) and a compared clip's two voices
+        // the import itself, the reader's rings (ADR 016), a compared clip's two voices and a
+        // clip's automation
         {
           browser: 'firefox',
           // CI gives Firefox a sound server of its own: without one its AudioContext never runs
@@ -41,6 +42,7 @@ export default defineConfig({
           include: [
             'tests/integration/ModuleGoldens.integration.test.js',
             'tests/integration/Compare.integration.test.js',
+            'tests/integration/Automation.integration.test.js',
             'tests/integration/ImportDecode.integration.test.js',
             'tests/integration/MediaImport.integration.test.js',
             'tests/integration/Rings.integration.test.js'
