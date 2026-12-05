@@ -452,6 +452,18 @@ describe('bus commands', () => {
     expect(run({ type: 'bus.rename', busId: 'nope', name: 'X' }).error).toMatch(/No bus/);
   });
 
+  it('shows what a bus carries by its icon, or its own icon without one; each undone', () => {
+    run({ type: 'bus.add', bus: { id: 'a', name: 'A', kind: 'bus', icon: 'drums' } });
+    expect(bus('a').icon).toBe('drums');
+
+    undoes([{ type: 'bus.setIcon', busId: 'a', icon: 'voice' }]);
+    expect(bus('a').icon).toBe('voice');
+    // None: the bus's own icon again
+    run({ type: 'bus.setIcon', busId: 'a' });
+    expect(bus('a')).not.toHaveProperty('icon');
+    expect(run({ type: 'bus.setIcon', busId: 'a', icon: 'tuba' }).error).toMatch(/icon/);
+  });
+
   it("adds, sets, moves and removes a bus's effects; each undone", () => {
     run({ type: 'bus.add', bus: { id: 'a', name: 'A', kind: 'bus' } });
     // A type alone takes that effect's defaults; the id stays the same on a redo
@@ -643,6 +655,19 @@ describe('bus commands', () => {
         ['vocals.wav', 'bv'],
         ['vocals.wav', 'bv']
       ]);
+    });
+
+    it('show what they carry when told: a bus made for a stem takes its icon', () => {
+      addClip('song');
+      run({
+        type: 'clip.toStems',
+        clipId: 'song',
+        stems: [{ ...stems[0], icon: 'voice' }, stems[1]],
+        busIds: ['bv', 'bd']
+      });
+
+      expect(bus('bv').icon).toBe('voice');
+      expect(bus('bd')).not.toHaveProperty('icon');
     });
   });
 });

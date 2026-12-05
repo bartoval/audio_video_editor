@@ -12,6 +12,7 @@
  */
 import { isFiniteNumber, LIMITS, newId } from '../model';
 import {
+  BUS_ICONS,
   BUS_KINDS,
   MASTER,
   busOf,
@@ -39,6 +40,7 @@ const PAN = number('-1 (left) to 1 (right); a balance on stereo', { minimum: -1,
 const SEND_GAIN = number('dB', { minimum: LIMITS.MIN_SEND_GAIN, maximum: LIMITS.MAX_SEND_GAIN });
 const INDEX = number('position in the Mixer, 0 = first', { minimum: 0 });
 const KIND = oneOf('a bus clips go to, or a return fed by sends', BUS_KINDS);
+const ICON = oneOf('what it carries, its icon in the Mixer', BUS_ICONS);
 const SEND = object(
   {
     to: string('the bus it goes to'),
@@ -124,6 +126,9 @@ function invalidBus(project, bus) {
     (master ? invalidMasterGain(bus.gain) : invalidGain(bus.gain)) ??
     invalidPan(bus.pan) ??
     (typeof bus.muted === 'boolean' ? null : 'muted must be true or false') ??
+    (bus.icon === undefined || BUS_ICONS.includes(bus.icon)
+      ? null
+      : `icon must be ${BUS_ICONS.join(', ')}`) ??
     output ??
     invalidInserts(bus) ??
     invalidSends(project, bus.sends, bus.id) ??
@@ -251,7 +256,8 @@ export const busCommands = {
             muted: boolean('optional: plays nothing'),
             output: string('optional: the bus it goes to (default Master)'),
             inserts: list('optional: its effects, in order', INSERT),
-            sends: list(`optional: its sends, at most ${LIMITS.MAX_SENDS}`, SEND)
+            sends: list(`optional: its sends, at most ${LIMITS.MAX_SENDS}`, SEND),
+            icon: { ...ICON, description: `optional: ${ICON.description}` }
           },
           ['name', 'kind']
         ),
@@ -356,6 +362,14 @@ export const busCommands = {
     { name: NAME },
     ({ name }) => invalidName(name),
     (bus, { name }) => ({ ...bus, name: name.trim() })
+  ),
+
+  'bus.setIcon': busSetter(
+    "Show what a bus carries: its icon in the Mixer; without an icon, a bus's own",
+    { icon: { ...ICON, description: `optional: ${ICON.description} (none: a bus's own)` } },
+    () => null,
+    ({ icon: _icon, ...bus }, { icon }) => (icon ? { ...bus, icon } : bus),
+    []
   ),
 
   'bus.move': {

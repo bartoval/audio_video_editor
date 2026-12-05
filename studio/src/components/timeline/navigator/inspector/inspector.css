@@ -24,71 +24,71 @@
   padding: var(--space-4);
 }
 
-/* Keep clip identity, audition and comparison together above the scrolling settings. */
+/* Give the clip identity and its audition the full sidebar width. */
 .inspector-clip {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  gap: var(--space-1) var(--space-3);
-  padding: var(--space-3) var(--space-4) var(--space-2);
+  gap: var(--space-3);
+  padding: var(--space-4);
 }
 
 .inspector-clip__text {
   display: flex;
-  grid-row: span 2;
-  flex: 1;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   min-width: 0;
 }
 
 .inspector-clip__name {
+  display: -webkit-box;
   overflow: hidden;
-  font-size: var(--font-size-4);
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  font: var(--type-title);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .inspector-clip__source {
   overflow: hidden;
-  color: var(--text-faint);
+  color: var(--text-subtle);
   font-family: var(--font-mono);
   font-size: var(--font-size-2);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.inspector-hear {
-  flex: none;
-  justify-self: end;
-}
-
-/* What is heard, and beside it the switch that matches loudness; both read on the first line */
+/* Keep the listening mode with its description and loudness with its reading. */
 .inspector-hearing {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: 0 var(--space-4) var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
+  display: grid;
+  align-items: start;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-block: 1px solid var(--border-subtle);
   color: var(--text-subtle);
   font-size: var(--font-size-2);
 }
 
+.inspector-hearing__mode {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+
+.inspector-hear {
+  gap: var(--space-2);
+}
+
 .inspector-hearing__text {
-  flex: 1;
-  min-width: 0;
   margin: 0;
 }
 
-/* The switch and its name, and under the name by how much a version is turned down: the line is
-   there when empty, so nothing moves */
 .inspector-match {
   display: grid;
-  flex: none;
+  justify-self: start;
   grid-template-columns: auto auto;
   align-items: center;
-  gap: 2px var(--space-2);
+  gap: var(--space-1) var(--space-2);
   cursor: pointer;
 }
 
@@ -135,18 +135,75 @@
   font-size: var(--font-size-1);
 }
 
+/* The line runs from the centre of Clip to the centre of Output. */
+.inspector-path {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(max-content, 1fr));
+  column-gap: var(--space-1);
+  margin: var(--space-3) 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+  color: var(--text-subtle);
+  font: var(--type-label);
+}
+
+.inspector-path[hidden] {
+  display: none;
+}
+
+.inspector-path > li {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.inspector-path > li::before {
+  position: absolute;
+  top: calc(var(--space-2) / 2);
+  left: 0;
+  right: calc(-1 * var(--space-1));
+  height: 1px;
+  background: var(--border-strong);
+  content: '';
+}
+
+.inspector-path > li:first-child::before {
+  left: 50%;
+}
+
+.inspector-path > li:last-child::before {
+  right: 50%;
+}
+
+.inspector-path__lamp {
+  --dot-color: var(--stage-color, var(--text-subtle));
+
+  position: relative;
+  width: var(--space-2);
+  height: var(--space-2);
+  border: 1px solid var(--dot-color);
+  box-shadow: 0 0 var(--space-1) var(--dot-color);
+}
+
+.is-off > .inspector-path__lamp {
+  background: var(--led-off);
+  box-shadow: none;
+}
+
 /* The thumbnail seeks within the solo audition. */
 .inspector-strip {
   --button-tone: var(--clip-hue);
 
   display: flex;
-  justify-self: end;
   align-items: center;
   gap: var(--space-2);
 }
 
 .inspector-waveform-container {
-  width: calc(2 * var(--control-lg));
+  flex: 1;
+  min-width: 0;
   height: var(--control-sm);
   overflow: hidden;
 }
@@ -185,6 +242,11 @@
   width: 104px;
 }
 
+/* The bus the clip goes to: as wide as a fader and its value */
+.inspector-output {
+  grid-column: 2 / -1;
+}
+
 /* A draft: how many changes, then keep them or drop them */
 .inspector-actions {
   display: flex;
@@ -201,9 +263,16 @@
   font-size: var(--font-size-2);
 }
 
+@container inspector (min-width: 420px) {
+  .inspector-hearing {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
 @container inspector (min-width: 520px) {
   .inspector-clip {
-    display: flex;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: var(--space-4);
   }
 }
 

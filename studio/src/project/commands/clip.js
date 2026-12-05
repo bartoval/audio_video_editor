@@ -39,7 +39,7 @@ import {
   writeRange
 } from '../automation';
 import { LABEL } from '../../config/constants';
-import { busOf, busesOf, createBus, invalidSendGain, invalidSends } from '../buses';
+import { BUS_ICONS, busOf, busesOf, createBus, invalidSendGain, invalidSends } from '../buses';
 import { clipDuration, clipEnd, isRowFree, rowIndex } from '../selectors';
 import { defaultBusIndex } from './bus';
 import { dropClip, hasRow, missingClip, putClip } from './helpers';
@@ -588,7 +588,8 @@ export const clipCommands = {
           object(
             {
               audioId: string('library audio of the stem'),
-              label: string('optional: its name')
+              label: string('optional: its name'),
+              icon: oneOf("optional: what it carries, its bus's icon in the Mixer", BUS_ICONS)
             },
             ['audioId']
           )
@@ -638,7 +639,7 @@ export const clipCommands = {
       let next = dropClip({ ...project, rows }, clipId);
       /** @type {string[]} */
       const made = [];
-      stems.forEach(({ audioId, label }, index) => {
+      stems.forEach(({ audioId, label, icon }, index) => {
         const busId = busIds[index];
         // One bus per stem of the separation, going where the clip went
         if (!busOf(next, busId)) {
@@ -647,7 +648,7 @@ export const clipCommands = {
           buses.splice(
             defaultBusIndex(next, 'bus'),
             0,
-            createBus({ id: busId, name, output: clip.output })
+            createBus({ id: busId, name, output: clip.output, ...(icon && { icon }) })
           );
           next = { ...next, buses };
           made.push(busId);

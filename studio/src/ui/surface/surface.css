@@ -76,6 +76,15 @@
   box-shadow: var(--glass-well-shadow);
 }
 
+/* The selected clip casts its hue across the top of its Inspector header. */
+.surface--clip-reflection {
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--clip-hue) 46%, transparent), transparent 90%)
+      top / 100% 1px no-repeat,
+    radial-gradient(ellipse at top left, color-mix(in srgb, var(--clip-hue) 16%, transparent), transparent 75%),
+    var(--glass-raised);
+}
+
 .surface--clip {
   --surface-rim: color-mix(in srgb, var(--clip-hue) 42%, transparent);
   --clip-tint: 24%;

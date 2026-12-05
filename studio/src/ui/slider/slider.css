@@ -260,6 +260,126 @@
   filter: drop-shadow(0 0 6px color-mix(in srgb, var(--fader-color) 45%, transparent));
 }
 
+/* Standing (createFader vertical), as on a mixer strip: the same bar upright, its value rising
+   upwards. The input stands too, so the arrow keys and a screen reader move it the same way. */
+.fader--vertical {
+  --_axis: calc(var(--control-lg) / 2);
+  --_scale: 0px;
+  --_meter: 0px;
+
+  width: calc(var(--control-lg) + var(--_scale) + var(--_meter));
+  height: 100%;
+}
+
+.fader--scaled {
+  --_scale: calc(var(--space-1) + var(--space-6));
+}
+
+.fader--metered {
+  --_meter: calc(var(--space-1) + var(--space-2));
+}
+
+.fader--vertical .fader__track {
+  inset-inline: auto;
+  top: 0;
+  bottom: 0;
+  left: var(--_axis);
+  width: var(--control-sm);
+  height: auto;
+  margin: 0 0 0 calc(var(--control-sm) / -2);
+}
+
+.fader--vertical .fader__fill {
+  top: auto;
+  bottom: calc(var(--_inset) + var(--_from) * var(--_length));
+  left: var(--_axis);
+  width: 16px;
+  height: calc(var(--fader-span) * var(--_length));
+  margin: 0 0 0 -8px;
+}
+
+.fader--vertical .fader__origin {
+  top: auto;
+  bottom: calc(var(--_inset) + var(--fader-origin, 0) * var(--_length));
+  left: 9px;
+  width: calc(var(--control-lg) - 18px);
+  height: 1px;
+}
+
+/* The edge is the same mark turned across the bar: hover and focus lengthen it as they do lying */
+.fader--vertical .fader__edge {
+  top: auto;
+  bottom: calc(var(--_inset) + var(--fader-value) * var(--_length));
+  left: var(--_axis);
+  margin: 0 0 0 -1px;
+  translate: 0 50%;
+  rotate: 90deg;
+}
+
+.fader--vertical .fader__input {
+  inset: 0 auto 0 -3px;
+  width: calc(var(--control-lg) + 6px);
+  height: 100%;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  touch-action: pan-x;
+}
+
+/* A standing fader's marks and level meter, beside its bar on its axis: a mark, the level and
+   the edge at one value are at one height */
+.fader__scale {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--control-lg) + var(--space-1));
+  width: var(--space-6);
+}
+
+.fader__mark {
+  position: absolute;
+  left: 0;
+  bottom: calc(var(--_inset) + var(--mark) * var(--_length));
+  translate: 0 50%;
+  font: var(--type-value);
+  font-size: var(--font-size-1);
+  line-height: 1;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.fader__meter {
+  position: absolute;
+  top: var(--_inset);
+  right: 0;
+  bottom: var(--_inset);
+  display: flex;
+  gap: 2px;
+  width: var(--space-2);
+}
+
+.fader__level {
+  --level: 0;
+
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+}
+
+/* Moves at display rate, so the fill is not animated */
+.fader__level-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--meter-color, var(--fn-volume));
+  box-shadow: 0 0 6px color-mix(in srgb, var(--meter-color, var(--fn-volume)) 55%, transparent);
+  transform: scaleY(var(--level));
+  transform-origin: bottom;
+}
+
+.fader__level.is-idle .fader__level-fill {
+  box-shadow: none;
+}
+
 /* Alive: a fader that sets what is heard breathes slowly in its colour, as a lamp that is on;
    not while bypassed, off, or in the hand (it is lit then): those states stop it. The halo is a
    layer of its own whose opacity alone changes, so the beat stays smooth */

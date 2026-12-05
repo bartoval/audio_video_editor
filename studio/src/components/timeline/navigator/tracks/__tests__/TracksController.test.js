@@ -185,8 +185,8 @@ describe('TracksController', () => {
   });
 
   const STEMS = [
-    { id: 'vocals.wav', label: 'Song – Vocals', duration: 10 },
-    { id: 'drums.wav', label: 'Song – Drums', duration: 10 }
+    { id: 'vocals.wav', label: 'Song – Vocals', duration: 10, stem: 'vocals' },
+    { id: 'drums.wav', label: 'Song – Drums', duration: 10, stem: 'drums' }
   ];
 
   it("puts a song's stems in place of each of its clips, aligned, in one undo step", () => {
@@ -223,6 +223,8 @@ describe('TracksController', () => {
       ...busOf('drums.wav'),
       'master'
     ]);
+    // Each shows what it carries
+    expect(project.getProject().buses.map(bus => bus.icon)).toEqual(['voice', 'drums', undefined]);
 
     project.undo();
     expect(project.getProject()).toEqual(before);
@@ -238,6 +240,7 @@ describe('TracksController', () => {
     expect(rows()).toHaveLength(2);
     const buses = project.getProject().buses;
     expect(buses.map(bus => bus.name)).toEqual([...STEMS.map(stem => stem.label), 'Master']);
+    expect(buses.map(bus => bus.icon)).toEqual(['voice', 'drums', undefined]);
     expect(clips().map(clip => clip.output)).toEqual(buses.slice(0, 2).map(bus => bus.id));
     project.undo();
     expect(project.getProject().buses.map(bus => bus.id)).toEqual(['master']);

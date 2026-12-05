@@ -131,6 +131,9 @@
   /* Stems: what makes them (the library's Stems button), and a song whose stems are made */
   --fn-stems: var(--amber-400);
   --fn-stems-made: var(--green-400);
+  /* A bus's Mute and Solo, lit: what is silenced and what alone is heard */
+  --fn-mute: var(--amber-400);
+  --fn-solo: var(--green-400);
   /* A song's stems, one hue each: their dot in the library */
   --stem-vocals: var(--rose-400);
   --stem-drums: var(--blue-400);

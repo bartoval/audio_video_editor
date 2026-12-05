@@ -13,6 +13,11 @@ const SNAP = 0.02;
  *   to type the value in
  * @property {(text: string) => number} [parse] - reads a typed value (default: a number, either
  *   decimal separator)
+ * @property {boolean} [vertical] - stands up, its value rising upwards, as a mixer strip's
+ * @property {Array<{ at: number, label: string }>} [scale] - standing, marks beside its bar, at
+ *   values in its own units
+ * @property {number} [channels] - standing, a level meter beside it, a bar per channel, on the
+ *   bar's own axis: set with level()
  */
 
 /**
@@ -23,7 +28,10 @@ const SNAP = 0.02;
  * @param {HTMLInputElement} $input
  * @param {FaderOptions} [options]
  */
-export function createFader($input, { origin, $value, parse = parseNumber } = {}) {
+export function createFader(
+  $input,
+  { origin, $value, parse = parseNumber, vertical = false, scale = [], channels = 0 } = {}
+) {
   const min = () => Number($input.min || 0);
   const max = () => Number($input.max || 100);
   const step = () => Number($input.step || 1) || 1;
@@ -32,11 +40,30 @@ export function createFader($input, { origin, $value, parse = parseNumber } = {}
   const at = (/** @type {number} */ value) =>
     max() > min() ? Math.min(1, Math.max(0, (value - min()) / (max() - min()))) : 0;
 
+  const scaled = vertical && scale.length > 0;
+  const metered = vertical && channels > 0;
   const $fader = document.createElement('span');
-  $fader.className = 'fader';
+  $fader.className = [
+    'fader',
+    vertical && 'fader--vertical',
+    scaled && 'fader--scaled',
+    metered && 'fader--metered'
+  ]
+    .filter(Boolean)
+    .join(' ');
   $fader.innerHTML =
     '<span class="fader__track surface surface--well"></span><span class="fader__fill"></span>' +
-    '<span class="fader__origin"></span><span class="fader__edge"></span>';
+    '<span class="fader__origin"></span><span class="fader__edge"></span>' +
+    (scaled
+      ? `<span class="fader__scale" aria-hidden="true">${scale
+          .map(
+            mark => `<span class="fader__mark" style="--mark: ${at(mark.at)}">${mark.label}</span>`
+          )
+          .join('')}</span>`
+      : '') +
+    (metered
+      ? `<span class="fader__meter" aria-hidden="true">${'<span class="fader__level surface surface--well"><span class="fader__level-fill"></span></span>'.repeat(channels)}</span>`
+      : '');
   $input.replaceWith($fader);
   // First, so its states can light the parts after it
   $fader.prepend($input);
@@ -72,7 +99,10 @@ export function createFader($input, { origin, $value, parse = parseNumber } = {}
     $edge.classList.add('is-detent');
   };
 
-  /** @type {{ id: number, x: number, value: number, fine: boolean, start: number } | null} */
+  /** Where the pointer is along the bar, px: rightwards, or upwards when it stands */
+  const along = (/** @type {PointerEvent} */ event) => (vertical ? -event.clientY : event.clientX);
+
+  /** @type {{ id: number, at: number, value: number, fine: boolean, start: number } | null} */
   let drag = null;
 
   const onPointerDown = (/** @type {PointerEvent} */ event) => {
@@ -82,7 +112,7 @@ export function createFader($input, { origin, $value, parse = parseNumber } = {}
     $input.focus({ preventScroll: true });
     $input.setPointerCapture?.(event.pointerId);
     const value = Number($input.value);
-    drag = { id: event.pointerId, x: event.clientX, value, fine: event.shiftKey, start: value };
+    drag = { id: event.pointerId, at: along(event), value, fine: event.shiftKey, start: value };
     $fader.classList.add('is-dragging');
   };
 
@@ -90,11 +120,11 @@ export function createFader($input, { origin, $value, parse = parseNumber } = {}
     if (!drag || event.pointerId !== drag.id) return;
     // Pressing or releasing Shift mid-drag starts again from here, so the value never leaps
     if (event.shiftKey !== drag.fine) {
-      drag = { ...drag, x: event.clientX, value: Number($input.value), fine: event.shiftKey };
+      drag = { ...drag, at: along(event), value: Number($input.value), fine: event.shiftKey };
     }
-    const width = $fader.clientWidth || 1;
+    const length = (vertical ? $fader.clientHeight : $fader.clientWidth) || 1;
     const range = max() - min();
-    let value = drag.value + ((event.clientX - drag.x) / width) * range * (drag.fine ? FINE : 1);
+    let value = drag.value + ((along(event) - drag.at) / length) * range * (drag.fine ? FINE : 1);
     if (!drag.fine && Math.abs(value - neutral()) < range * SNAP) value = neutral();
     set(value, false);
   };
@@ -167,6 +197,20 @@ export function createFader($input, { origin, $value, parse = parseNumber } = {}
   return {
     el: $fader,
     sync,
+    /**
+     * The level its meter shows, a value per channel in its own units; null: nothing heard
+     * @param {Array<number | null>} values
+     */
+    level(values) {
+      $fader.querySelectorAll('.fader__level').forEach(($level, index) => {
+        const value = values[index] ?? null;
+        /** @type {HTMLElement} */ ($level).style.setProperty(
+          '--level',
+          String(value === null ? 0 : at(value))
+        );
+        $level.classList.toggle('is-idle', value === null);
+      });
+    },
     /** What it sets is not heard (an effect turned off): drawn empty and faded, still settable */
     setBypassed(/** @type {boolean} */ bypassed) {
       $fader.classList.toggle('is-bypassed', bypassed);

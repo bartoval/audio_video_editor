@@ -154,7 +154,7 @@ export async function separateAudio(item, { engine = 'gpu', onDownload, onProgre
     )
   );
   let imported = false;
-  /** @type {Array<{ id: string, label: string, duration: number }>} */
+  /** @type {Array<{ id: string, label: string, duration: number, stem: string }>} */
   const added = [];
   try {
     await run(channels, sampleRate, async ({ stems }) => {
@@ -172,7 +172,12 @@ export async function separateAudio(item, { engine = 'gpu', onDownload, onProgre
         { stem: STEMS[index], stemOf: item.id },
         { keepOriginal: false }
       );
-      added.push({ id: metadata.id, label: metadata.name, duration: metadata.duration / 1000 });
+      added.push({
+        id: metadata.id,
+        label: metadata.name,
+        duration: metadata.duration / 1000,
+        stem: STEMS[index]
+      });
     }
     imported = true;
   } finally {

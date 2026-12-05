@@ -1,7 +1,8 @@
 /* Button: a glass pill by default, its edge a thin line of light.
    Variants: --primary (a neon tube that glows, one per area, dark while disabled), --danger
    (confirmations only), --danger-quiet (neutral until hover), --play (a primary that plays
-   something), --toned (a primary lit in --button-tone). Size: --sm, --lg. State: .active (toggles); .is-active on --play while what it
+   something), --toned (a primary lit in --button-tone), --tinted (a toggle lit in --button-tone).
+   Size: --sm, --lg. State: .active (toggles); .is-active on --play while what it
    plays is playing. --button-color sets the text's colour at rest and disabled (hover lights it).
    Type and spacing are fixed tokens, not rem: the root size follows the window width. */
 .button {
@@ -141,6 +142,17 @@
   background: var(--accent-neon-fill);
   border-color: var(--accent-neon-edge);
   color: var(--accent-neon-text);
+}
+
+/* Tinted: a toggle whose on has a meaning of its own (a bus's Mute, its Solo) lit in
+   --button-tone instead of the accent, its shades mixed from the tone as the toned tube's */
+.button--tinted.active,
+.button--tinted.active:hover {
+  --_tone: var(--button-tone, var(--accent-default));
+
+  background: color-mix(in srgb, var(--_tone) 14%, transparent);
+  border-color: color-mix(in srgb, var(--_tone) 52%, white);
+  color: color-mix(in srgb, var(--_tone) 30%, white);
 }
 
 /* Icon only: round, as wide as tall */

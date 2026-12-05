@@ -1,0 +1,120 @@
+/* The Mixer (ADR 018 §3): a drawer under the timeline, a strip per bus side by side, Master
+   last. It takes a share of the timeline's column; strips that do not fit scroll sideways. */
+.mixer {
+  flex: 0 1 40%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+
+.mixer__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.mixer__title {
+  margin: 0;
+  font: var(--type-heading);
+  color: var(--text-subtle);
+}
+
+.mixer__note {
+  flex: 1;
+  font: var(--type-body);
+  color: var(--text-faint);
+}
+
+.mixer__strips {
+  display: flex;
+  flex: 1;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow-x: auto;
+}
+
+/* A strip: name, fader (the room left), level, Mute and Solo. As wide as its keys: the name
+   never widens it */
+.mixer-strip {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  transition: opacity var(--motion-base) var(--ease-enter);
+}
+
+/* Master ends every route: set apart from the buses before it */
+.mixer-strip--master {
+  margin-left: auto;
+}
+
+/* Muted, or left unheard by a solo elsewhere: faded, still settable */
+.mixer-strip.is-silenced {
+  opacity: var(--state-off);
+}
+
+/* What the bus carries: picked from it; Master's is its own */
+.mixer-strip__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-lg);
+  color: var(--text-subtle);
+}
+
+.mixer-strip__head {
+  contain: inline-size;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  align-self: stretch;
+  min-height: var(--control-sm);
+}
+
+.mixer-strip__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font: var(--type-label);
+  text-align: center;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mixer-strip__entry {
+  flex: 1;
+  min-width: 0;
+}
+
+.mixer-strip__fader {
+  flex: 1;
+  min-height: 0;
+}
+
+.mixer-strip__value {
+  font: var(--type-value);
+  color: var(--text-subtle);
+}
+
+.mixer-strip__keys {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.mixer-strip__key {
+  min-width: var(--control-md);
+  justify-content: center;
+}
+
+/* Lit in their own hue, as in a desk: Mute silences, Solo is heard alone */
+.mixer-strip__key--mute {
+  --button-tone: var(--fn-mute);
+}
+
+.mixer-strip__key--solo {
+  --button-tone: var(--fn-solo);
+}

@@ -8,7 +8,7 @@ import Mediator from '../Mediator';
 import PlaybackController from '../../services/PlaybackController';
 import { project } from '../../project';
 import { createControlBar } from './view';
-import { playbackStore } from '../../store';
+import { playbackStore, uiStore } from '../../store';
 
 /**
  * @typedef {Object} PlayerState
@@ -21,6 +21,7 @@ import { playbackStore } from '../../store';
  * @property {boolean} hasMarkers
  * @property {boolean} canLoop - two markers at least: the loop is between the first two
  * @property {boolean} isLoopActive
+ * @property {boolean} mixerOpen - the Mixer's drawer under the timeline
  */
 
 export default class PlayerPresenter {
@@ -34,6 +35,8 @@ export default class PlayerPresenter {
   #unsubscribeMarkersChanged = null;
   /** @type {(() => void) | null} */
   #unsubscribePlaybackStore = null;
+  /** @type {(() => void) | null} */
+  #unsubscribeUiStore = null;
   /** @type {PlayerState} */
   #state = {
     isPlaying: false,
@@ -44,7 +47,8 @@ export default class PlayerPresenter {
     error: null,
     hasMarkers: false,
     canLoop: false,
-    isLoopActive: false
+    isLoopActive: false,
+    mixerOpen: false
   };
 
   /**
@@ -66,6 +70,13 @@ export default class PlayerPresenter {
       });
     followMarkers(project.getProject());
     this.#unsubscribeMarkersChanged = project.subscribe(followMarkers);
+
+    // The Mixer's button is lit while its drawer is open, whoever opened or closed it
+    const followMixer = () => {
+      const { mixerOpen } = uiStore.getState();
+      if (mixerOpen !== this.#state.mixerOpen) this.setState({ mixerOpen });
+    };
+    this.#unsubscribeUiStore = uiStore.subscribe(followMixer);
 
     this.#unsubscribePlaybackStore = playbackStore.subscribe(() => {
       const { isPlaying, time, isLoopEnabled, duration } = playbackStore.getState();
@@ -118,7 +129,8 @@ export default class PlayerPresenter {
       onScrubbing: time => this.#handleScrubbing(time),
       onMarkerPrevious: () => this.#handleMarkerPrevious(),
       onMarkerNext: () => this.#handleMarkerNext(),
-      onLoopToggle: () => this.#handleLoopToggle()
+      onLoopToggle: () => this.#handleLoopToggle(),
+      onMixerToggle: () => uiStore.actions.setMixerOpen(!uiStore.getState().mixerOpen)
     });
 
     // Render the initial state: the store subscription only forwards changes,
@@ -281,6 +293,7 @@ export default class PlayerPresenter {
     this.#sizeObserver?.disconnect();
     this.#unsubscribeMarkersChanged?.();
     this.#unsubscribePlaybackStore?.();
+    this.#unsubscribeUiStore?.();
     this.#controlBar?.destroy();
     this.#$container?.remove();
   }

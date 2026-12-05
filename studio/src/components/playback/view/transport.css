@@ -40,7 +40,8 @@
   gap: 2px;
 }
 
-.transport-group--markers {
+.transport-group--markers,
+.transport-group--mixer {
   padding-left: var(--space-3);
   border-left: 1px solid var(--border-subtle);
 }

@@ -12,6 +12,7 @@ export function createPlaybackButtons($parent) {
   let isLoopActive = false;
   let hasMarkers = false;
   let canLoop = false;
+  let mixerOpen = false;
 
   const $container = createElement('div', {
     className: 'transport-buttons',
@@ -137,6 +138,24 @@ export function createPlaybackButtons($parent) {
     parent: $markerGroup
   });
 
+  // The Mixer's drawer opens under the timeline (ADR 018 §3)
+  const $mixerGroup = createElement('div', {
+    className: 'transport-group transport-group--mixer',
+    attributes: { role: 'group', 'aria-label': LABEL.MIXER },
+    parent: $container
+  });
+
+  const $mixerBtn = createIconButton({
+    variant: 'ghost',
+    size: 'md',
+    iconSize: 'md',
+    icon: 'sliders2-vertical',
+    tooltip: LABEL.MIXER_HINT,
+    attrs: { 'aria-label': LABEL.MIXER, 'aria-pressed': 'false', 'aria-controls': 'mixer' },
+    onClick: handleClick(() => handlers.onMixerToggle?.()),
+    parent: $mixerGroup
+  });
+
   const updateMarkerButtons = () => {
     $prevMarkerBtn.disabled = !hasMarkers;
     $nextMarkerBtn.disabled = !hasMarkers;
@@ -187,6 +206,12 @@ export function createPlaybackButtons($parent) {
       if (state.isLoopActive !== undefined) {
         isLoopActive = state.isLoopActive;
         updateMarkerButtons();
+      }
+
+      if (state.mixerOpen !== undefined && state.mixerOpen !== mixerOpen) {
+        mixerOpen = state.mixerOpen;
+        $mixerBtn.classList.toggle('active', mixerOpen);
+        $mixerBtn.setAttribute('aria-pressed', String(mixerOpen));
       }
     },
 

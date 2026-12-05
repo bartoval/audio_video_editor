@@ -102,6 +102,53 @@ describe('createFader', () => {
     expect(fader.el.classList.contains('is-dragging')).toBe(false);
   });
 
+  it('stands up when vertical: dragging up raises the value', () => {
+    fader = createFader($input, { origin: 0, vertical: true });
+    Object.defineProperty(fader.el, 'clientHeight', { value: WIDTH });
+    const at = (type, clientY) => pointer(type, 0, { clientY });
+
+    expect(fader.el.classList.contains('fader--vertical')).toBe(true);
+    at('pointerdown', 150);
+    at('pointermove', 100);
+    expect($input.value).toBe('50');
+
+    at('pointermove', 180);
+    expect($input.value).toBe('-30');
+    at('pointerup', 180);
+  });
+
+  it('marks a standing fader and meters a level beside it, on its own axis', () => {
+    fader = createFader($input, {
+      vertical: true,
+      scale: [
+        { at: 0, label: '0' },
+        { at: -50, label: '−50' }
+      ],
+      channels: 2
+    });
+    const marks = [...fader.el.querySelectorAll('.fader__mark')];
+    const levels = [...fader.el.querySelectorAll('.fader__level')];
+
+    // Where the edge would be at that value: a share of the bar from its foot
+    expect(marks.map($mark => [$mark.textContent, $mark.style.getPropertyValue('--mark')])).toEqual(
+      [
+        ['0', '0.5'],
+        ['−50', '0.25']
+      ]
+    );
+    expect(levels).toHaveLength(2);
+
+    fader.level([50, null]);
+    expect(levels.map($level => $level.style.getPropertyValue('--level'))).toEqual(['0.75', '0']);
+    expect(levels.map($level => $level.classList.contains('is-idle'))).toEqual([false, true]);
+  });
+
+  it('lies down without marks or a meter', () => {
+    fader = createFader($input, { scale: [{ at: 0, label: '0' }], channels: 2 });
+
+    expect(fader.el.querySelector('.fader__scale, .fader__meter')).toBeNull();
+  });
+
   it('a press without a move changes nothing', () => {
     make({ origin: 0 });
     const onChange = vi.fn();

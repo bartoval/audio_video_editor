@@ -39,7 +39,8 @@ export function createControlBar($parent) {
     onFastForward: () => handlers.onFastForward?.(),
     onMarkerPrevious: () => handlers.onMarkerPrevious?.(),
     onMarkerNext: () => handlers.onMarkerNext?.(),
-    onLoopToggle: () => handlers.onLoopToggle?.()
+    onLoopToggle: () => handlers.onLoopToggle?.(),
+    onMixerToggle: () => handlers.onMixerToggle?.()
   });
 
   scrubber.bind({
@@ -95,6 +96,10 @@ export function createControlBar($parent) {
 
       if (state.isLoopActive !== undefined) {
         buttons.setState({ isLoopActive: state.isLoopActive });
+      }
+
+      if (state.mixerOpen !== undefined) {
+        buttons.setState({ mixerOpen: state.mixerOpen });
       }
     },
 

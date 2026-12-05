@@ -22,7 +22,16 @@ vi.mock('../../../../../project', async () => ({
       change();
       return { ok: true };
     }),
-    getProject: vi.fn(() => ({ rows: [{ id: 'row-a' }, { id: 'row-b' }], clips: {} }))
+    getProject: vi.fn(() => ({
+      rows: [{ id: 'row-a' }, { id: 'row-b' }],
+      clips: {},
+      buses: [
+        { id: 'vocals', name: 'Vocals', kind: 'bus' },
+        { id: 'reverb', name: 'Reverb', kind: 'return' },
+        { id: 'master', name: 'Master', kind: 'master' }
+      ]
+    })),
+    subscribe: vi.fn(() => () => {})
   },
   selectors: await vi.importActual('../../../../../project/selectors')
 }));
@@ -116,12 +125,20 @@ describe('Inspector', () => {
       });
 
       const $panel = /** @type {HTMLElement} */ (document.querySelector('.inspector-panel'));
+      const $header = $panel.querySelector('[data-ref="clipHeader"]');
+      expect($header.classList.contains('surface--clip-reflection')).toBe(true);
       expect($panel.style.getPropertyValue('--clip-hue')).toBe('var(--track-hue-2)');
       expect(
         document
           .querySelector('.inspector-waveform-container')
           .classList.contains('surface--tinted')
       ).toBe(true);
+
+      inspector.set({ getSelected: () => createMockZone({ rowId: 'row-a' }) });
+      expect($panel.style.getPropertyValue('--clip-hue')).toBe('var(--track-hue-1)');
+      inspector.set({ getSelected: () => null });
+      expect($header.classList.contains('surface--clip-reflection')).toBe(false);
+      expect($panel.style.getPropertyValue('--clip-hue')).toBe('');
     });
   });
 
@@ -395,6 +412,21 @@ describe('Inspector', () => {
       expect(canApply()).toBe(false);
     });
 
+    it('sends the clip to a bus from its To field, kept by Apply changes', () => {
+      const $to = document.querySelector('[data-ref="output"]');
+      // Buses and Master: a return is fed by sends, not by a clip's output
+      expect([...$to.options].map(option => option.textContent)).toEqual(['Vocals', 'Master']);
+      expect($to.value).toBe('master');
+
+      fireEvent.change($to, { target: { value: 'vocals' } });
+      expect(mockZone.preview).toHaveBeenCalledWith({ output: 'vocals' });
+      expect(document.querySelector('[data-changed="output"]').hidden).toBe(false);
+      expect(project.execute).not.toHaveBeenCalled();
+
+      apply();
+      expect(sent()).toEqual([{ type: 'clip.setOutput', clipId: 'clip-1', output: 'vocals' }]);
+    });
+
     it('drops the draft when closed: only Apply changes sends it to the project', () => {
       fireEvent.change(document.querySelector('[data-ref="pan"]'), { target: { value: '-50' } });
       inspector.close();
@@ -467,6 +499,10 @@ describe('Inspector', () => {
     it('compares Before and After: the clip as applied, then with the changes', () => {
       const tab = id => document.querySelector(`.inspector-hear [data-tab="${id}"]`);
       const $hearing = () => document.querySelector('[data-ref="hearing"]').textContent;
+      const $tabs = tab('before').closest('[role="tablist"]');
+      expect(document.getElementById($tabs.getAttribute('aria-describedby'))).toBe(
+        document.querySelector('[data-ref="hearing"]')
+      );
       // Nothing changed: the two sound the same
       expect(tab('before').disabled).toBe(true);
       expect($hearing()).toBe(LABEL.INSPECTOR_HEARING_CLIP);
@@ -701,16 +737,29 @@ describe('Inspector', () => {
         Array.from(document.querySelector('.inspector-effects').children).map(
           $host => $host.dataset.ref
         );
+      const path = () =>
+        Array.from(
+          document.querySelectorAll('.inspector-path [data-ref]'),
+          node => node.dataset.ref
+        );
       expect(order()).toEqual(['gate', 'eq', 'compressor', 'deesser']);
+      expect(path()).toEqual(['path-gate', 'path-eq', 'path-compressor', 'path-deesser']);
 
       slot('compressor').querySelector('[data-tab="beforeEq"]').click();
       expect(zone.preview).toHaveBeenLastCalledWith({
         compressor: { ...createCompressor(), ratio: 4, place: 'beforeEq' }
       });
       expect(order()).toEqual(['gate', 'compressor', 'eq', 'deesser']);
-
+      expect(path()).toEqual(['path-gate', 'path-compressor', 'path-eq', 'path-deesser']);
+      slot('compressor').querySelector('[data-ref="on"]').click();
+      expect(
+        document.querySelector('[data-ref="path-compressor"]').classList.contains('is-off')
+      ).toBe(true);
       document.querySelector('[data-ref="cancelBtn"]').click();
       expect(order()).toEqual(['gate', 'eq', 'compressor', 'deesser']);
+      expect(path()).toEqual(['path-gate', 'path-eq', 'path-compressor', 'path-deesser']);
+      inspector.set({ getSelected: () => null });
+      expect(document.querySelector('.inspector-path').hidden).toBe(true);
     });
 
     it('leaves the effects in place while a setting moves: a moved slot plays its reveal again', () => {

@@ -40,13 +40,13 @@ export function createEffectSlot($parent, options) {
   el.setAttribute('aria-label', title);
   el.innerHTML = `
     <div class="effect-slot__header">
+      <input type="checkbox" class="switch switch--lamp" data-ref="on" aria-label="${options.onLabel}"${options.onHint ? ` data-tooltip="${options.onHint}"` : ''}>
       <button type="button" class="effect-slot__toggle disclosure" data-ref="toggle" aria-controls="${id}-body">
-        ${disclosureChevron()}
         <span class="effect-slot__title">${title}</span>
         <span class="dot" data-ref="changed" role="img" aria-label="${LABEL.CHANGED}" hidden></span>
         <span class="effect-slot__summary" data-ref="summary"></span>
+        ${disclosureChevron()}
       </button>
-      <input type="checkbox" class="switch switch--lamp" data-ref="on" aria-label="${options.onLabel}"${options.onHint ? ` data-tooltip="${options.onHint}"` : ''}>
     </div>
     <div class="effect-slot__body reveal" id="${id}-body" data-ref="body"></div>
   `;
