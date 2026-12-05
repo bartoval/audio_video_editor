@@ -149,7 +149,6 @@ The same module, in a Worker with its own memory (`export.worker.js`): no `Offli
 The plan's binary form leaves room for each, without changing its records:
 
 - **Buses and sends:** a voice's output is a bus index; a send is its own record (source, bus, gain, pre or post).
-- **Automation:** a parameter command already carries a frame and a ramp; automation is a stream of such commands, or a points block in the plan.
 - **Latency compensation:** an insert record has a latency field; the mixer delays the parallel paths.
 - **A limiter** on the Master bus (ADR 018): gate, compressor and de-esser are built (ADR 024).
 

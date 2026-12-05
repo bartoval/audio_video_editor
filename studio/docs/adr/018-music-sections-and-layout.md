@@ -77,7 +77,7 @@ The rest of this ADR describes Production. Recording and MIDI come later, also i
 
 - A clip's lane opens under the clip and moves with it (the rows below move down, on request only); a bus has no row, so its lanes sit in a fixed area at the bottom of the timeline, on the same time scale. One lane per object at a time; its header picks the parameter.
 - A lane is opened from the **automate** mark next to a value in the Inspector (Advanced), or appears with its points after an edit in a range (ADR 017).
-- Click adds a point; dragging moves it (time and value, snapped to the grid, Shift for fine); a rectangle selects points; Delete removes them. Each drag is one command on release, one undo step, not through Apply: `clip.setAutomation` and `bus.setAutomation { id, param, points }`. The mixer plays the points as frame-stamped, ramped parameter commands (ADR 016 §4).
+- Click adds a point; dragging moves it (time and value, snapped to the grid, Shift for fine); a rectangle selects points; Delete removes them. Each drag is one command on release, one undo step, not through Apply: `clip.setAutomation { clipId, param, points }`, and later `bus.setAutomation`. The mixer reads the lanes itself (ADR 027).
 - Writing automation by moving a control while playing comes later.
 
 ### 4. Montage: transitions and loudness

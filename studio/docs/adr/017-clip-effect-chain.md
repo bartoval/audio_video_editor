@@ -86,15 +86,15 @@ As built (previews stay overrides on the mix, ADR 015 §3):
 ### 4. An effect on part of a clip: a range that writes automation
 
 - The range is the time selection (session state, `uiStore`), drawn on the timeline or on the Inspector's strip.
-- With **Range** chosen, an edit writes points on that parameter instead of its value: the value outside, the new value inside, short ramps at the edges (20 ms for numbers; switching an effect on or off is a 30 ms dry/wet crossfade). The points are in clip seconds, so they move with the clip (the automation shape of ADR 015: a number or `{ points: [[time, value], ...] }`).
-- One command, one undo step: `clip.setInRange { clipId, range: { start, end }, fields }`.
+- With **Range** chosen, an edit writes points on that parameter instead of its value: the curve as it was outside, the new value inside, ramps of 20 ms outside the range's edges (a switch steps at them: the mixer crossfades over 30 ms). The points are offsets from the clip's value, in seconds of the library audio, so they stay on the same sound (ADR 027).
+- One command, one undo step: `clip.setInRange { clipId, range: { start, end }, fields?, offsets? }` (ADR 027).
 - A value with range points carries a range mark in iris (the selection's colour); the strip shows its bands.
 - Spectral repair later is the same idea with a frequency extent on the range.
 
 ## Consequences
 
 - The Inspector grows by sections that are always present; nothing appears or disappears.
-- The mixer (ADR 016) needs: the dynamics inserts, two synced voices per compared clip, a loudness meter (module code, ADR 016 §4), automation as frame-stamped parameter commands, dry/wet crossfades.
+- The mixer (ADR 016) needs: the dynamics inserts, two synced voices per compared clip, a loudness meter (module code, ADR 016 §4), automation lanes it reads itself (ADR 027), dry/wet crossfades.
 - The agent can try a change (preview) and compare it before committing, through the same calls.
 
 ## Alternatives considered

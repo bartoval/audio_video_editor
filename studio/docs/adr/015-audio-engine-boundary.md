@@ -55,7 +55,7 @@ A pure selector, `mix(project)` (in `project/`, next to the selectors), turns th
 - **The project keeps `clip.eq`** (ADR 014); the selector maps it to `inserts: [{ id: 'eq', type: 'eq', params: clip.eq }]`. Effects are project fields; inserts are how the engine sees them.
 - **`offset` and `duration`** are seconds of the audio the source plays. An unstretched clip shares the whole library file as its source (`region: null`): `offset` is the region's start, `duration` its length. A stretched or pitched clip plays its render of the region (`region` set, keyed by `renderId`, ADR 008): `offset` is 0 and `duration` is the stretched length.
 - The selector keeps the identity of what did not change (a clip's mix entry is memoized on the clip object), so the engine diffs by reference.
-- **It grows without changing shape.** A new effect is a new `type` in `inserts`. A bus is a new entry in `buses`, and a clip or bus goes to it by `output`. Sends are an optional `sends: [{ bus, gain, pre }]` on clips and buses (`pre`: before the fader). Automation: any numeric parameter can be a number or `{ points: [[time, value], ...] }`; a clip's points are in seconds from the clip's start (they move with it), a bus's in timeline seconds. Latency compensation is the engine's business and needs no field.
+- **It grows without changing shape.** A new effect is a new `type` in `inserts`. A bus is a new entry in `buses`, and a clip or bus goes to it by `output`. Sends are an optional `sends: [{ bus, gain, pre }]` on clips and buses (`pre`: before the fader). Automation: a clip's `automation` holds lanes by parameter, offsets from its values, in seconds from the clip's start (the project keeps them in seconds of the library audio, ADR 027); a bus's will be in timeline seconds. Latency compensation is the engine's business and needs no field.
 
 ### 2. The engine interface
 
@@ -111,7 +111,7 @@ None of these changes a caller:
 - **DSP in WASM:** dynamics (compressor, limiter, gate, de-esser) and meters (LUFS, true peak), the same in every browser, as new insert types and tap kinds.
 - **Our own resampler**, so sources at other rates sound the same in every browser.
 - **Buses and sends:** new `buses` entries and `output` or `sends` values.
-- **Automation:** points on a parameter, scheduled with `AudioParam` curves or read by the worklet.
+- **Automation:** lanes the mixer reads itself (ADR 027).
 - **Latency compensation:** each insert reports its latency; the engine delays the parallel paths.
 
 ## Plan
