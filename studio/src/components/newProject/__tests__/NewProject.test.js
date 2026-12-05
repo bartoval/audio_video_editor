@@ -63,6 +63,11 @@ describe('openNewProject', () => {
 
   const createButton = () => dialog.footer.querySelector('.button--primary');
 
+  it('opens wide, so the three kinds sit side by side with room for their hints', () => {
+    dialog = openNewProject();
+    expect(dialog.el.classList.contains('dialog--lg')).toBe(true);
+  });
+
   it('creates nothing until a kind is chosen, then makes the project with it', async () => {
     dialog = openNewProject();
     expect(createButton().disabled).toBe(true);

@@ -1,0 +1,11 @@
+/* Grab: a handle answers to at least --grab-min around its centre, whatever it shows, so a thin
+   grip is found without aiming. It takes the handle's ::after; the handle is positioned. */
+.grab::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, var(--grab-min));
+  height: max(100%, var(--grab-min));
+  translate: -50% -50%;
+}

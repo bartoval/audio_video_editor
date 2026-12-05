@@ -18,6 +18,14 @@ describe('createPlaybackButtons', () => {
     document.body.innerHTML = '';
   });
 
+  it('names its two groups of controls', () => {
+    const groups = [...document.querySelectorAll('[role="group"]')];
+    expect(groups.map($group => $group.getAttribute('aria-label'))).toEqual([
+      LABEL.PLAYBACK_CONTROLS,
+      LABEL.MARKER_NAVIGATION
+    ]);
+  });
+
   it('plays and pauses with one button, the design system play', () => {
     expect(document.querySelectorAll('.button--play')).toHaveLength(1);
 

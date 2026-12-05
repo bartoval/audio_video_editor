@@ -82,7 +82,7 @@ async function clipWithTool(page, tool) {
 
 const DESKTOP = { width: 1440, height: 900 };
 const LAPTOP = { width: 1280, height: 720 };
-// Under 1100px the library wraps below the video
+// A narrow window: the side column keeps its width, the timeline takes what is left
 const NARROW = { width: 1000, height: 900 };
 
 const scenarios = [

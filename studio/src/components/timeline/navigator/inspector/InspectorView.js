@@ -1,12 +1,14 @@
 // @ts-check
 
-import { View } from '../../../../lib';
+import { View, formatTenths } from '../../../../lib';
 import { effect } from '../../../../lib/signal';
 import {
+  bindDisclosure,
   createFader,
   createMeter,
   createTabs,
   createWaveform,
+  disclosureChevron,
   icon,
   setIcon
 } from '../../../../ui';
@@ -80,8 +82,7 @@ const summarizeFades = ({ fadeIn, fadeOut, fadeInCurve, fadeOutCurve }) => {
  * A loudness as shown, its unit in the row's name: "−14.2"; a dash while nothing is measured
  * @param {number | null} lufs
  */
-const formatLufs = lufs =>
-  lufs === null || !Number.isFinite(lufs) ? '–' : lufs.toFixed(1).replace('-', '−');
+const formatLufs = lufs => (lufs === null || !Number.isFinite(lufs) ? '–' : formatTenths(lufs));
 
 /**
  * A dot after a setting's name while its value is not the project's: a change not applied yet
@@ -143,26 +144,35 @@ const template = () => `
     </div>
     <div class="inspector-body">
       <div class="inspector-strip">
-        <button type="button" data-ref="playBtn" data-action="play" class="button button--primary button--icon button--play" disabled aria-label="${LABEL.PLAY_PREVIEW}">
+        <button type="button" data-ref="playBtn" data-action="play" class="button button--primary button--toned button--icon button--play" disabled aria-label="${LABEL.PLAY_PREVIEW}">
           ${icon('play-fill')}
         </button>
         <div data-ref="waveformContainer" class="inspector-waveform-container surface surface--well surface--tinted"></div>
       </div>
-      <!-- In the order the sound goes through: the clip, its effects, where it goes -->
+      <!-- The clip and where it goes, at hand; then its effects, in the order the sound goes through -->
       <section class="inspector-section inspector-section--clip surface surface--card" aria-labelledby="inspector-clip-heading">
         <h2 class="inspector-heading" id="inspector-clip-heading">${LABEL.INSPECTOR_CLIP}</h2>
         ${faderRow(CLIP_FIELDS.pitch)}
         ${faderRow(CLIP_FIELDS.speed)}
         ${faderRow(CLIP_FIELDS.gain)}
         <!-- Closed, the fades read as one line; open, each has its length and curve -->
-        <button type="button" class="setting inspector-fades-toggle" data-ref="fadesToggle" data-action="fades" aria-expanded="false" aria-controls="inspector-fades" disabled>
+        <button type="button" class="setting inspector-fades-toggle disclosure" data-ref="fadesToggle" aria-controls="inspector-fades" disabled>
           <span class="setting__label">${LABEL.FADES}${changedDot('fades')}</span>
           <span class="inspector-fades-summary" data-ref="fadesSummary"></span>
-          <span class="inspector-fades-chevron">${icon('chevron-right')}</span>
+          <span class="inspector-fades-chevron">${disclosureChevron()}</span>
         </button>
         <div class="inspector-fades reveal" id="inspector-fades" data-ref="fades" hidden>
           ${fadeRow('fadeIn', LABEL.FADE_IN)}
           ${fadeRow('fadeOut', LABEL.FADE_OUT)}
+        </div>
+      </section>
+      <section class="inspector-section inspector-section--output surface surface--card" aria-labelledby="inspector-output-heading">
+        <h2 class="inspector-heading" id="inspector-output-heading">${LABEL.INSPECTOR_OUTPUT}</h2>
+        ${faderRow(CLIP_FIELDS.pan)}
+        <div class="setting">
+          <span class="setting__label" data-tooltip="${LABEL.LEVEL_HINT}">${LABEL.LEVEL}<span class="inspector-unit">${LABEL.LEVEL_UNIT}</span></span>
+          <div class="inspector-level" data-ref="level"></div>
+          <span data-ref="levelValue" class="setting__value"></span>
         </div>
       </section>
       <section class="inspector-section inspector-section--effects surface surface--card" aria-labelledby="inspector-effects-heading">
@@ -176,15 +186,6 @@ const template = () => `
           <div data-ref="eq"></div>
           <div data-ref="compressor"></div>
           <div data-ref="deesser"></div>
-        </div>
-      </section>
-      <section class="inspector-section inspector-section--output surface surface--card" aria-labelledby="inspector-output-heading">
-        <h2 class="inspector-heading" id="inspector-output-heading">${LABEL.INSPECTOR_OUTPUT}</h2>
-        ${faderRow(CLIP_FIELDS.pan)}
-        <div class="setting">
-          <span class="setting__label" data-tooltip="${LABEL.LEVEL_HINT}">${LABEL.LEVEL}<span class="inspector-unit">${LABEL.LEVEL_UNIT}</span></span>
-          <div class="inspector-level" data-ref="level"></div>
-          <span data-ref="levelValue" class="setting__value"></span>
         </div>
       </section>
     </div>
@@ -278,7 +279,9 @@ export default class InspectorView extends View {
       onSelect: side => this.#options.onHear(/** @type {'before' | 'after'} */ (side))
     });
     this.#ref('hear').replaceWith(hear.el);
-    this.#parts.push(...faders, waveform, hear);
+    // Opening the fades changes nothing of the clip: it is the view's own
+    const fades = bindDisclosure(this.#ref('fadesToggle'), this.#ref('fades'));
+    this.#parts.push(...faders, waveform, hear, fades);
 
     const $fadeInputs = /** @type {HTMLInputElement[]} */ (
       Array.from(this.#$panel.querySelectorAll('[data-fade]'))
@@ -386,8 +389,11 @@ export default class InspectorView extends View {
       effect(() => {
         const $eq = this.#ref('eq');
         const $compressor = this.#ref('compressor');
-        if (state.compressorPlace.get() === 'beforeEq') $eq.before($compressor);
-        else $eq.after($compressor);
+        const before = state.compressorPlace.get() === 'beforeEq';
+        // Moved only when its place changes: a browser takes a node out and back even where it
+        // is, and the slot would play its reveal again on every change of the draft
+        if (before && $compressor.nextElementSibling !== $eq) $eq.before($compressor);
+        else if (!before && $eq.nextElementSibling !== $compressor) $eq.after($compressor);
       })
     );
 
@@ -417,9 +423,10 @@ export default class InspectorView extends View {
     const $value = this.#ref(`${field.name}Value`);
     const fader = createFader($input, { origin: field.origin, $value, parse: field.parse });
     const show = (/** @type {number} */ value) => ($value.textContent = field.format(value));
+    // A live value comes back through the clip as shown; the others show it here until let go
     const onInput = () => {
-      show(Number($input.value));
       if (field.live) onField(field.name, Number($input.value));
+      else show(Number($input.value));
     };
     const onCommit = () => onField(field.name, Number($input.value));
     $input.addEventListener('input', onInput);
@@ -453,7 +460,6 @@ export default class InspectorView extends View {
     if (action === 'play') this.#options.onPlay();
     else if (action === 'apply') this.#options.onApply();
     else if (action === 'cancel') this.#options.onCancel();
-    else if (action === 'fades') this.#toggleFades();
   };
 
   /**
@@ -472,14 +478,6 @@ export default class InspectorView extends View {
       this.#options.onMatch(/** @type {HTMLInputElement} */ ($field).checked);
     }
   };
-
-  /** Opening the fades changes nothing of the clip: it is the view's own */
-  #toggleFades() {
-    const $toggle = this.#ref('fadesToggle');
-    const open = $toggle.getAttribute('aria-expanded') !== 'true';
-    $toggle.setAttribute('aria-expanded', String(open));
-    this.#ref('fades').hidden = !open;
-  }
 
   /** @param {string} ref */
   #ref(ref) {

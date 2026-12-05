@@ -34,6 +34,7 @@ export default class Navigator {
   /** @type {ReturnType<typeof createNavigatorView>} */
   #view;
   #unsubscribeAddTracks = null;
+  #unsubscribePlaceStems = null;
   #unsubscribeRemoveTrack = null;
   #unsubscribeMarkerPrevious = null;
   #unsubscribeMarkerNext = null;
@@ -42,6 +43,8 @@ export default class Navigator {
   /** @type {ClipToolbarPresenter | null} */
   #clipToolbar = null;
   #cleanupShortcuts = null;
+  /** @type {ResizeObserver | null} */
+  #sizeObserver = null;
 
   /**
    * @param {HTMLElement} $parent
@@ -70,6 +73,9 @@ export default class Navigator {
 
   /** @param {{ nav: HTMLElement, timeline: HTMLElement }} area */
   #createLanes({ nav, timeline }) {
+    // The lanes follow their own width, whatever room the layout gives them
+    this.#sizeObserver = new ResizeObserver(() => this.resize());
+    this.#sizeObserver.observe(nav);
     this.#timeTooltip = new TimeTooltip();
     this.thumbs = new Thumbs(nav);
 
@@ -104,7 +110,10 @@ export default class Navigator {
         PlaybackController.moveFromNavigator(time);
       },
       // The project's markers changed (a command, undo, a load)
-      onChange: () => this.#updateLoopIfActive(),
+      onChange: () => {
+        this.#updateLoopIfActive();
+        this.minimap?.renderMarkers(this.markers.getMarkers());
+      },
       onSelect: marker => {
         PlaybackController.moveFromNavigator(marker.time);
       }
@@ -134,17 +143,14 @@ export default class Navigator {
     this.minimap = new Minimap(this.#view.minimap, {
       // A click on the minimap: the playhead goes there, in the middle of the view
       onNavigate: time => {
-        const posX = getPosXFromTime(time);
-        this.ruler.moveTo(posX, false);
-        this.scrollTo(getTimeFromPosX(Math.max(0, posX - this.ruler.getRange().width / 2)));
-        PlaybackController.moveFromNavigator(time);
-        PlaybackController.pause();
+        const middle = getTimeFromPosX(this.ruler.getRange().width / 2);
+        this.#moveInView(time, Math.max(0, time - middle));
       },
-      // Dragging the minimap moves the view only: moving the playhead along with it made the
-      // view jump (the ruler keeps the playhead where it is on screen, e.g. at the far right)
-      onScroll: time => {
-        this.scrollTo(time);
-        PlaybackController.pause();
+      // Dragging the minimap carries the playhead with the view, at its place on screen (the
+      // middle, if it was out of sight): the next seek goes on from where the view is
+      onScroll: viewStart => {
+        const place = getTimeFromPosX(this.ruler.getPlayheadPlace());
+        this.#moveInView(Math.min(viewStart + place, this.#duration), viewStart);
       },
       onZoom: ({ startTime, endTime, visibleDuration, resizeEdge }) => {
         this.#handleMinimapZoom(startTime, endTime, visibleDuration, resizeEdge);
@@ -164,6 +170,9 @@ export default class Navigator {
     });
     this.#unsubscribeAddTracks = EventService.on(EVENT.TIMELINE_ADD_TRACKS, tracks =>
       this.addTracksToTimeline(tracks)
+    );
+    this.#unsubscribePlaceStems = EventService.on(EVENT.TIMELINE_PLACE_STEMS, ({ of, stems }) =>
+      this.tracks.placeStems(of, stems)
     );
     this.#unsubscribeRemoveTrack = EventService.on(EVENT.LIBRARY_REMOVED, payload => {
       const id = payload?.id;
@@ -254,9 +263,9 @@ export default class Navigator {
     return true;
   }
 
-  /** Handle window resize */
+  /** The lanes changed width: the ruler's playhead keeps its place */
   resize() {
-    this.ruler.resize();
+    this.ruler?.resize();
   }
 
   updateDuration(newDuration) {
@@ -310,8 +319,10 @@ export default class Navigator {
   }
 
   destroy() {
+    this.#sizeObserver?.disconnect();
     this.#cleanupShortcuts?.();
     this.#unsubscribeAddTracks?.();
+    this.#unsubscribePlaceStems?.();
     this.#unsubscribeRemoveTrack?.();
     this.#unsubscribeMarkerPrevious?.();
     this.#unsubscribeMarkerNext?.();
@@ -339,8 +350,9 @@ export default class Navigator {
     this.#applyScale(() => scaleManager.zoomByDelta(ZOOM_STEP_PX));
   }
 
-  /** Whole timeline in view */
+  /** Whole timeline in view, ending after its last clip again (edits only lengthen it) */
   zoomToFit() {
+    Mediator.fitTimelineToClips();
     this.#applyScale(() => scaleManager.setScale(scaleManager.getLimits().max));
   }
 
@@ -377,6 +389,19 @@ export default class Navigator {
    * Zoom from the minimap handles (or Alt/Shift + wheel on it): the dragged edge moves, the
    * other stays where it was. Only the view scrolls; the playhead keeps its time.
    */
+  /**
+   * The playhead to a time and the view to start at another; playback pauses there
+   * @param {number} time
+   * @param {number} viewStart
+   */
+  #moveInView(time, viewStart) {
+    this.scrollTo(viewStart);
+    this.ruler.moveTo(getPosXFromTime(time), false);
+    this.#updateMinimap();
+    PlaybackController.moveFromNavigator(time);
+    PlaybackController.pause();
+  }
+
   #handleMinimapZoom(startTime, endTime, visibleDuration, resizeEdge) {
     const viewWidth = this.ruler.getRange().width;
     const playheadTime = getTimeFromPosX(this.ruler.getAbsolutePosX());

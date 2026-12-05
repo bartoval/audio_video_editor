@@ -5,6 +5,7 @@ import { eqResponse } from '../../../../lib/audio/eq';
 import { EQ_LIMITS, hasGain, hasQ } from '../../../../project/eq';
 import { LABEL } from '../../../../config/constants';
 import { startDrag } from '../../../../ui';
+import { formatHz } from '../../../../lib/utils/format';
 
 /**
  * @typedef {import('../../../../project/eq').Eq} Eq
@@ -53,9 +54,6 @@ const DRAG_THRESHOLD = 3;
 const WHEEL_Q = 1.1;
 /** Wheel steps closer than this are one change */
 const WHEEL_COMMIT_MS = 400;
-
-/** @param {number} hz */
-const formatHz = hz => (hz >= 1000 ? `${Math.round(hz / 100) / 10} kHz` : `${Math.round(hz)} Hz`);
 
 /** @param {EqBand} band */
 const bandLabel = band =>

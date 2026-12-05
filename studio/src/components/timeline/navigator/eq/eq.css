@@ -1,4 +1,9 @@
-/* The clip's EQ in the Inspector (ADR 014), in its effect slot (ADR 017) */
+/* The clip's EQ in the Inspector (ADR 014), in its effect slot (ADR 017). Its curve, points and
+   spectrum are drawn in --eq-color: its own colour, as its lamp; grey while bypassed */
+.eq {
+  --eq-color: var(--fn-eq);
+}
+
 .eq__actions {
   display: flex;
   justify-content: flex-end;
@@ -27,7 +32,7 @@
 }
 
 .eq__field-label {
-  color: var(--text-faint);
+  color: var(--setting-label-color, var(--text-subtle));
   font-size: var(--font-size-1);
 }
 
@@ -64,19 +69,19 @@
 }
 
 .eq__spectrum {
-  fill: var(--accent-soft);
+  fill: color-mix(in srgb, var(--eq-color) 16%, transparent);
   stroke: none;
 }
 
 .eq__curve {
   fill: none;
-  stroke: var(--accent-default);
+  stroke: var(--eq-color);
   stroke-width: 2;
 }
 
 .eq__point {
   fill: var(--surface-panel);
-  stroke: var(--accent-text);
+  stroke: var(--eq-color);
   stroke-width: 2;
   cursor: grab;
 }
@@ -84,11 +89,11 @@
 .eq__point:focus-visible {
   outline: none;
   stroke-width: 3;
-  fill: var(--accent-soft);
+  fill: color-mix(in srgb, var(--eq-color) 16%, transparent);
 }
 
 .eq__point.is-selected {
-  fill: var(--accent-default);
+  fill: var(--eq-color);
   stroke: var(--text-default);
 }
 
@@ -98,10 +103,11 @@
 }
 
 .eq.is-disabled .eq__graph {
-  opacity: 0.5;
+  opacity: var(--state-disabled);
   pointer-events: none;
 }
 
-.eq__graph.is-bypassed .eq__curve {
-  stroke: var(--text-faint);
+/* Bypassed: the shape stays to set, grey (its slot fades it) */
+.eq__graph.is-bypassed {
+  --eq-color: var(--text-faint);
 }

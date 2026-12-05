@@ -19,11 +19,6 @@ export function createToolbar($parent) {
             <span class="library-toolbar__label">${LABEL.LIBRARY_FOLDER}</span>
           </button>
         </div>
-        <div class="split split--gap-sm">
-          <button class="button button--primary library-add-to-timeline" disabled data-tooltip="${LABEL.LIBRARY_ADD_TO_TIMELINE}">
-            ${icon('plus-circle')}${LABEL.LIBRARY_TIMELINE}
-          </button>
-        </div>
       </div>
       <div class="split split--gap-sm">
         <div class="field split__fill">
@@ -43,7 +38,6 @@ export function createToolbar($parent) {
     parent: $parent
   });
 
-  const $addBtn = $el.querySelector('.library-add-to-timeline');
   const $sortDirBtn = $el.querySelector('.library-sort-dir');
 
   $el
@@ -52,7 +46,6 @@ export function createToolbar($parent) {
   $el
     .querySelector('.library-import-folder')
     .addEventListener('click', () => handlers.onImportFolder?.());
-  $addBtn.addEventListener('click', () => handlers.onAddToTimeline?.());
   $el
     .querySelector('.library-search')
     .addEventListener('input', event => handlers.onSearch?.(event.target.value));
@@ -65,15 +58,6 @@ export function createToolbar($parent) {
     el: $el,
     bind(newHandlers) {
       handlers = newHandlers;
-    },
-
-    updateState({ selectedCount }) {
-      $addBtn.disabled = selectedCount === 0;
-
-      $addBtn.innerHTML =
-        selectedCount > 0
-          ? `${icon('plus-circle')}${LABEL.LIBRARY_ADD} (${selectedCount})`
-          : `${icon('plus-circle')}${LABEL.LIBRARY_ADD_TO_TIMELINE}`;
     },
 
     updateSortDir(isDesc) {

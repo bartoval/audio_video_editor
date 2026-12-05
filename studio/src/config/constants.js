@@ -66,9 +66,9 @@ export const SNAP = {
 
 /** Event names for EventService */
 export const EVENT = {
-  VIDEO_RESIZED: 'video:resized',
-  LAYOUT_RESIZE: 'layout:resize',
   TIMELINE_ADD_TRACKS: 'timeline:addTracks',
+  /** A song's stems were made: { of: audio id, stems: [{ id, label, duration }] } */
+  TIMELINE_PLACE_STEMS: 'timeline:placeStems',
   /** A clip's audio was rendered again (stretch, pitch): { clip } */
   CLIP_AUDIO_CHANGED: 'clip:audioChanged',
   LIBRARY_REMOVED: 'library:removed',
@@ -76,9 +76,9 @@ export const EVENT = {
   LIBRARY_CHANGED: 'library:changed',
   /** A project was deleted outside the header: its list reloads */
   PROJECTS_CHANGED: 'projects:changed',
-  /** Side panel tab chosen by the user: { tab: 'library' | 'inspector' } */
-  SIDE_PANEL_TAB: 'sidePanel:tab',
-  /** Inspector opened or closed (tab, shortcut, toolbar): { isOpen: boolean } */
+  /** The side panel section the user opened (the other closes): { section: 'library' | 'inspector' } */
+  SIDE_PANEL_SECTION: 'sidePanel:section',
+  /** Inspector opened or closed (its section, shortcut, a clip selected): { isOpen: boolean } */
   INSPECTOR_VISIBILITY: 'inspector:visibility',
   MARKER_PREVIOUS: 'marker:previous',
   MARKER_NEXT: 'marker:next',
@@ -143,8 +143,8 @@ export const LABEL = {
   IMPORT_VIDEO: 'Import Video',
   CHANGE_VIDEO: 'Change Video',
   DELETE_VIDEO: 'Delete Video',
+  RESIZE_SIDE_COLUMN: 'Resize the library and Inspector column',
   VIDEO_OPTIONS: 'Video options',
-  RESIZE_VIDEO: 'Resize video',
   CONFIRM: 'Confirm',
   VIDEO_MISSING: 'The video file is no longer on this device. Import it again.',
   PROJECT_MISSING: 'This project is not on this device.',
@@ -158,13 +158,18 @@ export const LABEL = {
   LIBRARY_INFO: 'Track info',
   LIBRARY_ADD_TO_TIMELINE: 'Add to timeline',
   LIBRARY_DELETE: 'Delete',
-  LIBRARY_DELETE_SELECTED: 'Delete {count} selected',
+  LIBRARY_DELETE_SELECTED: 'Delete selected',
+  LIBRARY_ADD: 'Add',
+  LIBRARY_STEMS: 'Stems',
+  LIBRARY_STEMS_COUNT: (/** @type {number} */ count) => `${count} stems`,
+  LIBRARY_SELECTED: (/** @type {number} */ count, /** @type {number} */ total) =>
+    `${count} of ${total} selected`,
   DOWNLOAD_WAV: 'Download WAV',
   SEPARATE_STEMS: 'Separate stems',
   CANCEL_STEMS: 'Cancel separation',
   STEMS_RUNNING: 'Separating stems',
   STEM_NAMES: { drums: 'Drums', bass: 'Bass', other: 'Other', vocals: 'Vocals' },
-  STEMS_ADDED: 'Stems added to the library',
+  STEMS_ADDED: 'Stems on the timeline',
   STEMS_UNAVAILABLE:
     'Stem separation needs WebGPU (in Chrome on Linux: chrome://flags, Vulkan) or the local server running.',
   STEMS_MODEL_TITLE: 'Download the stems model',
@@ -256,9 +261,6 @@ export const LABEL = {
   LIBRARY_DROP_HINT: 'or click to browse',
   LIBRARY_TRACK: 'track',
   LIBRARY_TRACKS: 'tracks',
-  LIBRARY_SELECTED: 'selected',
-  LIBRARY_ADD: 'Add',
-  LIBRARY_TIMELINE: 'Timeline',
   TRACK_INFO: 'Track Info',
   TRACK_NAME: 'Name',
   TRACK_FORMAT: 'Format',
@@ -372,8 +374,8 @@ export const LABEL = {
   INSPECTOR_BEFORE_HINT: 'The clip as applied. Switch while it plays to compare',
   INSPECTOR_AFTER_HINT: 'The clip with your changes, not applied yet',
   /** Match loudness (ADR 017 §3), under its switch: which version is turned down, "Before −3.3 dB" */
-  INSPECTOR_MATCH: (/** @type {'before' | 'after'} */ version, /** @type {number} */ db) =>
-    `${version === 'before' ? 'Before' : 'After'} ${db.toFixed(1).replace('-', '−')} dB`,
+  INSPECTOR_MATCH: (/** @type {'before' | 'after'} */ version, /** @type {string} */ db) =>
+    `${version === 'before' ? 'Before' : 'After'} ${db}`,
   INSPECTOR_MATCH_SAME: 'Already equal',
   INSPECTOR_MATCH_PENDING: 'Measuring…',
   INSPECTOR_MATCH_SILENT: 'Too quiet',
@@ -426,11 +428,9 @@ export const LABEL = {
   LOOP_MARKERS: 'Loop between markers',
   LOOP_MARKERS_HINT: 'Loop between markers (L)',
   CLIP_MUTED: (/** @type {string} */ name) => `${name} (muted)`,
-  SIDE_PANEL: 'Side panel',
-  TAB_LIBRARY: 'Library',
-  TAB_INSPECTOR: 'Inspector',
-  TAB_ASSISTANT: 'Assistant',
-  SOON: 'Soon',
+  SECTION_LIBRARY: 'Library',
+  SECTION_INSPECTOR: 'Inspector',
+  STEMS_PROGRESS: 'Separating stems',
   TOOL_CUT: 'Cut',
   TOOL_SPLIT: 'Split',
   TOOL_DUPLICATE: 'Duplicate',

@@ -5,7 +5,7 @@ import * as WaveformPeaks from './WaveformPeaks';
 import * as VideoThumbs from './VideoThumbs';
 import { wavHeader } from './TempWav';
 import { getUuid } from '../workspace';
-import { formatDuration } from '../../lib/utils/format';
+import { formatTime } from '../../lib/utils/format';
 import { PROJECT_RATE } from '../../lib/audio/engine';
 import { LABEL } from '../../config/constants';
 
@@ -284,7 +284,7 @@ export function importAudio(
         id,
         name: file.name.replace(/\.[^.]+$/, ''),
         duration: duration * 1000,
-        durationFormatted: formatDuration(duration),
+        durationFormatted: formatTime(duration, { decimals: 3 }),
         channels: files.channels,
         sampleRate: files.sourceRate,
         format: extension,

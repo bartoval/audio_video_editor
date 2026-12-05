@@ -151,6 +151,11 @@ export default class RulerController {
     return this.#scrubberView.getAbsolutePosX();
   }
 
+  /** The playhead's place in the view, px from its left; the middle when out of sight */
+  getPlayheadPlace() {
+    return this.#scrubberView.getPlace();
+  }
+
   showLoopRegion(startTime, endTime) {
     this.#rulerView.showLoopRegion(startTime, endTime);
   }

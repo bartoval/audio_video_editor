@@ -1,6 +1,7 @@
 // @ts-check
 
 import { computed } from '../../../../lib/signal';
+import { restingSlot } from '../../../../project/dynamics';
 import { DYNAMICS_SLOTS } from './dynamicsRows';
 import { createDynamicsSlotView } from './createDynamicsSlotView';
 
@@ -49,8 +50,8 @@ export default class DynamicsPresenter {
     const enabled = computed(() => clipId.get() !== null);
 
     this.#views = DYNAMICS_SLOTS.map(rows => {
-      const { type, create } = rows;
-      const fresh = () => ({ ...create(), on: false });
+      const { type } = rows;
+      const fresh = () => restingSlot(type);
       /** @type {AnySignal} */
       const slot = computed(() => slots.get()[type] ?? fresh());
       const changed = computed(() => {

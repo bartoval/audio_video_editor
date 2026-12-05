@@ -4,6 +4,8 @@ import * as EventService from '../../../../services/EventService';
 import { EVENT, LABEL, NOTIFY_TYPE } from '../../../../config/constants';
 import InspectorView from './InspectorView';
 import { project, selectors } from '../../../../project';
+import { createEq } from '../../../../project/eq';
+import { restingSlot } from '../../../../project/dynamics';
 import { clipHue } from '../../../../ui';
 import ClipPreview from './ClipPreview';
 import { EqPresenter } from '../eq';
@@ -15,7 +17,7 @@ import { CLIP_FIELDS } from './clipFields';
 import { playbackStore } from '../../../../store';
 import { audioRecord } from '../../../../services/local/LocalMedia';
 import { getUuid } from '../../../../services/workspace';
-import { formatDuration } from '../../../../lib';
+import { formatDb, formatTime } from '../../../../lib';
 
 /**
  * @typedef {import('../../../../project/model').Clip} Clip
@@ -34,7 +36,7 @@ const matchText = ({ state, down, db }) => {
   if (state === 'silent') return LABEL.INSPECTOR_MATCH_SILENT;
   if (state === 'failed') return LABEL.INSPECTOR_MATCH_FAILED;
   if (state !== 'ready') return '';
-  return down ? LABEL.INSPECTOR_MATCH(down, db) : LABEL.INSPECTOR_MATCH_SAME;
+  return down ? LABEL.INSPECTOR_MATCH(down, formatDb(db)) : LABEL.INSPECTOR_MATCH_SAME;
 };
 
 const FADE_FIELDS = ['fadeIn', 'fadeOut', 'fadeInCurve', 'fadeOutCurve'];
@@ -95,16 +97,28 @@ const draftCommands = ({ pitch, stretch, gain, pan, eq, gate, compressor, deesse
  */
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+/** What the Inspector shows for an effect the clip does not have: what it plays as nothing */
+const RESTING = {
+  eq: createEq,
+  gate: () => restingSlot('gate'),
+  compressor: () => restingSlot('compressor'),
+  deesser: () => restingSlot('deesser')
+};
+
+/** A setting as heard: an effect the clip does not have is its resting one */
+const heard = (/** @type {string} */ field, /** @type {unknown} */ value) =>
+  value ?? RESTING[/** @type {keyof typeof RESTING} */ (field)]?.() ?? value;
+
 /**
  * Which of the Inspector's settings the draft changes: a value not the project's. Moved and
- * brought back is no change.
+ * brought back is no change, nor an effect turned on and off again.
  * @param {Clip} clip - as the project has it
  * @param {Partial<Clip>} draft
  * @returns {Record<string, boolean>}
  */
 const changedFields = (clip, draft) => {
   const differs = (/** @type {keyof Clip} */ field) =>
-    field in draft && !same(draft[field], clip[field]);
+    field in draft && !same(heard(field, draft[field]), heard(field, clip[field]));
 
   return {
     pitch: differs('pitch'),
@@ -177,6 +191,8 @@ export default class InspectorPresenter {
   #masterLoudness = null;
   #frame = 0;
   #progress = signal(0);
+  /** @type {import('../../../../lib/signal').ReadonlySignal<number>} */
+  #heardAt;
   #preview = new ClipPreview({
     onTime: time => this.#progress.set(time),
     onEnd: () => this.#progress.set(0)
@@ -187,6 +203,19 @@ export default class InspectorPresenter {
   constructor($parent) {
     const clipId = computed(() => this.#clip.get()?.id ?? null);
     const shownSlots = computed(() => slotsOf(this.#shown.get()));
+    const timelinePlaying = fromStore(playbackStore, () => playbackStore.getState().isPlaying);
+    const timelineTime = fromStore(playbackStore, () => playbackStore.getState().time);
+    // Where the clip is heard, as the meters read it: the timeline's playhead in the clip while
+    // the timeline plays (0 outside it), else the preview's own place. Only shown: the preview
+    // and the player move on their own
+    this.#heardAt = computed(() => {
+      const clip = this.#clip.get();
+      if (this.#preview.playing.get() || !timelinePlaying.get() || !clip) {
+        return this.#progress.get();
+      }
+      const at = timelineTime.get() - clip.start;
+      return at >= 0 && at < selectors.clipDuration(clip) ? at : 0;
+    });
 
     this.#view = new InspectorView($parent, {
       state: {
@@ -203,7 +232,7 @@ export default class InspectorPresenter {
         matchText: this.#matchText,
         waveform: this.#waveform,
         audioVersion: this.#audioVersion,
-        progress: this.#progress,
+        progress: this.#heardAt,
         playing: this.#preview.playing,
         level: this.#level,
         compressorPlace: computed(() => shownSlots.get().compressor?.place ?? 'afterEq')
@@ -218,7 +247,6 @@ export default class InspectorPresenter {
       onMatch: match => this.#setMatch(match)
     });
 
-    const timelinePlaying = fromStore(playbackStore, () => playbackStore.getState().isPlaying);
     const playing = computed(() => this.#preview.playing.get() || timelinePlaying.get());
     this.#eq = new EqPresenter(this.#view.getEqContainer(), {
       clipId,
@@ -262,10 +290,10 @@ export default class InspectorPresenter {
         const shown = compare && compare.clipId === this.#clip.peek()?.id;
         this.#matchText.set(shown ? matchText(compare.loudness) : '');
       }),
-      EventService.on(EVENT.SIDE_PANEL_TAB, ({ tab }) => {
-        if (tab === 'inspector' && !this.#isOpen) {
+      EventService.on(EVENT.SIDE_PANEL_SECTION, ({ section }) => {
+        if (section === 'inspector' && !this.#isOpen) {
           this.open();
-        } else if (tab !== 'inspector' && this.#isOpen) {
+        } else if (section !== 'inspector' && this.#isOpen) {
           this.close();
         }
       })
@@ -296,9 +324,9 @@ export default class InspectorPresenter {
     return this.#isOpen;
   }
 
-  /** @param {{ getSelected?: () => any } | null} tracksContainer - the tracks, for their selection */
+  /** @param {{ getSelected: () => any } | null} tracksContainer - the tracks, for their selection */
   set(tracksContainer) {
-    const zone = tracksContainer?.getSelected?.() ?? null;
+    const zone = tracksContainer?.getSelected() ?? null;
 
     if (zone !== this.#zone) {
       // Another clip: the draft of this one is dropped, a band heard alone plays whole again
@@ -469,7 +497,7 @@ export default class InspectorPresenter {
     const clip = this.#clip.get();
     if (!clip) return null;
 
-    const part = `${formatDuration(clip.source.start)}–${formatDuration(clip.source.end)}`;
+    const part = `${formatTime(clip.source.start, { decimals: 3 })}–${formatTime(clip.source.end, { decimals: 3 })}`;
     const name = this.#fileNames.get().get(clip.audioId);
 
     return { name: clip.label, source: name ? `${name} · ${part}` : part };

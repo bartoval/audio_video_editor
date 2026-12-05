@@ -1,5 +1,6 @@
 /* Setting: one row of a panel, its name, its control and its value; the columns line up down
-   the panel. --setting-height is the row's least height (a control's, by default). */
+   the panel. --setting-height is the row's least height (a control's, by default);
+   --setting-label-color and --setting-value-color its text's colours. */
 .setting {
   display: grid;
   /* A little air either side of the control, so it does not run the whole card */
@@ -15,12 +16,12 @@
   align-items: center;
   gap: var(--space-1);
   margin: 0;
-  color: var(--text-subtle);
+  color: var(--setting-label-color, var(--text-subtle));
   font: var(--type-label);
 }
 
 .setting__value {
-  color: var(--text-default);
+  color: var(--setting-value-color, var(--text-default));
   font: var(--type-value);
   font-variant-numeric: tabular-nums;
   text-align: right;

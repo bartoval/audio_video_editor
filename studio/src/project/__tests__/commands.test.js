@@ -215,6 +215,65 @@ describe('project commands', () => {
       expect(project().rows.map(row => row.id)).toEqual(['row-1', 'row-2']);
     });
 
+    it("puts a song's stems in place of its clip, each as the clip was; one undo brings it back", () => {
+      const slots = {
+        gate: createGate(),
+        compressor: createCompressor(),
+        deesser: createDeesser()
+      };
+      run({ type: 'clip.setGate', clipId: 'clip', gate: slots.gate });
+      run({ type: 'clip.setPitch', clipId: 'clip', pitch: 2 });
+      const before = project();
+
+      const result = run({
+        type: 'clip.toStems',
+        clipId: 'clip',
+        stems: [
+          { audioId: 'vocals.wav', label: 'Song – Vocals' },
+          { audioId: 'drums.wav', label: 'Song – Drums' }
+        ],
+        ids: ['vocals', 'drums'],
+        rowIds: ['row-drums']
+      });
+
+      expect(result.ok).toBe(true);
+      expect(project().clips.clip).toBeUndefined();
+      expect(project().rows.map(row => row.id)).toEqual(['row-1', 'row-drums', 'row-2']);
+      const kept = {
+        start: 5,
+        source: { start: 10, end: 20 },
+        stretch: 1.5,
+        pitch: 2,
+        fadeIn: 1,
+        fadeOut: 2,
+        gate: slots.gate
+      };
+      expect(project().clips.vocals).toMatchObject({
+        ...kept,
+        rowId: 'row-1',
+        audioId: 'vocals.wav',
+        label: 'Song – Vocals'
+      });
+      expect(project().clips.drums).toMatchObject({
+        ...kept,
+        rowId: 'row-drums',
+        audioId: 'drums.wav',
+        label: 'Song – Drums'
+      });
+
+      store.undo();
+      expect(project()).toEqual(before);
+    });
+
+    it('refuses stems for a clip that is not there, or without stems', () => {
+      expect(
+        run({ type: 'clip.toStems', clipId: 'nope', stems: [{ audioId: 'a.wav' }] }).error
+      ).toMatch(/No clip/);
+      expect(run({ type: 'clip.toStems', clipId: 'clip', stems: [] }).error).toMatch(
+        /at least one/
+      );
+    });
+
     it('stretches a clip from its region and fits its fades to the new length', () => {
       run({ type: 'clip.setFades', clipId: 'clip', fadeIn: 3, fadeOut: 4 });
 

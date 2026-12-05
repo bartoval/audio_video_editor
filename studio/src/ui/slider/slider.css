@@ -105,7 +105,7 @@
 
 .slider:disabled {
   pointer-events: none;
-  opacity: 0.4;
+  opacity: var(--state-disabled);
 }
 
 .slider:disabled::-webkit-slider-thumb {
@@ -260,6 +260,19 @@
   filter: drop-shadow(0 0 6px color-mix(in srgb, var(--fader-color) 45%, transparent));
 }
 
+/* Bypassed (setBypassed): what it sets is not heard. The bar is empty, an outline, also in the
+   hand; it can still be set. What holds it fades it (--state-off), once. */
+.fader.is-bypassed .fader__fill {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-faint) 45%, transparent);
+  filter: none;
+}
+
+.fader.is-bypassed .fader__edge {
+  background: var(--text-faint);
+  box-shadow: none;
+}
+
 .fader__input:focus-visible ~ .fader__track {
   box-shadow:
     var(--glass-well-shadow),
@@ -282,7 +295,7 @@
 }
 
 .fader__input:disabled ~ * {
-  opacity: 0.4;
+  opacity: var(--state-disabled);
 }
 
 /* The shown value: click it to type one */

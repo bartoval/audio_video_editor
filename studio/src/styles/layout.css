@@ -29,9 +29,15 @@ body {
 /* ============================================================================
  * Studio Container
  * ============================================================================ */
+/* Every project the same: the side column (the video when there is one, then the library and
+   the Inspector) beside the timeline at full height with the transport bar over it, as in a
+   DAW. Dragging the gap between sizes the side column; panels fill the room they are given and
+   follow its size themselves. */
 .studio {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  /* The side column, the gap between (a splitter that sizes it), the timeline */
+  grid-template-columns: var(--side-column-width) var(--space-3) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100vh;
   min-height: 100vh;
   background: var(--surface-app-backdrop);
@@ -47,58 +53,28 @@ body {
 }
 
 /* ============================================================================
- * Studio Workspace (main content area)
+ * Studio Workspace: the side column, the video (Video projects) over the library and Inspector
  * ============================================================================ */
-.studio-workspace {
-  flex: 0 0 auto;
-  min-height: 0;
-  overflow: hidden;
-  display: flex;
-  padding-block: var(--space-3);
-  align-items: flex-start;
-  position: relative;
-  gap: var(--space-3);
-}
-
-/* ============================================================================
- * Studio Timeline: takes the height left under the workspace
- * ============================================================================ */
-.studio-timeline {
-  position: relative;
-  flex: 1 1 300px;
-  min-height: 200px;
-  padding-top: var(--space-2);
-}
-
-/* Video projects: the video takes the upper half, so the timeline rows are a little lower to
-   show two of them in full */
-.studio--video {
-  --row-track-size: 80px;
-}
-
-/* ============================================================================
- * Music projects (no video): the library/Inspector in a column on the left, the timeline
- * beside it at full height with the transport bar over it, as in a DAW
- * ============================================================================ */
-.studio--music {
-  display: grid;
-  grid-template-columns: var(--music-column-width) minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  column-gap: var(--space-3);
-}
-
-.studio--music .studio-header,
-.studio--music .studio-footer {
+.studio-header,
+.studio-footer {
   grid-column: 1 / -1;
 }
 
-.studio--music .studio-workspace {
+/* It does not clip: its panels' shadows reach past it; each panel keeps its own content in */
+.studio-workspace {
+  min-height: 0;
+  display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 0;
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+  position: relative;
 }
 
-.studio--music .studio-timeline {
+/* ============================================================================
+ * Studio Timeline: the transport bar, then the timeline taking the rest of the height
+ * ============================================================================ */
+.studio-timeline {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -106,24 +82,9 @@ body {
   padding-block: var(--space-3);
 }
 
-/* Under the transport bar, the timeline takes the rest of the height */
-.studio--music .studio-timeline > .timeline {
+.studio-timeline > .timeline {
   flex: 1;
   min-height: 0;
-}
-
-/* Narrow windows: the panels wrap. The selectors repeat the ones above so these win by order */
-@media only screen and (max-width: 1100px) {
-  .studio-workspace,
-  .studio--music .studio-workspace {
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-
-  .studio-timeline,
-  .studio--music .studio-timeline {
-    padding-bottom: var(--space-2);
-  }
 }
 
 /* ============================================================================

@@ -12,13 +12,7 @@ import { LibraryPlayback, LibraryUpload, LibraryActions } from './presenter';
 import { downloadAudio } from './presenter/downloadAudio';
 import { createItemRenderer } from './view';
 import { ERROR_CONTEXT, EVENT, LABEL } from '../../config/constants';
-import {
-  escapeHtml,
-  formatBitrate,
-  formatBytes,
-  formatDuration,
-  formatSampleRate
-} from '../../lib';
+import { escapeHtml, formatBitrate, formatBytes, formatTime, formatSampleRate } from '../../lib';
 import ErrorHandler from '../../services/ErrorHandler';
 import * as EventService from '../../services/EventService';
 import * as JobTrackerService from '../../services/JobTrackerService';
@@ -105,7 +99,7 @@ export default class LibraryPresenter {
       .load()
       .then(items => {
         this.#view.setItems(items);
-        this.#actions.updateToolbar();
+        this.#actions.updateSelection();
 
         if (items.length === 0) {
           this.#view.showEmptyState();
@@ -135,8 +129,8 @@ export default class LibraryPresenter {
       onItemClick: data => this.#handleItemClick(data),
       onPlay: data => this.#handlePlay(data),
       onSelectAll: () => this.#actions.handleSelectAll(),
-      onDeleteSelected: (ids, name) =>
-        ids ? this.#actions.confirmDeleteItem(ids[0], name) : this.#actions.handleDeleteSelected(),
+      onDeleteItem: (id, name) => this.#actions.confirmDeleteItem(id, name),
+      onDeleteSelected: () => this.#actions.handleDeleteSelected(),
       onAddToTimeline: () => this.#actions.handleAddToTimeline(),
       onDragStart: () => this.#actions.handleDragStart(),
       onDragEnd: () => this.#actions.handleDragEnd(),
@@ -147,6 +141,14 @@ export default class LibraryPresenter {
       onInfo: item => this.#showInfo(item),
       onDownload: (item, format) => this.#handleDownload(item, format),
       onGetStemsProgress: id => JobTrackerService.find('stems', id)?.progress ?? null,
+      onGetStemCount: id => this.#model.stemsOf(id).length,
+      onAreStemsOpen: id => this.#model.areStemsOpen(id),
+      onToggleStems: id => this.#view.setItems(this.#model.toggleStems(id)),
+      onSeparateStems: item => this.#handleStems(item),
+      onCancelStems: id => {
+        const job = JobTrackerService.find('stems', id);
+        if (job) JobTrackerService.cancel(job.jobId);
+      },
       onMiniPlayerPause: () => this.#playback.togglePlayPause(),
       onMiniPlayerGoTo: () => this.#playback.goToCurrentTrack(),
       onMiniPlayerSeek: time => this.#playback.seek(time)
@@ -192,7 +194,10 @@ export default class LibraryPresenter {
       ],
       [LABEL.TRACK_SAMPLE_RATE, item.sampleRate ? formatSampleRate(item.sampleRate) : '—'],
       [LABEL.TRACK_BITRATE, item.bitrate ? formatBitrate(item.bitrate) : '—'],
-      [LABEL.TRACK_DURATION, item.duration ? formatDuration(item.duration / 1000) : '—'],
+      [
+        LABEL.TRACK_DURATION,
+        item.duration ? formatTime(item.duration / 1000, { decimals: 3 }) : '—'
+      ],
       [LABEL.TRACK_SIZE, item.fileSize ? formatBytes(item.fileSize) : '—']
     ];
 
@@ -209,22 +214,9 @@ export default class LibraryPresenter {
     });
   }
 
-  /** @param {'original' | 'wav' | 'stems' | 'cancel-stems'} format */
+  /** @param {'original' | 'wav'} format */
   async #handleDownload(item, format = 'original') {
     if (!item?.id) {
-      return;
-    }
-
-    if (format === 'stems') {
-      this.#handleStems(item);
-
-      return;
-    }
-
-    if (format === 'cancel-stems') {
-      const job = JobTrackerService.find('stems', item.id);
-      if (job) JobTrackerService.cancel(job.jobId);
-
       return;
     }
 
@@ -268,11 +260,13 @@ export default class LibraryPresenter {
     const onProgress = progress => JobTrackerService.setProgress(jobId, progress);
 
     try {
-      await StemsService.separateAudio(item, {
+      const stems = await StemsService.separateAudio(item, {
         engine,
         signal: controller.signal,
         onProgress
       });
+      // On the timeline at once: in place of the song's clips, or on rows of their own
+      EventService.emitLocal(EVENT.TIMELINE_PLACE_STEMS, { of: item.id, stems });
       uiStore.actions.pushToast({ type: 'success', msg: `${LABEL.STEMS_ADDED}: ${filename}` });
       this.reload();
     } catch (error) {

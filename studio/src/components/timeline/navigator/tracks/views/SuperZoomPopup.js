@@ -4,7 +4,7 @@
  */
 
 import { View } from '../../../../../lib';
-import { formatDuration } from '../../../../../lib/utils/format';
+import { formatTime } from '../../../../../lib/utils/format';
 import { SUPERZOOM } from '../../../../../config/ui';
 import { createWaveform } from '../../../../../ui';
 
@@ -91,7 +91,7 @@ export default class SuperZoomPopup extends View {
     const cursorRatio = windowDuration > 0 ? (localTime - windowStart) / windowDuration : 0.5;
     this.#$cursor.style.left = `${cursorRatio * 100}%`;
 
-    this.#$timeLabel.textContent = formatDuration(centerTime);
+    this.#$timeLabel.textContent = formatTime(centerTime, { decimals: 3 });
     this.#$windowLabel.textContent = `±${halfWindow.toFixed(2)}s`;
 
     if (!this.#isVisible) {

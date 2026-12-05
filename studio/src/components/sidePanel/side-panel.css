@@ -1,18 +1,52 @@
 /* ============================================================================
- * Side panel: Library | Inspector | Assistant
+ * Side panel: the Library over the Inspector, one open at a time, under its head
  * ============================================================================ */
+/* No gap: a closing pane would take one with it at the end of its slide */
 .side-panel {
-  gap: var(--space-3);
+  gap: 0;
 }
 
-.side-panel__pane {
+.side-panel__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding-block: var(--space-1);
+  font: var(--type-title);
+}
+
+/* Its button and chevron are ui/disclosure's; one section is open at a time (SidePanel) */
+.side-panel__toggle {
+  display: flex;
   flex: 1;
-  min-height: 0;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--control-lg);
+  color: var(--text-default);
 }
 
-/* More specific than the panes' own display rules (e.g. .studio-library > .library) */
-.side-panel > .side-panel__pane[hidden] {
-  display: none;
+/* The stems being separated, read while the Library is closed */
+.side-panel__progress {
+  flex: 0 0 64px;
+}
+
+/* The open section takes the column. Switching, the closing one gives the room the opening one
+   takes, so the head between them slides and slows to a stop (no spring: its overshoot would be
+   cut where the closing one reaches nothing). A closed pane stays in the layout with no room:
+   it hides when its slide ends, the way visibility changes, in every browser. As specific as
+   the panes' own rules (.studio-library > .library), which set flex too */
+.side-panel > .side-panel__pane {
+  flex: 1 1 0;
+  min-height: 0;
+  transition:
+    flex-grow var(--motion-elastic) var(--ease-enter),
+    visibility var(--motion-elastic);
+}
+
+.side-panel > .side-panel__pane:not(.is-open) {
+  flex-grow: 0;
+  visibility: hidden;
 }
 
 .side-panel__pane--inspector {

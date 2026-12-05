@@ -119,7 +119,8 @@ async function engineRun(engine, { onProgress, signal }) {
 }
 
 /**
- * Separates a library audio into four new library audios ("<name> – Vocals", ...).
+ * Separates a library audio into four new library audios ("<name> – Vocals", ...), and
+ * returns them for the timeline.
  * @param {{ id: string, name?: string }} item
  * @param {{ engine?: 'server' | 'browser', onProgress?: (fraction: number) => void,
  *   signal?: AbortSignal }} [options] engine: from availableEngine(), the browser by default;
@@ -143,6 +144,8 @@ export async function separateAudio(item, { engine = 'browser', onProgress, sign
     )
   );
   let imported = false;
+  /** @type {Array<{ id: string, label: string, duration: number }>} */
+  const added = [];
   try {
     await run(channels, sampleRate, async ({ stems }) => {
       await Promise.all(stems.map((stem, index) => files[index].write(stem)));
@@ -152,17 +155,20 @@ export async function separateAudio(item, { engine = 'browser', onProgress, sign
       const label = LABEL.STEM_NAMES[STEMS[index]];
       // Marked as a stem: the library offers no separation of a stem. Made here, it is kept
       // conformed only, at the project's rate (ADR 016)
-      await LocalMedia.importAudio(
+      const { metadata } = await LocalMedia.importAudio(
         new File([wav], `${name} – ${label}.wav`, { type: 'audio/wav' }),
         uuid,
         undefined,
         { stem: STEMS[index], stemOf: item.id },
         { keepOriginal: false }
       );
+      added.push({ id: metadata.id, label: metadata.name, duration: metadata.duration / 1000 });
     }
     imported = true;
   } finally {
     // Kept after an import: the library reads them in the background (waveforms)
     if (!imported) await Promise.all(files.map(file => file.remove()));
   }
+
+  return added;
 }

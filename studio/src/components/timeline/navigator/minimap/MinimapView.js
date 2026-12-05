@@ -48,11 +48,11 @@ export default class MinimapView extends View {
     this.#$viewport.setAttribute('tabindex', '0');
 
     this.#$handleLeft = document.createElement('div');
-    this.#$handleLeft.className = 'minimap-handle minimap-handle-left';
+    this.#$handleLeft.className = 'grab minimap-handle minimap-handle-left';
     this.#$handleLeft.setAttribute('aria-label', LABEL.RESIZE_LEFT);
 
     this.#$handleRight = document.createElement('div');
-    this.#$handleRight.className = 'minimap-handle minimap-handle-right';
+    this.#$handleRight.className = 'grab minimap-handle minimap-handle-right';
     this.#$handleRight.setAttribute('aria-label', LABEL.RESIZE_RIGHT);
 
     this.#$playhead = document.createElement('div');
@@ -114,15 +114,6 @@ export default class MinimapView extends View {
     this.#$markersContainer.replaceChildren($fragment);
   }
 
-  isOnHandle(clientX, clientY, edge) {
-    const handle = edge === 'left' ? this.#$handleLeft : this.#$handleRight;
-    const rect = handle.getBoundingClientRect();
-
-    return (
-      clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom
-    );
-  }
-
   getClickPosition(clientX) {
     const rect = this.#$track.getBoundingClientRect();
 
@@ -133,22 +124,22 @@ export default class MinimapView extends View {
     this.#onTrackClick(event);
   };
 
+  /** An edge pressed, its grab area included (the element hit, not its drawn box), zooms */
   #handlePointerDown = event => {
-    const clickX = this.getClickPosition(event.clientX);
+    const edge =
+      event.target === this.#$handleLeft
+        ? 'left'
+        : event.target === this.#$handleRight
+          ? 'right'
+          : null;
 
-    if (this.isOnHandle(event.clientX, event.clientY, 'left')) {
-      this.#onResizeStart(event, 'left');
+    if (edge) {
+      this.#onResizeStart(event, edge);
 
       return;
     }
 
-    if (this.isOnHandle(event.clientX, event.clientY, 'right')) {
-      this.#onResizeStart(event, 'right');
-
-      return;
-    }
-
-    this.#onViewportDragStart(event, clickX);
+    this.#onViewportDragStart(event, this.getClickPosition(event.clientX));
   };
 
   #handleWheel = event => {

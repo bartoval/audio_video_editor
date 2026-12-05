@@ -1,8 +1,7 @@
 import { createElement, View, createFileInput } from '../../../lib';
-import { RESIZE_BOUNDS, UPLOAD, CSS_CLASS } from '../../../config/ui';
+import { UPLOAD, CSS_CLASS } from '../../../config/ui';
 import {
   createPlayer,
-  createResizer,
   createMissingOverlay,
   createEmptyState,
   createUploadProgress,
@@ -20,7 +19,6 @@ export default class VideoView extends View {
   #uploadProgress = null;
   #videoActions = null;
   #sceneProgress = null;
-  #displayAspectRatio = '';
 
   handlers = {};
 
@@ -47,11 +45,6 @@ export default class VideoView extends View {
     this.#player = createPlayer(this.#$videoContainer);
     // A <source> that fails does not bubble its error: caught on the way down
     this.#player.el.addEventListener('error', () => this.handlers.onPlaybackError?.(), true);
-    createResizer(
-      this.#$videoContainer,
-      () => this.#$videoContainer.getBoundingClientRect(),
-      height => this.handlers.onResize?.(height)
-    );
     this.#missingOverlay = createMissingOverlay(this.#$videoContainer);
     this.#sceneProgress = createSceneProgress(this.#$videoContainer);
     this.#sceneProgress.bind({ onCancel: () => this.handlers.onSceneCancel?.() });
@@ -95,42 +88,15 @@ export default class VideoView extends View {
     this.#$videoContainer.classList.toggle(CSS_CLASS.LOADING, isLoading);
   }
 
+  /**
+   * The film's shape, "16:9": the video takes the column's width and this height (video.css)
+   * @param {string} ratio
+   */
   setDisplayAspectRatio(ratio) {
-    this.#displayAspectRatio = ratio;
-  }
-
-  resize(requestedHeight = 0) {
-    if (!this.#displayAspectRatio) {
-      return;
+    const [width, height] = String(ratio).split(':').map(Number);
+    if (width > 0 && height > 0) {
+      this.#$videoContainer.style.setProperty('--video-aspect', `${width} / ${height}`);
     }
-
-    const bounds = RESIZE_BOUNDS;
-    const [widthRatio, heightRatio] = this.#displayAspectRatio.split(':');
-    const aspectRatio = heightRatio / widthRatio;
-
-    const viewportHeight = window.innerHeight;
-    const defaultHeight = viewportHeight * bounds.defaultHeightPercent;
-    const maxWidth = document.body.offsetWidth * 0.6;
-    const minHeight = viewportHeight * bounds.minHeightPercent;
-
-    const targetHeight = requestedHeight === 0 ? defaultHeight : requestedHeight;
-    let calculatedWidth = targetHeight / aspectRatio;
-    let calculatedHeight = targetHeight;
-
-    if (calculatedWidth > maxWidth) {
-      calculatedWidth = maxWidth;
-      calculatedHeight = calculatedWidth * aspectRatio;
-    }
-
-    if (calculatedHeight < minHeight) {
-      return;
-    }
-
-    // Custom properties, not inline sizes: the narrow layout in video.css can ignore them
-    this.#$videoContainer.style.setProperty('--video-width', `${calculatedWidth}px`);
-    this.#$videoContainer.style.setProperty('--video-height', `${calculatedHeight}px`);
-
-    this.handlers.onResized?.({ width: calculatedWidth, height: calculatedHeight });
   }
 
   getPlayerElement() {

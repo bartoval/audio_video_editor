@@ -4,7 +4,6 @@ vi.mock('../../../../config/ui', async importOriginal => {
   const actual = await importOriginal();
   return {
     ...actual,
-    RESIZE_BOUNDS: { defaultHeightPercent: 0.4, minHeightPercent: 0.2 },
     UPLOAD: { VIDEO_EXTENSIONS: '.mp4,.webm,.mov' }
   };
 });

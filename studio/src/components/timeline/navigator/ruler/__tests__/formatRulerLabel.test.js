@@ -4,7 +4,8 @@ import { formatRulerLabel } from '../RulerView';
 describe('formatRulerLabel', () => {
   it('shows mm:ss when labels are at least a second apart', () => {
     expect(formatRulerLabel(0, 10)).toBe('00:00');
-    expect(formatRulerLabel(75.9, 5)).toBe('01:15');
+    // Rounded, as every time shown: a tick at 74.99999 s reads 01:15
+    expect(formatRulerLabel(74.99999, 5)).toBe('01:15');
   });
 
   it('adds hundredths at deep zoom so neighbouring labels differ', () => {

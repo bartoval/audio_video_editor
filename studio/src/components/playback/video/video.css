@@ -8,44 +8,26 @@
 .studio-preview {
   display: flex;
   flex-direction: column;
-  flex: 0 0 auto;
+  flex: none;
   box-sizing: border-box;
   position: relative;
   padding: 0;
-  min-height: 0;
-  height: auto;
-  max-height: none;
-  max-width: 70vw;
 }
 
-/* When no video: as wide as the default video (978px), short (see .video-uploader) */
-.studio:not(.has-video) .studio-preview {
-  width: min(978px, 100%);
-  height: auto;
-}
-
-/* Make uploader static when no video so it connects with player panel. Short: without a
-   video the songs and the timeline need the room */
+/* Without a video: a short block to import one, the rest of the column stays the library's */
 .studio:not(.has-video) .video-uploader {
   position: relative;
-  height: 300px;
+  height: 200px;
 }
 
 .studio:not(.has-video) .video-empty-state {
   position: relative;
-  padding: var(--space-8);
+  padding: var(--space-6);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   height: 100%;
-}
-
-/* When video is loaded, dimensions are set by LayoutManager */
-.studio.has-video .studio-preview {
-  width: auto;
-  max-width: none;
-  height: auto;
 }
 
 /* Hide empty state when video is loaded */
@@ -235,51 +217,19 @@
 }
 
 /* ============================================================================
- * Video Container
+ * Video Container: the column's width, the film's shape (--video-aspect, from the file)
  * ============================================================================ */
 .content-video {
-  /* Set by VideoView.resize() */
-  width: var(--video-width, auto);
-  height: var(--video-height, auto);
-  min-height: 200px;
-  min-width: 300px;
-  max-height: 100%;
-  border-radius: var(--radius-4) var(--radius-4) 0 0;
+  width: 100%;
+  aspect-ratio: var(--video-aspect, 16 / 9);
+  border-radius: var(--radius-4);
   position: relative;
-  will-change: width, height;
   contain: layout style;
-  flex-shrink: 0;
   overflow: hidden;
 }
 
 .content-video.hide {
   display: none;
-}
-
-.content-video .resizer {
-  cursor: nwse-resize;
-  width: 28px;
-  height: 28px;
-  position: absolute;
-  bottom: 4px;
-  right: 4px;
-  opacity: 0.7;
-  transition: opacity var(--motion-fast) var(--ease-enter);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--accent-default);
-  font-size: 1.125rem;
-  background: var(--overlay-shade);
-  border-radius: 4px;
-}
-
-.content-video .resizer .icon {
-  transform: rotate(90deg);
-}
-
-.content-video .resizer:hover {
-  opacity: 1;
 }
 
 .content-video .viewer {
@@ -295,8 +245,7 @@
  * ============================================================================ */
 .video-scene-progress {
   position: absolute;
-  /* Clear of the resize handle in the corner */
-  right: calc(var(--space-3) + var(--space-8));
+  right: var(--space-3);
   bottom: var(--space-3);
   left: var(--space-3);
   z-index: 5;
@@ -342,12 +291,16 @@
   display: none;
 }
 
+/* Centred in the video, its lines too: the message wraps in a narrow column */
 .video-missing-content {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
+  max-width: 32ch;
+  padding: var(--space-4);
   color: var(--text-subtle);
+  text-align: center;
 }
 
 .video-missing-content .icon {
@@ -355,26 +308,5 @@
 }
 
 .video-missing-content span {
-  font-size: 0.875rem;
-}
-
-/* ============================================================================
- * Responsive Styles
- * ============================================================================ */
-@media only screen and (max-width: 1100px) {
-  /* The same selectors as the widths above, so the narrow layout wins by order */
-  .studio:not(.has-video) .studio-preview,
-  .studio.has-video .studio-preview {
-    width: 100%;
-    max-height: none;
-    height: auto;
-    max-width: 100%;
-  }
-
-  /* The full width, whatever size VideoView.resize() set */
-  .studio-preview .content-video {
-    width: 100%;
-    height: auto;
-    aspect-ratio: 16 / 9;
-  }
+  font-size: var(--font-size-3);
 }

@@ -1,36 +1,28 @@
 import { buildMetaString, escapeHtml } from '../../../lib';
 import { LABEL } from '../../../config/constants';
 import { CSS_CLASS } from '../../../config/ui';
-import { createMenu, createSpectrumBars, icon } from '../../../ui';
+import { createMenu, createSpectrumBars, disclosureChevron, icon } from '../../../ui';
 
 const DOWNLOADS = [
   { id: 'original', label: LABEL.DOWNLOAD_ORIGINAL, icon: 'download' },
   { id: 'wav', label: LABEL.DOWNLOAD_WAV, icon: 'file-earmark-music' }
 ];
-const SEPARATE = { id: 'stems', label: LABEL.SEPARATE_STEMS, icon: 'music-note-list' };
-const CANCEL_SEPARATION = { id: 'cancel-stems', label: LABEL.CANCEL_STEMS, icon: 'x-lg' };
 // Delete lives in the item's menu, not as a button beside it (ADR 018)
 const DELETE = { id: 'delete', label: LABEL.LIBRARY_DELETE, icon: 'trash', danger: true };
-const DELETE_SELECTED = 'delete-selected';
+
+/** The downloads, then Delete: of this file only (the selected ones go from the list header) */
+const MENU_ITEMS = [...DOWNLOADS, { type: 'divider' }, DELETE];
 
 /**
- * The downloads, then the stems (none for a stem, and a stop while they are being separated),
- * then Delete: of every selected file when the item is one of several selected
- * @param {{ isStem: boolean, separating: boolean, selectedCount: number }} state
+ * A song's stems control, beside its menu: Stems separates them; once made, it opens and closes
+ * them under the song (ui/disclosure). While they are made, the progress shows under the name.
+ * @param {number} count - stems the song has
+ * @param {boolean} open
  */
-const menuItems = ({ isStem, separating, selectedCount }) => {
-  const stems = isStem ? [] : [{ type: 'divider' }, separating ? CANCEL_SEPARATION : SEPARATE];
-  const remove =
-    selectedCount > 1
-      ? {
-          ...DELETE,
-          id: DELETE_SELECTED,
-          label: LABEL.LIBRARY_DELETE_SELECTED.replace('{count}', String(selectedCount))
-        }
-      : DELETE;
-
-  return [...DOWNLOADS, ...stems, { type: 'divider' }, remove];
-};
+const stemsControl = (count, open) =>
+  count > 0
+    ? `<button type="button" class="button button--sm button--primary button--toned disclosure library-stems" data-ref="stems" aria-expanded="${open}">${disclosureChevron()}${LABEL.LIBRARY_STEMS_COUNT(count)}</button>`
+    : `<button type="button" class="button button--sm button--primary button--toned library-stems" data-ref="stems" data-tooltip="${LABEL.SEPARATE_STEMS}">${icon('music-note-list')}${LABEL.LIBRARY_STEMS}</button>`;
 
 /**
  * Show how far the stems of an item are, under its name
@@ -86,7 +78,9 @@ export function createItemRenderer(handlers) {
     const durationSec = duration / 1000 || 0;
 
     const $li = document.createElement('li');
-    $li.className = `library-item draggable${isSelected ? ' selected' : ''}`;
+    const isStem = Boolean(data.stem);
+    $li.className = `library-item draggable${isSelected ? ' selected' : ''}${isStem ? ' library-item--stem' : ''}`;
+    if (isStem) $li.dataset.stem = data.stem;
     $li.dataset.id = id;
     $li.dataset.index = index;
     $li.draggable = true;
@@ -108,11 +102,15 @@ export function createItemRenderer(handlers) {
           <div class="library-item-progress" role="status" hidden>
             <progress class="progress progress--sm" max="1" value="0"></progress>
             <small><span class="visually-hidden">${LABEL.STEMS_RUNNING}</span> <span data-ref="value">0%</span></small>
+            <button type="button" class="button button--ghost button--icon button--sm" data-ref="cancelStems" data-tooltip="${LABEL.CANCEL_STEMS}" aria-label="${LABEL.CANCEL_STEMS}">
+              ${icon('x-lg', { size: 'sm' })}
+            </button>
           </div>
         </div>
         <div class="library-wave-col"></div>
         <div class="library-time-col">${durationFormatted || '00:00'}</div>
         <div class="library-actions-col">
+          ${isStem ? '' : stemsControl(handlers.onGetStemCount?.(id) ?? 0, handlers.onAreStemsOpen?.(id) ?? false)}
           <button class="button audio-menu" data-id="${id}" data-tooltip="${LABEL.MORE_OPTIONS}" aria-label="${LABEL.MORE_OPTIONS}">
             ${icon('three-dots')}
           </button>
@@ -161,6 +159,17 @@ export function createItemRenderer(handlers) {
       handlers.onInfo?.(data);
     });
 
+    // Separate the stems, or show and hide them once made
+    $li.querySelector('[data-ref="stems"]')?.addEventListener('click', event => {
+      event.stopPropagation();
+      if ((handlers.onGetStemCount?.(id) ?? 0) > 0) handlers.onToggleStems?.(id);
+      else handlers.onSeparateStems?.(data);
+    });
+    $li.querySelector('[data-ref="cancelStems"]').addEventListener('click', event => {
+      event.stopPropagation();
+      handlers.onCancelStems?.(id);
+    });
+
     const $menuButton = /** @type {HTMLButtonElement} */ ($li.querySelector('.audio-menu'));
     // The button opens its menu; the row behind it stays as it is
     $menuButton.addEventListener('click', event => event.stopPropagation());
@@ -169,18 +178,9 @@ export function createItemRenderer(handlers) {
       createMenu({
         anchor: $menuButton,
         label: LABEL.MORE_OPTIONS,
-        items: () => {
-          const selected = handlers.onGetSelectedTracks?.() ?? [];
-
-          return menuItems({
-            isStem: Boolean(data.stem),
-            separating: handlers.onGetStemsProgress?.(id) != null,
-            selectedCount: selected.some(track => track.id === id) ? selected.length : 0
-          });
-        },
+        items: () => MENU_ITEMS,
         onSelect: itemId => {
-          if (itemId === DELETE.id) handlers.onDeleteSelected?.([id], name);
-          else if (itemId === DELETE_SELECTED) handlers.onDeleteSelected?.();
+          if (itemId === DELETE.id) handlers.onDeleteItem?.(id, name);
           else handlers.onDownload?.(data, itemId);
         }
       })

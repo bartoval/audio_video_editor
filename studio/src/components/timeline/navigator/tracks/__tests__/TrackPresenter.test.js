@@ -217,6 +217,7 @@ describe('stretching a clip by its edge', () => {
     const presenter = createPresenter();
     const strategy = new ResizeDragStrategy(presenter);
 
+    strategy.onDragStart(posXAt(15));
     strategy.onDrag(posXAt(20));
     strategy.onDragEnd();
 
@@ -228,6 +229,7 @@ describe('stretching a clip by its edge', () => {
     const presenter = createPresenter({ start: 0, duration: 10 });
     const strategy = new ResizeDragStrategy(presenter);
 
+    strategy.onDragStart(posXAt(0));
     strategy.onDrag(posXAt(2));
     strategy.onDragEnd();
 
@@ -239,11 +241,65 @@ describe('stretching a clip by its edge', () => {
     const presenter = createPresenter();
     const strategy = new ResizeDragStrategy(presenter);
 
+    strategy.onDragStart(posXAt(15));
     strategy.onDrag(posXAt(40));
     strategy.onDragEnd();
 
     expect(presenter.setDuration).toHaveBeenLastCalledWith(20);
     expect(presenter.commitStretch).toHaveBeenCalledWith(2);
+  });
+
+  it('follows the pointer while dragged, and settles on the nearest stretch it keeps when let go', () => {
+    // 10 s of audio: its right edge dragged to 12.34 s
+    const presenter = createPresenter({ duration: 10 });
+    const strategy = new ResizeDragStrategy(presenter);
+
+    strategy.onDragStart(posXAt(10));
+    strategy.onDrag(posXAt(12.34));
+    expect(presenter.setDuration).toHaveBeenLastCalledWith(expect.closeTo(12.34, 6));
+
+    strategy.onDragEnd();
+    expect(presenter.commitStretch).toHaveBeenCalledWith(1.23);
+    expect(presenter.duration).toBeCloseTo(12.3, 6);
+  });
+
+  it('moves the edge by as much as the pointer moves, wherever on the handle it was grabbed', () => {
+    // Grabbed half a second inside the right edge of a 10 s clip, then moved 2 s right
+    const presenter = createPresenter({ duration: 10 });
+    const strategy = new ResizeDragStrategy(presenter);
+
+    strategy.onDragStart(posXAt(9.5));
+    strategy.onDrag(posXAt(9.5));
+    expect(presenter.duration).toBeCloseTo(10, 6);
+    strategy.onDrag(posXAt(11.5));
+    expect(presenter.duration).toBeCloseTo(12, 6);
+  });
+
+  it('keeps the end in place when the left edge settles', () => {
+    const presenter = createPresenter({ start: 0, duration: 10 });
+    const strategy = new ResizeDragStrategy(presenter);
+
+    strategy.onDragStart(posXAt(0));
+    strategy.onDrag(posXAt(1.234));
+    expect(presenter.start).toBeCloseTo(1.234, 6);
+
+    strategy.onDragEnd();
+    expect(presenter.commitStretch).toHaveBeenCalledWith(0.88);
+    expect(presenter.start).toBeCloseTo(1.2, 6);
+    expect(presenter.start + presenter.duration).toBeCloseTo(10, 6);
+  });
+
+  it('shows how far it stretches beside the edge being dragged, so a long clip shows it too', () => {
+    const overlay = { show: vi.fn(), update: vi.fn(), hide: vi.fn() };
+    const right = new ResizeDragStrategy(createPresenter({ duration: 10 }), overlay);
+    right.onDragStart(posXAt(10));
+    right.onDrag(posXAt(11));
+    expect(overlay.show).toHaveBeenLastCalledWith('end');
+
+    const left = new ResizeDragStrategy(createPresenter({ duration: 10 }), overlay);
+    left.onDragStart(posXAt(0));
+    left.onDrag(posXAt(1));
+    expect(overlay.show).toHaveBeenLastCalledWith('start');
   });
 
   it('stretches nothing on a click on the handle', () => {

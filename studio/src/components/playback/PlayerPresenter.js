@@ -25,6 +25,8 @@ import { playbackStore } from '../../store';
 export default class PlayerPresenter {
   /** @type {ReturnType<typeof createControlBar> | null} */
   #controlBar = null;
+  /** @type {ResizeObserver | null} */
+  #sizeObserver = null;
   /** @type {HTMLElement | null} */
   #$container = null;
   /** @type {(() => void) | null} */
@@ -44,12 +46,11 @@ export default class PlayerPresenter {
   };
 
   /**
+   * A bar of controls over the timeline, a window of its own
    * @param {HTMLElement} $parent
-   * @param {{ bar?: boolean }} [options] - bar: a compact bar of controls, without its progress
-   *   bar, over a timeline that shows where playback is (music projects)
    */
-  constructor($parent, { bar = false } = {}) {
-    this.#initView($parent, bar);
+  constructor($parent) {
+    this.#initView($parent);
     this.#registerWithMediator();
     this.#registerEventListeners();
   }
@@ -88,18 +89,17 @@ export default class PlayerPresenter {
     });
   }
 
-  /**
-   * @param {HTMLElement} $parent
-   * @param {boolean} bar
-   */
-  #initView($parent, bar) {
+  /** @param {HTMLElement} $parent */
+  #initView($parent) {
     this.#$container = createElement('div', {
-      // Over a timeline the bar is a window of its own; under a video it is part of the preview's
-      className: bar ? 'player-panel player-panel--bar surface surface--window' : 'player-panel',
+      className: 'player-panel surface surface--window',
       parent: $parent
     });
+    // Its progress bar follows its own width, whatever room the layout gives it
+    this.#sizeObserver = new ResizeObserver(() => this.resize());
+    this.#sizeObserver.observe(this.#$container);
 
-    this.#controlBar = createControlBar(this.#$container, { scrubber: !bar });
+    this.#controlBar = createControlBar(this.#$container);
     this.#controlBar.bind({
       onPlay: () => this.#handlePlay(),
       onPause: () => this.#handlePause(),
@@ -272,6 +272,7 @@ export default class PlayerPresenter {
   }
 
   destroy() {
+    this.#sizeObserver?.disconnect();
     this.#unsubscribeMarkersChanged?.();
     this.#unsubscribePlaybackStore?.();
     this.#controlBar?.destroy();

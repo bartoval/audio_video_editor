@@ -18,9 +18,9 @@ With "Allow agent" on, the agent's commands run at once (ADR 009). In a professi
 - Audio the AI makes arrives as takes (ADR 019).
 - **Apply directly** (Advanced) lets the agent's commands run at once, as today.
 
-### 2. The Assistant tab
+### 2. The Assistant sidebar
 
-The side panel becomes Library | Inspector | Assistant. The Assistant takes requests and lists proposals; clicking a command selects what it touches. Proposals from an external agent (MCP) appear there too: the bridge proposes instead of executing unless Apply directly is on.
+The Assistant is a sidebar of its own on the right, apart from the side panel (Library over Inspector, 2026-12-05). It takes requests and lists proposals; clicking a command selects what it touches. Proposals from an external agent (MCP) appear there too: the bridge proposes instead of executing unless Apply directly is on.
 
 ### 3. Every agent change is visible
 

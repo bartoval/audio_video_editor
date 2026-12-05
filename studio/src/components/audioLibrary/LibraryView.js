@@ -71,7 +71,6 @@ export default class LibraryView extends View {
     this.#toolbar.bind({
       onImportFiles: () => this.openFilePicker(),
       onImportFolder: () => this.openFolderPicker(),
-      onAddToTimeline: () => this.handlers.onAddToTimeline?.(),
       onSearch: query => this.handlers.onSearch?.(query),
       onSortField: field => this.handlers.onSort?.(field),
       onToggleSortDir: () => this.handlers.onToggleSortDir?.()
@@ -85,7 +84,9 @@ export default class LibraryView extends View {
 
     this.#listHeader = createListHeader(this.$parent);
     this.#listHeader.bind({
-      onSelectAll: () => this.handlers.onSelectAll?.()
+      onSelectAll: () => this.handlers.onSelectAll?.(),
+      onDeleteSelected: () => this.handlers.onDeleteSelected?.(),
+      onAddToTimeline: () => this.handlers.onAddToTimeline?.()
     });
 
     this.#$listContainer = createElement('div', {
@@ -178,8 +179,7 @@ export default class LibraryView extends View {
     this.#$folderInput?.click();
   }
 
-  updateToolbar(selectedCount, totalCount, allSelected) {
-    this.#toolbar.updateState({ selectedCount });
+  updateSelection(selectedCount, totalCount, allSelected) {
     this.#listHeader.updateState({ count: totalCount, selectedCount, allSelected });
   }
 

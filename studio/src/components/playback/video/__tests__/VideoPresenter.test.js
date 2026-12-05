@@ -57,7 +57,6 @@ vi.mock('../../../../config/ui', async importOriginal => {
   const actual = await importOriginal();
   return {
     ...actual,
-    RESIZE_BOUNDS: { defaultHeightPercent: 0.4, minHeightPercent: 0.2 },
     UPLOAD: { VIDEO_EXTENSIONS: '.mp4,.webm,.mov' }
   };
 });
@@ -89,43 +88,22 @@ describe('VideoPresenter', () => {
     EventService = await import('../../../../services/EventService');
   });
 
-  it('tells the layout the height the video was dragged to', async () => {
-    new VideoPresenter($parent);
-    const $resizer = $parent.querySelector('.resizer');
-    const pointer = (type, target, clientY) =>
-      target.dispatchEvent(
-        new PointerEvent(type, { pointerId: 1, button: 0, clientY, bubbles: true })
-      );
-
-    pointer('pointerdown', $resizer, 100);
-    pointer('pointermove', window, 500);
-
-    // From 100 px under the video's bottom edge (0 here) to 500: a 400 px video
-    await vi.waitFor(() =>
-      expect(EventService.emitLocal).toHaveBeenCalledWith('layout:resize', { height: 400 })
-    );
-    pointer('pointerup', window, 500);
-  });
-
-  it('tells the layout the size the video took', async () => {
+  it("takes the film's shape: the column's width, the height its ratio gives", async () => {
     const IndexedDB = (await import('../../../../services/local/IndexedDB')).default;
     IndexedDB.getWorkspace.mockResolvedValue({
-      videoInfo: { duration: 10000, displayAspectRatio: '16:9', localMediaId: 'missing' }
+      videoInfo: { duration: 10000, displayAspectRatio: '4:3', localMediaId: 'missing' }
     });
-    Object.defineProperty(document.body, 'offsetWidth', { value: 1600, configurable: true });
     const presenter = new VideoPresenter($parent);
 
     try {
       await presenter.load();
 
-      const height = window.innerHeight * 0.4;
-      expect(EventService.emitLocal).toHaveBeenCalledWith('video:resized', {
-        width: (height * 16) / 9,
-        height
-      });
+      const $video = $parent.querySelector('.content-video');
+      expect($video.style.getPropertyValue('--video-aspect')).toBe('4 / 3');
+      // No handle to drag it to a size: the layout gives it its room
+      expect($parent.querySelector('.resizer')).toBeNull();
     } finally {
       presenter.destroy();
-      delete document.body.offsetWidth;
     }
   });
 

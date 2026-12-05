@@ -1,5 +1,10 @@
 import { getUuid } from '../../services/workspace';
 import { deleteAudioLibraryItem, getAudioList } from '../../services/api';
+import { STEMS } from '../../lib/stems/separate';
+
+/** A stem of a song still in the library: listed under it, not among the songs */
+const parentOf = (items, item) =>
+  item.stemOf ? items.find(other => other.id === item.stemOf) : undefined;
 
 /**
  * LibraryModel - manages audio library data and selection state
@@ -12,6 +17,8 @@ export default class LibraryModel {
   #searchQuery = '';
   #sortField = 'name';
   #sortDesc = false;
+  /** Songs whose stems are shown under them */
+  #openStems = new Set();
   #listeners = new Map();
 
   on(event, callback) {
@@ -106,8 +113,33 @@ export default class LibraryModel {
     return this.#sortDesc;
   }
 
+  /** @param {string} id - a song */
+  stemsOf(id) {
+    return this.#items
+      .filter(item => item.stemOf === id)
+      .sort((a, b) => STEMS.indexOf(a.stem) - STEMS.indexOf(b.stem));
+  }
+
+  /** @param {string} id - a song */
+  areStemsOpen(id) {
+    return this.#openStems.has(id);
+  }
+
+  /**
+   * Show or hide a song's stems under it
+   * @param {string} id
+   */
+  toggleStems(id) {
+    if (this.#openStems.has(id)) this.#openStems.delete(id);
+    else this.#openStems.add(id);
+    this.#applyFilterAndSort();
+
+    return this.#filteredItems;
+  }
+
   #applyFilterAndSort() {
-    let items = [...this.#items];
+    // Songs sorted and searched; a song's stems follow it while they are open
+    let items = this.#items.filter(item => !parentOf(this.#items, item));
 
     if (this.#searchQuery) {
       items = items.filter(item => item.name?.toLowerCase().startsWith(this.#searchQuery));
@@ -133,7 +165,9 @@ export default class LibraryModel {
       return result * dir;
     });
 
-    this.#filteredItems = items;
+    this.#filteredItems = items.flatMap(item =>
+      this.#openStems.has(item.id) ? [item, ...this.stemsOf(item.id)] : [item]
+    );
   }
 
   getSelectedIds() {

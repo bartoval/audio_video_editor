@@ -9,6 +9,7 @@
  *  - deepSelectors:  selectors with 4+ classes/attributes/pseudo-classes, or an id
  *  - rawMotion:      times written in transition/animation declarations, not the motion tokens
  *  - rawFontSizes:   font sizes written in px, rem or em, not the type tokens
+ *  - rawOpacity:     opacities written between 0 and 1, not the state tokens (--state-*)
  * and in components only (src/components), where the look comes from ui (ADR 025):
  *  - uiOverrides:    selectors that restyle a ui component by its classes (.button, .surface...)
  *  - rawSurfaces:    materials composed by hand (surface, glass or elevation tokens), not a
@@ -36,6 +37,7 @@ const HINTS = {
   deepSelectors: 'layers decide precedence: use a short selector in the right layer',
   rawMotion: 'use the --motion-* tokens (ADR 020)',
   rawFontSizes: 'use a --type-* or --font-size-* token',
+  rawOpacity: 'use --state-disabled or --state-off (ADR 025)',
   uiOverrides: 'pick a ui variant or size, or set the custom properties the ui component offers',
   rawSurfaces: 'give the element a ui/surface role (surface--window, --card, --well...)'
 };
@@ -44,7 +46,7 @@ const COMPONENTS = join(SRC, 'components');
 
 /** The classes of ui components, whose look belongs to ui */
 const UI_CLASS =
-  /\.(?:button|surface|switch|tabs|fader|slider|popover|dialog|floating|tooltip|menu|field|input|select|progress)(?:--[\w-]+)?(?![\w-])/;
+  /\.(?:button|surface|switch|tabs|fader|slider|popover|dialog|floating|tooltip|menu|field|input|select|progress|disclosure|splitter)(?:--[\w-]+)?(?![\w-])/;
 
 /** Class-level specificity of a selector (ids weigh like ten classes) */
 const specificity = selector => {
@@ -94,6 +96,7 @@ const METRICS = {
   deepSelectors: countDeepSelectors,
   rawMotion: countRawMotion,
   rawFontSizes: count(/font(?:-size)?\s*:[^;{}]*?(?<![\w-])\d*\.?\d+(?:px|rem|em)\b/g),
+  rawOpacity: count(/(?<![\w-])opacity(?:\s*:\s*|\(\s*)0?\.\d+/g),
   uiOverrides: inComponents(countUiOverrides),
   rawSurfaces: inComponents(
     count(/var\(--(?:surface-(?:panel|menu|raised|inset|groove)|glass-[\w-]+|elevation-\d)\)/g)

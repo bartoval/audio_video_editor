@@ -1,5 +1,11 @@
 import { MARGIN } from '../../../../config/ui';
-import { applyTransform3d, View, getPosXFromTime, getNavigatorX } from '../../../../lib';
+import {
+  applyTransform3d,
+  View,
+  getPosXFromTime,
+  getNavigatorX,
+  formatTime
+} from '../../../../lib';
 
 /** SVG ruler rendering and scroll handling */
 const LABEL_SPACING_PX = 100;
@@ -12,24 +18,11 @@ const LABEL_SPACING_PX = 100;
  * @returns {string} mm:ss or mm:ss.cc
  */
 export function formatRulerLabel(time, step) {
-  const pad = n => String(n).padStart(2, '0');
-
-  // Before the scale is known (NaN), keep showing 00:00 as before
-  if (!Number.isFinite(time)) {
-    time = 0;
-  }
-
-  if (!(step < 1)) {
-    const totalSeconds = Math.floor(time);
-
-    return `${pad(Math.floor(totalSeconds / 60))}:${pad(totalSeconds % 60)}`;
-  }
-
-  // Round once, on the whole time, so 59.996 s becomes 01:00.00 and not 00:60.00
-  const totalHundredths = Math.round(time * 100);
-  const totalSeconds = Math.floor(totalHundredths / 100);
-
-  return `${pad(Math.floor(totalSeconds / 60))}:${pad(totalSeconds % 60)}.${pad(totalHundredths % 100)}`;
+  // A label marks a point: to the nearest. Before the scale is known (NaN), 00:00
+  return formatTime(Number.isFinite(time) ? time : 0, {
+    decimals: step < 1 ? 2 : 0,
+    rounding: 'nearest'
+  });
 }
 
 export default class RulerView extends View {

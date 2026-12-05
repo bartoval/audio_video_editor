@@ -14,6 +14,8 @@ import { createNewProjectView } from './view/createNewProjectView';
 export function openNewProject({ first = false } = {}) {
   const dialog = createDialog({
     title: first ? LABEL.NEW_PROJECT_FIRST : LABEL.NEW_PROJECT,
+    // Wide: the three kinds side by side, each with room for its hint
+    size: 'lg',
     className: 'new-project-dialog',
     closeLabel: LABEL.CLOSE,
     dismissible: !first,

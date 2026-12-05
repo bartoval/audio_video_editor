@@ -1,7 +1,8 @@
 /* Button: a glass pill by default, its edge a thin line of light.
-   Variants: --primary (a neon tube, one per area, dark while disabled), --danger (confirmations
-   only), --danger-quiet (neutral until hover), --play (a primary that plays something). Size: --sm,
-   --lg. State: .active (toggles); .is-active on --play while what it plays is playing.
+   Variants: --primary (a neon tube that glows, one per area, dark while disabled), --danger
+   (confirmations only), --danger-quiet (neutral until hover), --play (a primary that plays
+   something), --toned (a primary lit in --button-tone). Size: --sm, --lg. State: .active (toggles); .is-active on --play while what it
+   plays is playing. --button-color sets the text's colour at rest and disabled (hover lights it).
    Type and spacing are fixed tokens, not rem: the root size follows the window width. */
 .button {
   position: relative;
@@ -19,7 +20,7 @@
   cursor: pointer;
   user-select: none;
   background: var(--glass-control);
-  color: var(--text-default);
+  color: var(--button-color, var(--text-default));
   border: 1px solid var(--glass-control-edge);
   border-radius: var(--radius-full);
   box-shadow: var(--glass-control-highlight);
@@ -53,9 +54,9 @@
 .button:disabled,
 .button.disabled {
   background: var(--glass-control);
-  color: var(--text-subtle);
+  color: var(--button-color, var(--text-subtle));
   box-shadow: none;
-  opacity: 0.5;
+  opacity: var(--state-disabled);
   cursor: not-allowed;
   pointer-events: none;
 }
@@ -120,7 +121,7 @@
   border-color: transparent;
   box-shadow: none;
   background: transparent;
-  color: var(--text-subtle);
+  color: var(--button-color, var(--text-subtle));
 }
 
 .button--ghost:hover {
@@ -133,14 +134,13 @@
   background: transparent;
 }
 
-/* Toggles: on is a lit tube, whatever the variant (Snap, a clip tool, loop) */
+/* Toggles: on is a tube lit at its edge, whatever the variant (Snap, a clip tool, loop). It does
+   not glow: the glow is for the one action of an area and for what plays, so they stand out */
 .button.active,
 .button.active:hover {
-  background: var(--accent-neon-fill-hover);
+  background: var(--accent-neon-fill);
   border-color: var(--accent-neon-edge);
   color: var(--accent-neon-text);
-  text-shadow: var(--accent-neon-text-glow);
-  box-shadow: var(--accent-neon-glow);
 }
 
 /* Icon only: round, as wide as tall */
@@ -197,6 +197,47 @@
 .button--play.is-active {
   background: var(--accent-neon-fill-hover);
   box-shadow: var(--accent-neon-glow-hover);
+}
+
+/* Toned (with --primary): the tube lit in --button-tone instead of the accent, e.g. a play that
+   plays one clip, in the clip's hue. The same tube, its shades mixed from the tone */
+.button--toned {
+  --_tone: var(--button-tone, var(--accent-default));
+
+  background: color-mix(in srgb, var(--_tone) 14%, transparent);
+  border-color: color-mix(in srgb, var(--_tone) 52%, white);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--_tone) 35%, transparent),
+    0 0 14px color-mix(in srgb, var(--_tone) 55%, transparent),
+    0 0 32px color-mix(in srgb, var(--_tone) 20%, transparent),
+    inset 0 0 12px color-mix(in srgb, var(--_tone) 35%, transparent);
+}
+
+.button--toned:hover,
+.button--toned.is-active {
+  background: color-mix(in srgb, var(--_tone) 20%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--_tone) 45%, transparent),
+    0 0 18px color-mix(in srgb, var(--_tone) 70%, transparent),
+    0 0 44px color-mix(in srgb, var(--_tone) 30%, transparent),
+    inset 0 0 14px color-mix(in srgb, var(--_tone) 45%, transparent);
+}
+
+.button--toned:active:not(:disabled) {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--_tone) 45%, transparent),
+    0 0 8px color-mix(in srgb, var(--_tone) 50%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--_tone) 60%, transparent);
+}
+
+.button--toned::before {
+  border-color: color-mix(in srgb, var(--_tone) 52%, white);
+}
+
+.button--toned:disabled,
+.button--toned.disabled {
+  background: color-mix(in srgb, var(--_tone) 5%, transparent);
+  border-color: color-mix(in srgb, var(--_tone) 30%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {

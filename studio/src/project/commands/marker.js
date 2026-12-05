@@ -7,6 +7,7 @@
  * @typedef {import('../model').Marker} Marker
  * @typedef {import('./helpers').CommandDef} CommandDef
  */
+import { formatTime } from '../../lib/utils/format';
 import { isFiniteNumber, LIMITS, newId } from '../model';
 import { withMarkers } from './helpers';
 import { list, number, object, oneOf, string } from './schema';
@@ -29,12 +30,8 @@ const invalidTime = time =>
   isFiniteNumber(time) && time >= 0 ? null : 'time must be 0 or more seconds';
 
 /** Label of a scene marker: "Scene Cut @1:05" */
-const sceneLabel = (time, type = 'cut') => {
-  const minutes = Math.floor(time / 60);
-  const seconds = String(Math.floor(time % 60)).padStart(2, '0');
-
-  return `Scene ${type === 'fade' ? 'Fade' : 'Cut'} @${minutes}:${seconds}`;
-};
+const sceneLabel = (time, type = 'cut') =>
+  `Scene ${type === 'fade' ? 'Fade' : 'Cut'} @${formatTime(time, { padMinutes: false })}`;
 
 /**
  * @param {Project} project

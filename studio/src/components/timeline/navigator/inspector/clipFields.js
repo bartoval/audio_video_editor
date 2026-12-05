@@ -1,14 +1,8 @@
 // @ts-check
 
 import { LABEL } from '../../../../config/constants';
-import {
-  VOLUME_CEILING,
-  VOLUME_FLOOR,
-  VOLUME_STEP,
-  dbToGain,
-  formatVolume,
-  gainToDb
-} from './volume';
+import { DB_STEP } from '../../../../lib/utils/format';
+import { VOLUME_CEILING, VOLUME_FLOOR, dbToGain, formatVolume, gainToDb } from './volume';
 
 /**
  * @typedef {import('../../../../project/model').Clip} Clip
@@ -83,7 +77,7 @@ export const CLIP_FIELDS = {
     label: LABEL.VOLUME,
     min: VOLUME_FLOOR,
     max: VOLUME_CEILING,
-    step: VOLUME_STEP,
+    step: DB_STEP,
     live: true,
     read: clip => gainToDb(clip.gain),
     write: value => ({ gain: dbToGain(value) }),

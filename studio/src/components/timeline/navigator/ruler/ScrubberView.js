@@ -60,7 +60,7 @@ export default class ScrubberView extends View {
     this.#$scrubberContainer.className = 'scrubber-container';
 
     this.#$button = document.createElement('div');
-    this.#$button.className = 'scrubber-button';
+    this.#$button.className = 'grab scrubber-button';
     this.#$button.dataset.testid = 'scrubber-handle';
     this.#$button.setAttribute('role', 'slider');
     this.#$button.setAttribute('aria-label', LABEL.TIMELINE_SCRUBBER);
@@ -122,9 +122,22 @@ export default class ScrubberView extends View {
     return parseFloat(this.#posX + this.#rulerView.getPosX());
   }
 
+  /**
+   * Where the playhead is in the view, px from its left: its place on screen, or the middle of
+   * the view when it is out of sight (the view was moved away from it)
+   */
+  getPlace() {
+    const width = this.#rulerView.getWidth();
+    // To the pixel, as it is drawn: at the view's edge it is in sight, whatever the rounding
+    const drawnAt = Math.round(this.#posX);
+
+    return drawnAt >= 0 && drawnAt <= width ? Math.min(Math.max(this.#posX, 0), width) : width / 2;
+  }
+
   moveTo(posX, moveRuler = true) {
+    // The playhead keeps its place on screen, so a seek is seen where it lands
     if (moveRuler) {
-      this.#rulerView.moveTo(posX - (this.#posX - this.#validLeft));
+      this.#rulerView.moveTo(posX - (this.getPlace() - this.#validLeft));
     }
 
     this.#moveTo(posX);

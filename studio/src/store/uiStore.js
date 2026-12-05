@@ -3,7 +3,7 @@
 /**
  * UI Store - the session state of the editor (ADR 008): not saved, not undoable.
  * The active tool, snapping and SuperZoom on or off, Advanced on or off, library audio being
- * dragged, and toasts. Services such as
+ * dragged, the side column's width, and toasts. Services such as
  * ToolMode, SnappingService and SuperZoomService are facades over it.
  */
 import { createStore } from './createStore';
@@ -18,7 +18,9 @@ const initialState = {
   /** Production projects show more controls where they belong (ADR 018 §6); on by default */
   advanced: true,
   /** Audio from the library is being dragged: the timeline shows where it can drop */
-  draggingAudio: false
+  draggingAudio: false,
+  /** The side column's width as dragged, px; null: the layout's own (--side-column-width) */
+  sideColumnWidth: null
 };
 
 let toastIdCounter = 0;
@@ -83,6 +85,11 @@ const uiStore = createStore(initialState, {
     /** @param {boolean} dragging */
     setDraggingAudio(state, dragging) {
       return state.draggingAudio === dragging ? undefined : { draggingAudio: dragging };
+    },
+
+    /** @param {number} width - px */
+    setSideColumnWidth(state, width) {
+      return state.sideColumnWidth === width ? undefined : { sideColumnWidth: width };
     }
   }
 });

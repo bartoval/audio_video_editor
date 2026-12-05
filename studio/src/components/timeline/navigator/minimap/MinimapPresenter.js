@@ -22,6 +22,8 @@ export default class MinimapPresenter {
   #minViewportWidth = 20;
   #maxViewportWidth = 0;
   #isDragging = false;
+  /** The project's markers, drawn again whenever the scale changes */
+  #markers = [];
   /** @type {(() => void) | null} */
   #cancelDrag = null;
   #wasDragging = false;
@@ -62,6 +64,7 @@ export default class MinimapPresenter {
     this.#maxViewportWidth = this.#barWidth;
 
     this.#ruler.initMinimap(duration);
+    this.#drawMarkers();
 
     return true;
   }
@@ -90,20 +93,28 @@ export default class MinimapPresenter {
     this.#view.setPlayhead(posX);
   }
 
+  /** The project's markers changed: a tick for each, at its time */
   renderMarkers(markers) {
-    this.#view.renderMarkers(markers, this.#scaleFactorX);
+    this.#markers = markers;
+    this.#drawMarkers();
+  }
+
+  #drawMarkers() {
+    this.#view.renderMarkers(this.#markers, this.#scaleFactorX);
   }
 
   zoom() {
     this.#barWidth = this.#view.getTrackWidth();
     this.#scaleFactorX = this.#barWidth / this.#duration;
     this.#maxViewportWidth = this.#barWidth;
+    this.#drawMarkers();
   }
 
   setDuration(duration) {
     this.#duration = duration;
     this.#scaleFactorX = this.#barWidth / duration;
     this.#ruler.initMinimap(duration);
+    this.#drawMarkers();
   }
 
   destroy() {

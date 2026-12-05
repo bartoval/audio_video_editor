@@ -51,10 +51,7 @@ export default class VideoPresenter {
       onFileSelect: files => this.#upload.handleFileSelect(files),
       onDelete: () => this.#handleDelete(),
       onSceneDetect: () => this.#handleSceneDetect(),
-      onSceneCancel: () => this.#cancelSceneDetect(),
-      // LayoutManager sizes the panels around the video
-      onResize: height => EventService.emitLocal(EVENT.LAYOUT_RESIZE, { height }),
-      onResized: size => EventService.emitLocal(EVENT.VIDEO_RESIZED, size)
+      onSceneCancel: () => this.#cancelSceneDetect()
     };
   }
 
@@ -125,8 +122,6 @@ export default class VideoPresenter {
         this.#view.setLoading(false);
         this.#view.showMissingOverlay();
       }
-      this.#view.resize();
-
       MasterClock.registerVideo(videoSrc ? this.#view.getPlayerElement() : null);
       this.#view.showVideoActions();
 

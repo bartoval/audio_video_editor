@@ -6,13 +6,10 @@ import { createTimer } from './createTimer';
 
 /**
  * @param {HTMLElement} $parent
- * @param {{ scrubber?: boolean }} [options] - scrubber: false leaves out the progress bar, where
- *   a timeline beside the controls already shows where playback is
  */
-export function createControlBar($parent, { scrubber: withScrubber = true } = {}) {
+export function createControlBar($parent) {
   let handlers = {};
   let buttons = null;
-  let scrubber = null;
   let timer = null;
 
   // Layout: scrubber across the full width, then [timecode | centered buttons | spacer]
@@ -30,11 +27,7 @@ export function createControlBar($parent, { scrubber: withScrubber = true } = {}
 
   timer = createTimer($controlsRow);
   buttons = createPlaybackButtons($controlsRow);
-  if (withScrubber) {
-    scrubber = createScrubber($scrubberRow);
-  } else {
-    $scrubberRow.remove();
-  }
+  const scrubber = createScrubber($scrubberRow);
 
   buttons.bind({
     onPlay: () => handlers.onPlay?.(),
@@ -49,7 +42,7 @@ export function createControlBar($parent, { scrubber: withScrubber = true } = {}
     onLoopToggle: () => handlers.onLoopToggle?.()
   });
 
-  scrubber?.bind({
+  scrubber.bind({
     onScrub: time => handlers.onScrub?.(time),
     onScrubbing: time => {
       timer.setState({ currentTime: time });
@@ -70,12 +63,12 @@ export function createControlBar($parent, { scrubber: withScrubber = true } = {}
       }
 
       if (state.currentTime !== undefined) {
-        scrubber?.setState({ currentTime: state.currentTime });
+        scrubber.setState({ currentTime: state.currentTime });
         timer.setState({ currentTime: state.currentTime });
       }
 
       if (state.duration !== undefined) {
-        scrubber?.setState({ duration: state.duration });
+        scrubber.setState({ duration: state.duration });
         timer.setState({ duration: state.duration });
       }
 
@@ -85,7 +78,7 @@ export function createControlBar($parent, { scrubber: withScrubber = true } = {}
 
       if (state.disabled !== undefined) {
         buttons.setState({ disabled: state.disabled });
-        scrubber?.setState({ disabled: state.disabled });
+        scrubber.setState({ disabled: state.disabled });
       }
 
       if (state.error !== undefined) {
@@ -102,12 +95,12 @@ export function createControlBar($parent, { scrubber: withScrubber = true } = {}
     },
 
     resize() {
-      return scrubber?.resize() ?? true;
+      return scrubber.resize();
     },
 
     destroy() {
       buttons?.destroy();
-      scrubber?.destroy();
+      scrubber.destroy();
       timer?.destroy();
       $el.remove();
     }

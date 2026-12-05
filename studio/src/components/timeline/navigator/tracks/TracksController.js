@@ -189,6 +189,30 @@ export default class TracksController {
   }
 
   /**
+   * A song's stems, made: each of its clips on the timeline gives way to them (aligned, each as
+   * the clip was, ADR 018); a song not on the timeline gets them on rows of their own. One step.
+   * @param {string} audioId - the song
+   * @param {Array<{ id: string, label: string, duration: number }>} stems
+   */
+  placeStems(audioId, stems) {
+    if (stems.length === 0) return null;
+    const clips = Object.values(project.getProject().clips).filter(
+      clip => clip.audioId === audioId
+    );
+    if (clips.length === 0) return this.addFromLibrary(stems);
+
+    return this.#change(LABEL.SEPARATE_STEMS, () => {
+      for (const clip of clips) {
+        project.execute({
+          type: 'clip.toStems',
+          clipId: clip.id,
+          stems: stems.map(stem => ({ audioId: stem.id, label: stem.label }))
+        });
+      }
+    });
+  }
+
+  /**
    * A clip dragged to a new place (and row): the project takes it in one step
    * @param {Track} zone
    * @param {{ group: HTMLElement | null, isNewRow: boolean, insertBefore: HTMLElement | null } | null} target - row under the pointer, null to keep the row

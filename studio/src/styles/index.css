@@ -19,6 +19,8 @@
 @import '../ui/field/field.css' layer(ui);
 @import '../ui/switch/switch.css' layer(ui);
 @import '../ui/dot/dot.css' layer(ui);
+@import '../ui/drag/drag.css' layer(ui);
+@import '../ui/splitter/splitter.css' layer(ui);
 @import '../ui/setting/setting.css' layer(ui);
 @import '../ui/dialog/dialog.css' layer(ui);
 @import '../ui/layout/layout.css' layer(ui);
@@ -32,6 +34,7 @@
 @import '../ui/menu/menu.css' layer(ui);
 @import '../ui/tooltip/tooltip.css' layer(ui);
 @import '../ui/reveal/reveal.css' layer(ui);
+@import '../ui/disclosure/disclosure.css' layer(ui);
 @import './layout.css' layer(base);
 @import '../components/audioLibrary/library.css' layer(components);
 @import '../components/sidePanel/side-panel.css' layer(components);
@@ -57,5 +60,4 @@
 @import '../components/timeline/navigator/tracks/cut-overlay.css' layer(components);
 @import '../components/timeline/navigator/tracks/views/superzoom-popup.css' layer(components);
 @import '../components/header/header.css' layer(components);
-@import './components/controls.css' layer(components);
 @import './utilities.css' layer(utilities);

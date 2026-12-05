@@ -5,6 +5,7 @@ import * as EventService from '../../../../../services/EventService';
 import { EVENT, LABEL } from '../../../../../config/constants';
 import { project } from '../../../../../project';
 import audioEngine from '../../../../../services/audioEngine';
+import { playbackStore } from '../../../../../store';
 import { createEq } from '../../../../../project/eq';
 import { createClip } from '../../../../../project/model';
 import { COMPRESSOR_FIELDS, createCompressor, createGate } from '../../../../../project/dynamics';
@@ -92,6 +93,7 @@ describe('Inspector', () => {
   });
 
   afterEach(() => {
+    playbackStore.actions.sync({ time: 0, isPlaying: false, duration: 100 });
     if (inspector) {
       inspector.destroy();
       inspector = null;
@@ -143,6 +145,27 @@ describe('Inspector', () => {
       expect($gain).toBeTruthy();
     });
 
+    it('reads Clip, then Output at hand, then the effects', () => {
+      inspector = new Inspector($container);
+
+      const sections = [...document.querySelectorAll('.inspector-section')].map(
+        $section => $section.classList[1]
+      );
+      expect(sections).toEqual([
+        'inspector-section--clip',
+        'inspector-section--output',
+        'inspector-section--effects'
+      ]);
+    });
+
+    it("lights its play in the clip's hue, as the waveform it plays", () => {
+      inspector = new Inspector($container);
+
+      const $playBtn = document.querySelector('[data-ref="playBtn"]');
+      expect($playBtn.classList.contains('button--play')).toBe(true);
+      expect($playBtn.classList.contains('button--toned')).toBe(true);
+    });
+
     it('controls are disabled by default', () => {
       inspector = new Inspector($container);
 
@@ -163,7 +186,15 @@ describe('Inspector', () => {
       inspector = new Inspector($container);
     });
 
-    it('tells the side panel when it opens and closes, so its tab follows', () => {
+    it('opens with its section in the side panel, and closes when the Library opens', () => {
+      EventService.emitLocal(EVENT.SIDE_PANEL_SECTION, { section: 'inspector' });
+      expect(inspector.isOpen()).toBe(true);
+
+      EventService.emitLocal(EVENT.SIDE_PANEL_SECTION, { section: 'library' });
+      expect(inspector.isOpen()).toBe(false);
+    });
+
+    it('tells the side panel when it opens and closes, so its section follows', () => {
       const reported = [];
       const off = EventService.on(EVENT.INSPECTOR_VISIBILITY, ({ isOpen }) =>
         reported.push(isOpen)
@@ -271,9 +302,9 @@ describe('Inspector', () => {
       expect($pitchValue.textContent).toBe('+3 st');
       expect($speed.value).toBe('125'); // 1/0.8 * 100 = 125
       expect($speedValue.textContent).toBe('125%');
-      // The project's 0.8 in half decibels
-      expect($gain.value).toBe('-2');
-      expect($gainValue.textContent).toBe('−2.0 dB');
+      // The project's 0.8 in tenths of a decibel
+      expect($gain.value).toBe('-1.9');
+      expect($gainValue.textContent).toBe('−1.9 dB');
     });
 
     it('says which clip it edits, and the part of which library file it plays', async () => {
@@ -363,7 +394,7 @@ describe('Inspector', () => {
       // Slider value 120 = 120% playback speed: stretch factor 1/1.2
       expect(sent()).toEqual([
         { type: 'clip.setStretch', clipId: 'clip-1', stretch: 1 / 1.2 },
-        { type: 'clip.setGain', clipId: 'clip-1', gain: 0.5012 },
+        { type: 'clip.setGain', clipId: 'clip-1', gain: 0.501187 },
         { type: 'clip.setPan', clipId: 'clip-1', pan: -0.5 }
       ]);
     });
@@ -610,7 +641,7 @@ describe('Inspector', () => {
       const $threshold = field('compressor', 'threshold');
       expect($threshold.max).toBe(String(POSITIONS));
       expect(slot('compressor').querySelector('[data-value="threshold"]').textContent).toBe(
-        '−18 dB'
+        '−18.0 dB'
       );
 
       fireEvent.input($threshold, { target: { value: String(threshold.position(-30)) } });
@@ -620,22 +651,28 @@ describe('Inspector', () => {
       expect(slot('compressor').querySelector('[data-changed="threshold"]').hidden).toBe(false);
       expect(slot('compressor').querySelector('[data-changed="ratio"]').hidden).toBe(true);
 
-      // Makeup is in sight, knee under Advanced
-      expect(field('compressor', 'makeup').closest('details')).toBe(null);
-      expect(field('compressor', 'knee').closest('details')).not.toBe(null);
-      expect(field('gate', 'hold').closest('details')).not.toBe(null);
+      // Makeup is in sight, knee under Advanced, closed at first
+      const advanced = $field => $field.closest('[data-ref="advanced"]');
+      expect(advanced(field('compressor', 'makeup'))).toBe(null);
+      expect(advanced(field('compressor', 'knee')).hidden).toBe(true);
+      expect(advanced(field('gate', 'hold'))).not.toBe(null);
+
+      const $toggle = slot('compressor').querySelector('[data-ref="advancedToggle"]');
+      expect($toggle.classList.contains('disclosure')).toBe(true);
+      $toggle.click();
+      expect(advanced(field('compressor', 'knee')).hidden).toBe(false);
     });
 
     it('moves a field to its next value with each arrow key', () => {
       const $makeup = field('compressor', 'makeup');
       fireEvent.keyDown($makeup, { key: 'ArrowRight' });
       expect(zone.preview).toHaveBeenLastCalledWith({
-        compressor: { ...createCompressor(), ratio: 4, makeup: 0.5 }
+        compressor: { ...createCompressor(), ratio: 4, makeup: 0.1 }
       });
       fireEvent.keyDown($makeup, { key: 'ArrowRight' });
-      expect(slot('compressor').querySelector('[data-value="makeup"]').textContent).toBe('+1 dB');
+      expect(slot('compressor').querySelector('[data-value="makeup"]').textContent).toBe('+0.2 dB');
       fireEvent.keyDown($makeup, { key: 'ArrowLeft' });
-      expect(slot('compressor').querySelector('[data-value="makeup"]').textContent).toBe('+0.5 dB');
+      expect(slot('compressor').querySelector('[data-value="makeup"]').textContent).toBe('+0.1 dB');
     });
 
     it('moves the compressor before the EQ, in the draft and in signal order', () => {
@@ -655,6 +692,18 @@ describe('Inspector', () => {
       expect(order()).toEqual(['gate', 'eq', 'compressor', 'deesser']);
     });
 
+    it('leaves the effects in place while a setting moves: a moved slot plays its reveal again', () => {
+      // A browser takes a node out and puts it back even where it already is (happy-dom does not):
+      // the slots are moved only when the compressor's place changes
+      const $eq = document.querySelector('.inspector-effects [data-ref="eq"]');
+      const moves = [vi.spyOn($eq, 'before'), vi.spyOn($eq, 'after')];
+
+      fireEvent.input(document.querySelector('[data-ref="gain"]'), { target: { value: '-3' } });
+      fireEvent.input(document.querySelector('[data-ref="pan"]'), { target: { value: '20' } });
+
+      moves.forEach(move => expect(move).not.toHaveBeenCalled());
+    });
+
     it('takes a slot off the clip with Remove, and Cancel brings it back', () => {
       slot('deesser').querySelector('[data-ref="remove"]').click();
       expect(zone.preview).toHaveBeenLastCalledWith({ deesser: null });
@@ -666,25 +715,53 @@ describe('Inspector', () => {
       expect(slot('deesser').querySelector('[data-ref="summary"]').textContent).toBe('6.5 kHz');
     });
 
-    it('opens and closes each effect on its own', () => {
+    it('shows each effect open at first, and closes and opens each on its own', () => {
       const isOpen = $slot =>
         $slot.querySelector('[data-ref="toggle"]').getAttribute('aria-expanded') === 'true';
       const $eq = document.querySelector('.eq');
+      expect(document.querySelectorAll('.effect-slot').length).toBe(4);
+      document.querySelectorAll('.effect-slot').forEach($slot => expect(isOpen($slot)).toBe(true));
 
       $eq.querySelector('[data-ref="toggle"]').click();
-      expect(isOpen($eq)).toBe(true);
-
-      slot('compressor').querySelector('[data-ref="toggle"]').click();
+      expect(isOpen($eq)).toBe(false);
       expect(isOpen(slot('compressor'))).toBe(true);
-      expect(isOpen($eq)).toBe(true);
-      expect(slot('compressor').querySelector('[data-ref="body"]').hidden).toBe(false);
 
       slot('compressor').querySelector('[data-ref="toggle"]').click();
       expect(isOpen(slot('compressor'))).toBe(false);
+      expect(slot('compressor').querySelector('[data-ref="body"]').hidden).toBe(true);
+
+      $eq.querySelector('[data-ref="toggle"]').click();
+      expect(isOpen($eq)).toBe(true);
+      expect(isOpen(slot('compressor'))).toBe(false);
     });
 
-    it('turns a slot off without losing its settings', () => {
+    it('counts no change for an effect turned on and off again: Match loudness disables again', () => {
+      const $match = document.querySelector('[data-ref="match"]');
+      const $apply = document.querySelector('[data-ref="applyBtn"]');
+      const $on = slot('gate').querySelector('[data-ref="on"]');
+      expect($on.checked).toBe(false);
+      expect($match.disabled).toBe(true);
+
+      $on.click();
+      expect($match.disabled).toBe(false);
+      expect($apply.disabled).toBe(false);
+
+      $on.click();
+      expect($match.disabled).toBe(true);
+      expect($apply.disabled).toBe(true);
+    });
+
+    it('turns a slot off without losing its settings, its faders drawn bypassed', () => {
+      const bypassed = () =>
+        [...slot('deesser').querySelectorAll('.fader')].map($fader =>
+          $fader.classList.contains('is-bypassed')
+        );
+      expect(bypassed().length).toBeGreaterThan(0);
+      expect(bypassed().every(isBypassed => !isBypassed)).toBe(true);
+
       slot('deesser').querySelector('[data-ref="on"]').click();
+      expect(slot('deesser').classList.contains('is-off')).toBe(true);
+      expect(bypassed().every(Boolean)).toBe(true);
       apply();
       expect(sent()).toEqual([
         { type: 'clip.setDeesser', clipId: 'clip-1', deesser: { ...DEESSER, on: false } }
@@ -699,17 +776,17 @@ describe('Inspector', () => {
         'master:loudness': { momentary: -12 }
       };
       const $summary = slot('compressor').querySelector('[data-ref="summary"]');
-      expect($summary.textContent).toBe('4:1');
+      expect($summary.textContent).toBe('4.0:1');
 
       fireEvent.click(document.querySelector('[data-ref="playBtn"]'));
-      await vi.waitFor(() => expect($summary.textContent).toBe('4:1 · −3.6 dB'));
+      await vi.waitFor(() => expect($summary.textContent).toBe('4.0:1 · −3.6 dB'));
       expect(document.querySelector('[data-ref="levelValue"]').textContent).toBe('−14.2');
       const reduction = slot('compressor').querySelector('.meter');
       expect(reduction.classList.contains('meter--from-end')).toBe(true);
       expect(Number(reduction.style.getPropertyValue('--meter-value'))).toBeGreaterThan(0);
 
       fireEvent.click(document.querySelector('[data-ref="playBtn"]'));
-      await vi.waitFor(() => expect($summary.textContent).toBe('4:1'));
+      await vi.waitFor(() => expect($summary.textContent).toBe('4.0:1'));
       expect(document.querySelector('[data-ref="levelValue"]').textContent).toBe('–');
       // The clip's reduction tap was made when it was selected, and kept: each read says what
       // changed since the one before
@@ -800,6 +877,20 @@ describe('Inspector', () => {
 
       const audition = await play();
       expect(audition.from).toBe(1);
+    });
+
+    it("shows the timeline's playhead in the clip while it plays, and keeps its own place", () => {
+      zone = createMockZone({ start: 5 });
+      inspector.set({ getSelected: () => zone });
+      fireEvent.keyDown($waveform(), { key: 'ArrowRight' });
+      expect($waveform().getAttribute('aria-valuenow')).toBe('1');
+
+      playbackStore.actions.sync({ time: 8, isPlaying: true, duration: 100 });
+      expect($waveform().getAttribute('aria-valuenow')).toBe('3');
+
+      // Stopped, the preview's own place again: the two never move each other
+      playbackStore.actions.sync({ time: 8, isPlaying: false, duration: 100 });
+      expect($waveform().getAttribute('aria-valuenow')).toBe('1');
     });
 
     it('returns to the start when the clip ends', async () => {

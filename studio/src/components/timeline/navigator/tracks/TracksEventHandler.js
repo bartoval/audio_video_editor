@@ -189,7 +189,7 @@ export default class TracksEventHandler {
     this.#activeDragZone = clickedZone;
 
     if ($node.classList.contains('hook-resize')) {
-      clickedZone.dragStart('resize');
+      clickedZone.dragStart('resize', posX);
       this.#isMoveDrag = false;
     } else {
       clickedZone.dragStart('move', posX);

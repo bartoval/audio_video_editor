@@ -301,7 +301,7 @@ export default class TrackPresenter extends ZonePresenter {
 
   dragStart(operation, posX = 0) {
     this.model.startDrag(operation, posX);
-    this.dragCoordinator.start();
+    this.dragCoordinator.start(posX);
 
     return true;
   }

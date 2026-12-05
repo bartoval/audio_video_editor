@@ -4,11 +4,13 @@ import * as EventService from '../../../services/EventService';
 import SnappingService from '../../../services/SnappingService';
 import * as SuperZoomService from '../../../services/SuperZoomService';
 import { createProject, migrateProject, project } from '../../../project';
+import Mediator from '../../Mediator';
 
 // Mock Mediator to avoid errors
 vi.mock('../../Mediator', () => ({
   default: {
     registerNavigator: vi.fn(),
+    fitTimelineToClips: vi.fn(),
     onClipsChanged: vi.fn(),
     onMoveFromNavigator: vi.fn(),
     onSetTimeSlice: vi.fn(),
@@ -200,6 +202,15 @@ describe('Navigator', () => {
       expect(result).toBe(true);
     });
 
+    it('fits the timeline to its clips again before showing all of it', async () => {
+      navigator = new Navigator($container, { inspectorPane: document.body });
+      await navigator.init(100);
+
+      navigator.zoomToFit();
+
+      expect(Mediator.fitTimelineToClips).toHaveBeenCalledTimes(1);
+    });
+
     it('throws error for invalid duration', async () => {
       navigator = new Navigator($container, { inspectorPane: document.body });
 
@@ -259,6 +270,18 @@ describe('Navigator', () => {
     it('minimap shows playhead', () => {
       const $playhead = $container.querySelector('.minimap-playhead');
       expect($playhead).toBeTruthy();
+    });
+
+    it("ticks the project's markers on the minimap, and follows their changes", () => {
+      const ticks = () => $container.querySelectorAll('.minimap-marker').length;
+      expect(ticks()).toBe(0);
+
+      project.execute({ type: 'marker.add', marker: { time: 30 } });
+      project.execute({ type: 'marker.add', marker: { time: 60 } });
+      expect(ticks()).toBe(2);
+
+      project.undo();
+      expect(ticks()).toBe(1);
     });
   });
 

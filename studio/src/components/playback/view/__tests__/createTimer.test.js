@@ -4,6 +4,12 @@ import { createTimer } from '../createTimer';
 describe('createTimer', () => {
   const ratio = timer => timer.el.querySelector('[data-ref="ratio"]');
 
+  it('is a timer, not read aloud at every change while it runs', () => {
+    const timer = createTimer(document.createElement('div'));
+    expect(timer.el.getAttribute('role')).toBe('timer');
+    expect(timer.el.hasAttribute('aria-live')).toBe(false);
+  });
+
   it('shows the aspect ratio badge only while there is a video', () => {
     const timer = createTimer(document.createElement('div'));
     expect(ratio(timer).hidden).toBe(true);

@@ -27,10 +27,10 @@ describe('createItemRenderer download menu', () => {
     return [...document.querySelectorAll('[role="menuitem"]')];
   };
 
-  it('offers the original file, WAV, stems and Delete, and no longer MP3', () => {
+  it('offers the original file, WAV and Delete: the stems have a button of their own', () => {
     const ids = openMenu(vi.fn()).map($button => $button.dataset.id);
 
-    expect(ids).toEqual(['original', 'wav', 'stems', 'delete']);
+    expect(ids).toEqual(['original', 'wav', 'delete']);
   });
 
   it('reports the chosen format for the item', () => {
@@ -41,32 +41,59 @@ describe('createItemRenderer download menu', () => {
 
     expect(onDownload).toHaveBeenCalledWith(item, 'wav');
   });
+});
 
-  it('offers no separation of a stem', () => {
-    const $item = createItemRenderer({ onDownload: vi.fn() }).render(
-      { ...item, stem: 'vocals', stemOf: 'song.wav' },
-      0,
-      false
-    );
-    document.body.appendChild($item);
-    $item.querySelector('.audio-menu').click();
-    const ids = [...document.querySelectorAll('[role="menuitem"]')].map($b => $b.dataset.id);
-
-    expect(ids).toEqual(['original', 'wav', 'delete']);
+describe('createItemRenderer stems', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
   });
 
-  it('offers to cancel the stems while they are being separated', () => {
-    const onDownload = vi.fn();
-    const items = openMenu(onDownload, () => 0.3);
+  const render = (data, handlers) => {
+    const $item = createItemRenderer(handlers).render(data, 0, false);
+    document.body.appendChild($item);
+    return $item;
+  };
 
-    expect(items.map($button => $button.dataset.id)).toEqual([
-      'original',
-      'wav',
-      'cancel-stems',
-      'delete'
-    ]);
-    items.find($button => $button.dataset.id === 'cancel-stems').click();
-    expect(onDownload).toHaveBeenCalledWith(item, 'cancel-stems');
+  it('separates a song from a button beside its menu, in sight', () => {
+    const onSeparateStems = vi.fn();
+    const $item = render(item, { onSeparateStems, onGetStemCount: () => 0 });
+    const $stems = $item.querySelector('.library-actions-col [data-ref="stems"]');
+
+    expect($stems.textContent.trim()).toBe(LABEL.LIBRARY_STEMS);
+    expect($stems.dataset.tooltip).toBe(LABEL.SEPARATE_STEMS);
+    $stems.click();
+    expect(onSeparateStems).toHaveBeenCalledWith(item);
+  });
+
+  it('opens and closes the stems under a song once they are made', () => {
+    const onToggleStems = vi.fn();
+    const $item = render(item, {
+      onToggleStems,
+      onGetStemCount: () => 4,
+      onAreStemsOpen: () => false
+    });
+    const $stems = $item.querySelector('[data-ref="stems"]');
+
+    expect($stems.textContent.trim()).toBe(LABEL.LIBRARY_STEMS_COUNT(4));
+    expect($stems.getAttribute('aria-expanded')).toBe('false');
+    $stems.click();
+    expect(onToggleStems).toHaveBeenCalledWith(item.id);
+  });
+
+  it('has no stems button on a stem, which is marked as one', () => {
+    const $item = render({ ...item, stem: 'vocals', stemOf: 'song.wav' }, {});
+
+    expect($item.querySelector('[data-ref="stems"]')).toBeNull();
+    expect($item.classList.contains('library-item--stem')).toBe(true);
+    expect($item.dataset.stem).toBe('vocals');
+  });
+
+  it('cancels a separation from its progress', () => {
+    const onCancelStems = vi.fn();
+    const $item = render(item, { onCancelStems, onGetStemsProgress: () => 0.3 });
+
+    $item.querySelector('[data-ref="cancelStems"]').click();
+    expect(onCancelStems).toHaveBeenCalledWith(item.id);
   });
 });
 
@@ -76,10 +103,10 @@ describe('createItemRenderer delete', () => {
   });
 
   const openMenu = selected => {
-    const onDeleteSelected = vi.fn();
+    const onDeleteItem = vi.fn();
     const onDownload = vi.fn();
     const $item = createItemRenderer({
-      onDeleteSelected,
+      onDeleteItem,
       onDownload,
       onGetSelectedTracks: () => selected
     }).render(item, 0, false);
@@ -87,40 +114,34 @@ describe('createItemRenderer delete', () => {
     $item.querySelector('.audio-menu').click();
     const $delete = [...document.querySelectorAll('[role="menuitem"]')].at(-1);
 
-    return { $item, $delete, onDeleteSelected, onDownload };
+    return { $item, $delete, onDeleteItem, onDownload };
   };
 
   it('lives only in the menu, not as a button on the row', () => {
     const { $item } = openMenu([]);
+    const $buttons = [...$item.querySelector('.library-actions-col').querySelectorAll('button')];
 
-    expect($item.querySelector('.library-actions-col').querySelectorAll('button')).toHaveLength(1);
+    // The row's own buttons: its stems and its menu, never a delete
+    expect($buttons.map($button => $button.dataset.ref ?? 'menu')).toEqual(['stems', 'menu']);
   });
 
   it('deletes the item it was opened from', () => {
-    const { $delete, onDeleteSelected, onDownload } = openMenu([]);
+    const { $delete, onDeleteItem, onDownload } = openMenu([]);
 
     expect($delete.textContent).toContain(LABEL.LIBRARY_DELETE);
     $delete.click();
 
-    expect(onDeleteSelected).toHaveBeenCalledWith([item.id], item.name);
+    expect(onDeleteItem).toHaveBeenCalledWith(item.id, item.name);
     expect(onDownload).not.toHaveBeenCalled();
   });
 
-  it('deletes every selected file when the item is one of them', () => {
-    const { $delete, onDeleteSelected } = openMenu([{ id: item.id }, { id: 'other.wav' }]);
+  it('deletes only its own item, even when it is one of several selected', () => {
+    const { $delete, onDeleteItem } = openMenu([{ id: item.id }, { id: 'other.wav' }]);
 
-    expect($delete.textContent).toContain(LABEL.LIBRARY_DELETE_SELECTED.replace('{count}', '2'));
+    expect($delete.textContent.trim()).toBe(LABEL.LIBRARY_DELETE);
     $delete.click();
 
-    expect(onDeleteSelected).toHaveBeenCalledWith();
-  });
-
-  it('deletes only the item when the selection is elsewhere', () => {
-    const { $delete, onDeleteSelected } = openMenu([{ id: 'a.wav' }, { id: 'b.wav' }]);
-
-    $delete.click();
-
-    expect(onDeleteSelected).toHaveBeenCalledWith([item.id], item.name);
+    expect(onDeleteItem).toHaveBeenCalledWith(item.id, item.name);
   });
 });
 

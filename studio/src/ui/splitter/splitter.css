@@ -1,0 +1,34 @@
+/* Splitter (createSplitter): the gap between two panels as a handle. A thin line in it lights up
+   under the pointer, while dragged and with the keyboard's focus; .grab gives it a wide hit area */
+.splitter {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.splitter::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 48px;
+  translate: -50% -50%;
+  border-radius: var(--radius-full);
+  background: var(--border-strong);
+  opacity: 0;
+  transition:
+    opacity var(--motion-fast) var(--ease-enter),
+    background-color var(--motion-fast) var(--ease-enter);
+}
+
+.splitter:hover::before,
+.splitter.is-dragging::before,
+.splitter:focus-visible::before {
+  opacity: 1;
+  background: var(--accent-default);
+}
+
+.splitter:focus-visible {
+  outline: none;
+}

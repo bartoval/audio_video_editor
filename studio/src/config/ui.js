@@ -8,12 +8,13 @@ export const SLIDER_THUMB_WIDTH = 18;
 export const MARGIN = SLIDER_THUMB_WIDTH / 2;
 export const SCRUBBER_LINE_OFFSET = 50;
 
-export const RESIZE_BOUNDS = {
-  minHeightPercent: 0.25,
-  defaultHeightPercent: 0.35
-};
-
 export const CANVAS_UP_BOUND = 32767;
+
+/** The side column, dragged at its edge: at least this wide, at most this share of the window */
+export const SIDE_COLUMN = {
+  MIN_WIDTH: 300,
+  MAX_SHARE: 0.5
+};
 
 /** Zoom levels of the timeline in seconds per pixel; a project opens at DEFAULT */
 export const TIMELINE_SCALES = {
@@ -78,6 +79,5 @@ export const CSS_CLASS = {
   VIDEO_UPLOAD_PROGRESS: 'video-upload-progress',
   VIDEO_ACTIONS: 'video-actions',
   VIDEO_MISSING_OVERLAY: 'video-missing-overlay',
-  VIDEO_VIEWER: 'viewer',
-  VIDEO_RESIZER: 'resizer'
+  VIDEO_VIEWER: 'viewer'
 };

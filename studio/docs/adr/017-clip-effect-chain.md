@@ -4,7 +4,7 @@
 
 Proposed (2026-12-04). Extends ADR 014 (clip EQ) and ADR 015 (mix, previews, automation); runs in ADR 016's mixer. Prototype: the "Inspector" artboard of the design canvas (private to the owner): https://claude.ai/artifact/DNeWK7oRn8XZ4HW7AzTTNU
 
-Built so far: the sections in signal order; the four slots (gate, EQ, compressor, de-esser), each opening on its own, with its summary, dot and switch; the compressor's Place, which moves its slot before or after the EQ; the change dots and the footer count; Before/After with Match loudness and its switch (section 3, as built); Volume in dB (the project's gain, linear, up to +12 dB); the level meter (the clip's and the master's momentary loudness). A dynamics slot's rows are built from its table in `project/dynamics.js` (makeup in sight, the knee and the gate's times under Advanced); its reduction meter fills from the right in `--fn-dynamics`, so it never reads as the level. Still to build: Range and the bus.
+Built so far: the sections (Output before Effects); the four slots (gate, EQ, compressor, de-esser), each opening on its own, with its summary, dot and switch; the compressor's Place, which moves its slot before or after the EQ; the change dots and the footer count; Before/After with Match loudness and its switch (section 3, as built); Volume in dB (the project's gain, linear, up to +12 dB); the level meter (the clip's and the master's momentary loudness). A dynamics slot's rows are built from its table in `project/dynamics.js` (makeup in sight, the knee and the gate's times under Advanced); its reduction meter fills from the right in the effect's hue (`--fn-gate`, `--fn-compressor`, `--fn-deesser`), so it never reads as the level. Still to build: Range and the bus.
 
 ## Context
 
@@ -14,7 +14,7 @@ Studio edits existing sources. Level B, a single source or stem, needs dynamics 
 
 ### 1. The Inspector reads in signal order
 
-The engine wires a clip as source → fades → gain → inserts → pan → bus (ADR 015). The Inspector follows that order, top to bottom:
+The engine wires a clip as source → fades → gain → inserts → pan → bus (ADR 015). The Inspector follows that order, top to bottom, except Output: it comes right after Clip (2026-12-05), so pan and level stay at hand above the open effects:
 
 ```
 Header    clip name · source region          [ Before | After ]
@@ -22,13 +22,14 @@ Header    clip name · source region          [ Before | After ]
                                               After −0.9 dB
 Strip     Edits go to: [ Whole clip | Range ]   ▶ waveform with the range band
 Clip      Pitch · Speed · Volume (gain into the chain) · Fades
-Effects   Gate · EQ ⇄ Compressor · De-esser   (each opens on its own, each with its switch)
 Output    Pan · level meter · To: <bus>
+Effects   Gate · EQ ⇄ Compressor · De-esser   (each opens on its own, each with its switch)
 Footer    "3 changes · whole clip"                 [ Cancel ] [ Apply changes ]
 ```
 
 - Modes are tabs (Before/After, Whole clip/Range, Place), options are switches (bypass, Match loudness), actions are buttons (Play, Cancel, Apply).
 - Every effect row is always there; a closed row shows a one-line summary (`4:1 · −3.6 dB`). Each opens and closes on its own, so two can be compared side by side; closed, the summary says enough.
+- Each opens at first. On, its controls are lit in its colour, as its lamp; off, its name and settings turn grey and its body fades back once (`--state-off`, ADR 025), its controls drawn empty, still settable.
 - A field that differs from the committed clip carries a dot; the footer counts them.
 
 ### 2. Fixed slots, one order choice

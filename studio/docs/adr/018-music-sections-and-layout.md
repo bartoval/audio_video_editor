@@ -46,7 +46,8 @@ The rest of this ADR describes Production. Recording and MIDI come later, also i
 ├ status bar (neutral) ┴────────────────────────────────────────────────────────┤
 ```
 
-- **The transport is always on top of the timeline**, in Music and in Video (there between the video and the timeline).
+- **The transport is always on top of the timeline**, in Music and in Video.
+- **One layout for every project** (2026-12-05): the side column (Library over Inspector, one open at a time) beside the timeline at full height. A Video project adds its video at the top of that column, as wide as the column and as tall as its shape; no layout code sizes panels, each follows the room it is given. The side column is sized by dragging the gap beside it (`ui/splitter`: also arrow keys, a double click gives back its width), for the session; the others adapt.
 - **The Inspector edits the selected object**: a clip, or a bus picked in the Mixer.
 - **One place per command:** a bus's fader, mute and solo are in the Mixer; its effects (a free list) and sends are in its Inspector; everything about a clip is in the clip's Inspector.
 - **The command palette** (⌘K) reaches every command by name, with its shortcut.
@@ -66,6 +67,7 @@ The rest of this ADR describes Production. Recording and MIDI come later, also i
 ### 3. Song: the Mixer
 
 - A drawer under the timeline, closed by default, opened from the transport. One strip per bus, then Master.
+- **Separating a song** starts from its Stems button in the library, in sight on its row (amber, `--fn-stems`). Once made, the stems take the place of each of the song's clips on the timeline (`clip.toStems`: the first in the clip's row, the others in new rows below, each as the clip was, one undo step), or go on rows of their own when the song is not there yet. In the library they are listed under their song, opened and closed from the same button ("4 stems"), each with a dot in its hue.
 - Stems placed from one separation get one bus each (Vocals, Drums, Bass, Other); pieces cut from a stem stay in its bus. Any clip's output is its **To:** field in the Inspector, Master by default.
 - Buses, outputs and sends are those of ADR 015's mix; in ADR 016's mixer a voice's output is a bus index and a send is its own record. The limiter lives on Master.
 - **Separating stems** shows its progress on the clip while work goes on. The stems land aligned with the original, one row and one bus each; the original stays, muted, on the row above as the reference (Solo compares it with the stems' mix). Advanced adds a **Residual** stem: the original minus the sum of the stems, so nothing the separation missed is lost.
@@ -114,7 +116,7 @@ A switch in the header, **on by default**. It adds controls where they belong an
 
 - The status bar is neutral; the GPU and free-space warnings show when they matter (starting stems, space running low).
 - One word, **Project**; "Workspace" goes.
-- Delete lives in each object's menu (project, library item), never as three buttons at once. A clip keeps the Delete tool and the Del key until clips get a menu.
+- Delete lives in each object's menu (project, library item), for that object only, never as three buttons at once. What is selected in the library goes with Delete selected in its list header, always there, usable once something is selected. A clip keeps the Delete tool and the Del key until clips get a menu.
 - Music rows are 60 px.
 
 ## Consequences

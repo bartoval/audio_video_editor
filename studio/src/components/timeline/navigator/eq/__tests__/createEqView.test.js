@@ -270,10 +270,10 @@ describe('createEqView', () => {
     expect(ref('graph').classList.contains('is-bypassed')).toBe(true);
   });
 
-  it('is a slot that opens and closes, with what it does and a dot when changed', () => {
-    // Closed at first: what it does is in its head
-    expect(ref('toggle').getAttribute('aria-expanded')).toBe('false');
-    expect(ref('body').hidden).toBe(true);
+  it('is a slot that closes and opens, with what it does and a dot when changed', () => {
+    // Open at first, and what it does is in its head
+    expect(ref('toggle').getAttribute('aria-expanded')).toBe('true');
+    expect(ref('body').hidden).toBe(false);
     expect(ref('summary').textContent).toBe(LABEL.EQ_SUMMARY_FLAT);
     expect(ref('changed').hidden).toBe(true);
 
@@ -286,10 +286,7 @@ describe('createEqView', () => {
     expect(ref('changed').hidden).toBe(false);
 
     ref('toggle').click();
-    expect(ref('toggle').getAttribute('aria-expanded')).toBe('true');
-    expect(ref('body').hidden).toBe(false);
-
-    ref('toggle').click();
+    expect(ref('toggle').getAttribute('aria-expanded')).toBe('false');
     expect(ref('body').hidden).toBe(true);
     // Closed, it still says what it does
     expect(ref('summary').textContent).toBe(LABEL.EQ_SUMMARY_BANDS(1));

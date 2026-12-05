@@ -3,10 +3,9 @@
 /**
  * Mediator - opens a project, with its video or audio only, and keeps the timeline as long as
  * the video, or, without one, as its clips. The video, the player and the navigator register
- * here; layout and playback hear of them through LayoutManager and PlaybackController.
+ * here; playback hears of them through PlaybackController.
  */
 import { WARNING, audioOnlyDuration } from '../config/constants';
-import LayoutManager from '../services/LayoutManager';
 import PlaybackController from '../services/PlaybackController';
 import { uiStore } from '../store';
 import { MasterClock } from '../lib';
@@ -17,30 +16,29 @@ class Mediator {
   #player = null;
   /** @type {any} */
   #navigator = null;
+  /** The audio-only timeline's length comes from its clips; false: an empty project's placeholder */
+  #lengthFromClips = false;
   /** @type {any} */
   #video = null;
 
   /** @param {any} videoInstance */
   registerVideo(videoInstance) {
     this.#video = videoInstance;
-    LayoutManager.registerVideo(videoInstance);
     PlaybackController.registerVideo(videoInstance);
   }
 
   /** @param {any} playerInstance */
   registerPlayer(playerInstance) {
     this.#player = playerInstance;
-    LayoutManager.registerPlayer(playerInstance);
   }
 
   /** @param {any} navigatorInstance */
   registerNavigator(navigatorInstance) {
     this.#navigator = navigatorInstance;
-    LayoutManager.registerNavigator(navigatorInstance);
     PlaybackController.registerNavigator(navigatorInstance);
     // Clips added, moved, stretched or removed, an undo, a load: without a video the
     // timeline follows them
-    project.subscribe(() => this.#fitAudioOnlyDuration());
+    project.subscribe(() => this.#fitAudioOnlyDuration({ grow: true }));
   }
 
   /**
@@ -79,7 +77,6 @@ class Mediator {
     PlaybackController.init(duration);
     this.#player.init(duration, { displayAspectRatio });
     await this.#navigator.init(duration);
-    LayoutManager.resize();
 
     const audioEnd = selectors.projectDuration({ ...project.getProject(), video: null });
 
@@ -101,6 +98,7 @@ class Mediator {
     // Without a video the timeline ends after the last clip
     const maxAudioEnd = selectors.projectDuration(migrateProject(config, { video: null }).project);
     const duration = audioOnlyDuration(maxAudioEnd);
+    this.#lengthFromClips = maxAudioEnd > 0;
 
     PlaybackController.init(duration);
     this.#player.initAudioOnly(duration);
@@ -108,28 +106,41 @@ class Mediator {
     this.#openProject(config);
     await this.#navigator.init(duration);
 
-    LayoutManager.resize();
-
     return { success: true };
   }
 
   /** The video file was deleted: the timeline goes on with the clips only */
   onVideoDeleted() {
     this.#navigator?.setThumbsLoading(true);
-    // The file is gone: not a change undo could take back. Without the video the project
-    // change fits the timeline to the clips.
+    // The file is gone: not a change undo could take back. Without the video the timeline
+    // ends after the clips.
     project.execute({ type: 'project.clearVideo' }, { record: false });
+    this.#fitAudioOnlyDuration();
   }
 
-  /** Without a video the timeline ends after the last clip of the project */
-  #fitAudioOnlyDuration() {
+  /** The audio-only timeline ends after its last clip again (Fit) */
+  fitTimelineToClips() {
+    this.#fitAudioOnlyDuration();
+  }
+
+  /**
+   * Without a video the timeline ends after the last clip of the project. While the project
+   * changes it only grows: a shorter one would rescale the view under an edit just made. An
+   * empty project's length is a placeholder its first clips replace.
+   * @param {{ grow?: boolean }} [options] - grow: never shorter than now
+   */
+  #fitAudioOnlyDuration({ grow = false } = {}) {
     const current = project.getProject();
 
     if (current.video) {
       return;
     }
 
-    const duration = audioOnlyDuration(selectors.projectDuration(current));
+    const clipsEnd = selectors.projectDuration(current);
+    const fitted = audioOnlyDuration(clipsEnd);
+    const duration =
+      grow && this.#lengthFromClips ? Math.max(fitted, MasterClock.getDuration()) : fitted;
+    this.#lengthFromClips = clipsEnd > 0;
 
     // The clock holds the length: nothing to do while it already has this one
     if (!this.#navigator || duration === MasterClock.getDuration()) {

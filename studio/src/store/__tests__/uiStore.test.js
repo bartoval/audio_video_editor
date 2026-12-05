@@ -26,6 +26,15 @@ describe('uiStore', () => {
     });
   });
 
+  describe('sideColumnWidth', () => {
+    it("is the layout's own until dragged, then the width dragged to", () => {
+      expect(uiStore.getState().sideColumnWidth).toBe(null);
+
+      uiStore.actions.setSideColumnWidth(480);
+      expect(uiStore.getState().sideColumnWidth).toBe(480);
+    });
+  });
+
   describe('pushToast', () => {
     it('adds a toast with auto-generated id', () => {
       uiStore.actions.pushToast({ type: 'success', msg: 'Saved!' });

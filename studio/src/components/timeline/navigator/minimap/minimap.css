@@ -61,13 +61,16 @@
   pointer-events: none;
 }
 
+/* A marker's tick: in the markers' colour, outlined dark so it reads inside the lit view too */
 .minimap-marker {
   position: absolute;
   top: 2px;
   width: 2px;
   height: calc(100% - 4px);
-  background: var(--accent-default);
+  background: var(--fn-marker);
+  box-shadow: 0 0 0 1px var(--overlay-shade);
   transform: translateX(-50%);
+  z-index: 3;
 }
 
 .minimap-viewport {
@@ -77,15 +80,18 @@
   cursor: grab;
   box-sizing: border-box;
   border-radius: var(--radius-1);
-  /* The part of the timeline on screen: in the accent, so it reads at a glance */
-  background: var(--accent-soft);
-  border: 1px solid color-mix(in srgb, var(--accent-default) 70%, transparent);
+  /* The part of the timeline on screen: lit in the zoom's colour, so it reads at a glance */
+  background: color-mix(in srgb, var(--fn-zoom) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fn-zoom) 70%, transparent);
+  box-shadow:
+    0 0 10px color-mix(in srgb, var(--fn-zoom) 30%, transparent),
+    inset 0 0 8px color-mix(in srgb, var(--fn-zoom) 22%, transparent);
   z-index: 2;
 }
 
 .minimap-viewport:hover {
-  background: color-mix(in srgb, var(--accent-default) 26%, transparent);
-  border-color: var(--accent-default);
+  background: color-mix(in srgb, var(--fn-zoom) 26%, transparent);
+  border-color: var(--fn-zoom);
 }
 
 .minimap-viewport:active {
@@ -114,7 +120,7 @@
 
 /* Resize grips at the viewport edges */
 .minimap-handle {
-  --minimap-grip: color-mix(in srgb, var(--accent-default) 55%, transparent);
+  --minimap-grip: color-mix(in srgb, var(--fn-zoom) 55%, transparent);
 }
 
 .minimap-handle-left {
@@ -130,5 +136,5 @@
 }
 
 .minimap-handle:hover {
-  --minimap-grip: var(--accent-default);
+  --minimap-grip: var(--fn-zoom);
 }

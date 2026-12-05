@@ -1,15 +1,9 @@
 // @ts-check
 
-import {
-  COMPRESSOR_FIELDS,
-  DEESSER_FIELDS,
-  GATE_FIELDS,
-  createCompressor,
-  createDeesser,
-  createGate
-} from '../../../../project/dynamics';
+import { COMPRESSOR_FIELDS, DEESSER_FIELDS, GATE_FIELDS } from '../../../../project/dynamics';
 import { LABEL } from '../../../../config/constants';
 import { clamp } from '../../../../lib/utils/animation';
+import { formatDb, formatHz, roundTenth } from '../../../../lib/utils/format';
 
 /**
  * @typedef {import('../../../../project/dynamics').Field} Field
@@ -38,7 +32,6 @@ import { clamp } from '../../../../lib/utils/animation';
  * @property {string} title
  * @property {FieldRow[]} shown - in the order of the table
  * @property {FieldRow[]} advanced - under Advanced
- * @property {() => Slot} create - a new slot, as the project would make it
  */
 
 /** Steps along a field's fader */
@@ -54,32 +47,26 @@ export const REDUCTION_SCALE = 24;
 export const LEVEL_FLOOR = -60;
 
 /**
- * A value rounded for the ear: half decibels; else two figures, no finer than a hundredth
+ * A value rounded for the ear: tenths of a decibel, as the clip's volume; else two figures,
+ * no finer than a hundredth
  * @param {number} value
  * @param {string} unit
  */
 const round = (value, unit) =>
-  // `|| 0`: no "−0 dB"
-  (unit === 'dB'
-    ? Math.round(value * 2) / 2
-    : Math.round(Number(value.toPrecision(2)) * 100) / 100) || 0;
-
-/** A minus sign that reads as one: "−18 dB" */
-const minus = (/** @type {string} */ text) => text.replace('-', '−');
+  unit === 'dB' ? roundTenth(value) : Math.round(Number(value.toPrecision(2)) * 100) / 100;
 
 /**
- * A field's value as shown: its unit, a sign where the range goes both ways of 0 dB
+ * A field's value as shown: its unit, a sign where the range goes both ways of 0 dB; decibels
+ * and ratios always with a tenth, so no digit comes and goes as the fader moves
  * @param {number} value
  * @param {Field} field
  */
 export const formatField = (value, { unit, min, max }) => {
-  if (unit === ':1') return `${value}:1`;
-  if (unit === 'Hz') {
-    return value >= 1000 ? `${Number((value / 1000).toPrecision(3))} kHz` : `${value} Hz`;
-  }
-  const signed = min < 0 && max > 0 && value > 0 ? '+' : '';
+  if (unit === ':1') return `${value.toFixed(1)}:1`;
+  if (unit === 'Hz') return formatHz(value);
+  if (unit === 'dB') return formatDb(value, { signed: min < 0 && max > 0 });
 
-  return minus(`${signed}${value} ${unit}`);
+  return `${value} ${unit}`;
 };
 
 /**
@@ -136,36 +123,27 @@ export const fieldRow = (name, field) => {
  * @param {SlotType} type
  * @param {Record<string, Field>} fields
  * @param {string[]} advanced
- * @param {() => Slot} create
  * @returns {SlotRows}
  */
-const slotRows = (type, fields, advanced, create) => {
+const slotRows = (type, fields, advanced) => {
   const rows = Object.entries(fields).map(([name, field]) => fieldRow(name, field));
 
   return {
     type,
     title: LABEL.DYNAMICS_TITLES[type],
     shown: rows.filter(({ name }) => !advanced.includes(name)),
-    advanced: rows.filter(({ name }) => advanced.includes(name)),
-    create
+    advanced: rows.filter(({ name }) => advanced.includes(name))
   };
 };
 
 /** Gate, compressor and de-esser, built from their tables (ADR 017) */
 /** @type {SlotRows[]} */
 export const DYNAMICS_SLOTS = [
-  slotRows('gate', GATE_FIELDS, ['attack', 'hold', 'release'], createGate),
+  slotRows('gate', GATE_FIELDS, ['attack', 'hold', 'release']),
   // Makeup in sight: the clip's volume sits before the chain, so it brings a compressed clip up
-  slotRows('compressor', COMPRESSOR_FIELDS, ['knee'], createCompressor),
-  slotRows('deesser', DEESSER_FIELDS, [], createDeesser)
+  slotRows('compressor', COMPRESSOR_FIELDS, ['knee']),
+  slotRows('deesser', DEESSER_FIELDS, [])
 ];
-
-/**
- * Reduction as shown: one decimal, "−3.6 dB"
- * @param {number} value - dB, 0 or below
- */
-export const formatReduction = value =>
-  minus(`${(Math.round(value * 10) / 10 || 0).toFixed(1)} dB`);
 
 /**
  * What a slot does, in a few words, for its head when closed: off; else the gate's threshold,
@@ -180,7 +158,7 @@ export const summarizeSlot = (type, slot, reduction) => {
   if (type === 'deesser') return formatField(slot.frequency, DEESSER_FIELDS.frequency);
   const ratio = formatField(slot.ratio, COMPRESSOR_FIELDS.ratio);
 
-  return reduction === null ? ratio : `${ratio} · ${formatReduction(reduction)}`;
+  return reduction === null ? ratio : `${ratio} · ${formatDb(reduction)}`;
 };
 
 /**

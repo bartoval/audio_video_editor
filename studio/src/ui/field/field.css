@@ -1,13 +1,13 @@
 /* Fields: native inputs and selects as inset pills, with fixed type tokens (the root size
    follows the window width). Size: --sm. A .field is the pill around an .input that has an
-   icon before it or a unit after it. */
+   icon before it or a unit after it. --field-color is the text's colour. */
 .input,
 .select,
 .field {
   height: 34px;
   font-family: inherit;
   font-size: var(--font-size-3);
-  color: var(--text-default);
+  color: var(--field-color, var(--text-default));
   background-color: var(--surface-inset);
   border: 1px solid transparent;
   border-radius: var(--radius-full);
@@ -73,7 +73,7 @@
 .input:disabled,
 .select:disabled,
 .field:has(:disabled) {
-  opacity: 0.5;
+  opacity: var(--state-disabled);
   cursor: not-allowed;
 }
 

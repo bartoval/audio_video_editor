@@ -182,6 +182,45 @@ describe('TracksController', () => {
     expect(drawn.size).toBe(0);
   });
 
+  const STEMS = [
+    { id: 'vocals.wav', label: 'Song – Vocals', duration: 10 },
+    { id: 'drums.wav', label: 'Song – Drums', duration: 10 }
+  ];
+
+  it("puts a song's stems in place of each of its clips, aligned, in one undo step", () => {
+    controller.addFromLibrary([SONG], { start: 4 });
+    controller.addFromLibrary([SONG], { start: 30 });
+    const before = project.getProject();
+
+    controller.placeStems('song.wav', STEMS);
+
+    expect(clips().some(clip => clip.audioId === 'song.wav')).toBe(false);
+    expect(
+      clips()
+        .map(clip => [clip.audioId, clip.start])
+        .sort()
+    ).toEqual([
+      ['drums.wav', 30],
+      ['drums.wav', 4],
+      ['vocals.wav', 30],
+      ['vocals.wav', 4]
+    ]);
+    expect(rows()).toHaveLength(4);
+
+    project.undo();
+    expect(project.getProject()).toEqual(before);
+  });
+
+  it("puts a song's stems on rows of their own when the song is not on the timeline", () => {
+    controller.placeStems('song.wav', STEMS);
+
+    expect(clips().map(clip => [clip.audioId, clip.start])).toEqual([
+      ['vocals.wav', 0],
+      ['drums.wav', 0]
+    ]);
+    expect(rows()).toHaveLength(2);
+  });
+
   it('puts songs dropped on a row on that row, where they were dropped', () => {
     controller.addFromLibrary([SONG]);
     const [rowId] = rows();

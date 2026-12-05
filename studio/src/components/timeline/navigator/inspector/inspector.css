@@ -119,8 +119,10 @@
   font-size: var(--font-size-1);
 }
 
-/* Play the clip alone, over its waveform */
+/* Play the clip alone, over its waveform: the play lit in the clip's hue, as its waveform */
 .inspector-strip {
+  --button-tone: var(--clip-hue);
+
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -138,20 +140,9 @@
   --waveform-line-width: 2px;
 }
 
-/* The fades in one line, a row that opens their fields */
+/* The fades in one line, a row that opens their fields (ui/disclosure) */
 .inspector-fades-toggle {
   width: 100%;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.inspector-fades-toggle:disabled {
-  cursor: default;
 }
 
 .inspector-fades-summary {
@@ -165,13 +156,6 @@
 
 .inspector-fades-chevron {
   justify-self: end;
-  color: var(--text-faint);
-  font-size: var(--font-size-1);
-  transition: transform var(--motion-elastic) var(--ease-spring);
-}
-
-.inspector-fades-toggle[aria-expanded='true'] .inspector-fades-chevron {
-  transform: rotate(90deg);
 }
 
 /* Fade length (seconds) and curve, across the control and value columns */
@@ -206,8 +190,8 @@
   font-size: var(--font-size-2);
 }
 
-/* A wide Inspector (the side panel in Video mode) puts the cards side by side, still in signal
-   order, so a value stays near its name and nothing hides below the fold */
+/* A wide Inspector (the side panel in Video mode) puts the cards side by side in the order they
+   read (Clip, Output, Effects), so a value stays near its name and nothing hides below the fold */
 @container inspector (min-width: 720px) {
   .inspector-body {
     display: grid;
@@ -216,7 +200,7 @@
     grid-template-areas:
       'strip strip'
       'clip effects'
-      'clip output';
+      'output effects';
     align-content: start;
   }
 
@@ -254,7 +238,7 @@
     grid-template-rows: auto auto;
     grid-template-areas:
       'strip strip strip'
-      'clip effects output';
+      'clip output effects';
   }
 }
 

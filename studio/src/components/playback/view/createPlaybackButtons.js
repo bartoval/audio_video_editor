@@ -19,7 +19,7 @@ export function createPlaybackButtons($parent) {
 
   const $el = createElement('div', {
     className: 'transport-group',
-    attrs: { role: 'group', 'aria-label': LABEL.PLAYBACK_CONTROLS },
+    attributes: { role: 'group', 'aria-label': LABEL.PLAYBACK_CONTROLS },
     parent: $container
   });
 
@@ -99,7 +99,7 @@ export function createPlaybackButtons($parent) {
 
   const $markerGroup = createElement('div', {
     className: 'transport-group transport-group--markers',
-    attrs: { role: 'group', 'aria-label': LABEL.MARKER_NAVIGATION },
+    attributes: { role: 'group', 'aria-label': LABEL.MARKER_NAVIGATION },
     parent: $container
   });
 

@@ -1,15 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-vi.mock('../../services/LayoutManager', () => ({
-  default: {
-    init: vi.fn(),
-    registerVideo: vi.fn(),
-    registerPlayer: vi.fn(),
-    registerNavigator: vi.fn(),
-    resize: vi.fn()
-  }
-}));
-
 // The clock's length, as PlaybackController sets it
 const clock = vi.hoisted(() => ({ duration: 0 }));
 
@@ -236,5 +226,53 @@ describe('Mediator video events', () => {
     project.execute({ type: 'clip.add', clip: clip('b', 900) });
 
     expect(navigator.updateDuration).not.toHaveBeenCalled();
+  });
+
+  it('lets an edit lengthen the audio-only timeline but not shorten it, so the view never rescales; Fit ends it after the last clip again', async () => {
+    const { createClip } = await import('../../project');
+    const navigator = { init: vi.fn().mockResolvedValue(true), updateDuration: vi.fn() };
+    Mediator.registerPlayer({ initAudioOnly: vi.fn() });
+    Mediator.registerNavigator(navigator);
+    await Mediator.initAudioOnly({});
+    project.execute({ type: 'row.add', id: 'r' });
+    project.execute({
+      type: 'clip.add',
+      clip: createClip({ id: 'a', rowId: 'r', audioId: 'song.wav', source: { start: 0, end: 30 } })
+    });
+    expect(clock.duration).toBe(30);
+    navigator.updateDuration.mockClear();
+
+    // Shorter: the timeline keeps its length
+    project.execute({ type: 'clip.setStretch', clipId: 'a', stretch: 0.5 });
+    expect(clock.duration).toBe(30);
+    expect(navigator.updateDuration).not.toHaveBeenCalled();
+
+    // Longer: it grows
+    project.execute({ type: 'clip.setStretch', clipId: 'a', stretch: 1.5 });
+    expect(clock.duration).toBe(45);
+    expect(navigator.updateDuration).toHaveBeenLastCalledWith(45);
+
+    project.execute({ type: 'clip.setStretch', clipId: 'a', stretch: 0.5 });
+    Mediator.fitTimelineToClips();
+    expect(clock.duration).toBe(15);
+    expect(navigator.updateDuration).toHaveBeenLastCalledWith(15);
+  });
+
+  it("replaces an empty project's placeholder length with its first clips", async () => {
+    const { createClip } = await import('../../project');
+    const navigator = { init: vi.fn().mockResolvedValue(true), updateDuration: vi.fn() };
+    Mediator.registerPlayer({ initAudioOnly: vi.fn() });
+    Mediator.registerNavigator(navigator);
+    await Mediator.initAudioOnly({});
+    const placeholder = clock.duration;
+
+    project.execute({ type: 'row.add', id: 'r' });
+    project.execute({
+      type: 'clip.add',
+      clip: createClip({ id: 'a', rowId: 'r', audioId: 'song.wav', source: { start: 0, end: 12 } })
+    });
+
+    expect(placeholder).toBeGreaterThan(12);
+    expect(clock.duration).toBe(12);
   });
 });

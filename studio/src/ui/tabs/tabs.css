@@ -1,4 +1,6 @@
-/* Tabs: segmented pill; the selected tab sits on an indicator that slides between tabs */
+/* Tabs: segmented pill; the selected tab sits on an indicator that slides between tabs.
+   Colours: --tabs-color and --tabs-selected-color for the text; on keys, --tabs-led-color,
+   --tabs-led-glow and --tabs-ring-color for the selected one's light. */
 .tabs {
   position: relative;
   display: flex;
@@ -40,7 +42,7 @@
   background: transparent;
   border: 0;
   border-radius: var(--radius-full);
-  color: var(--text-subtle);
+  color: var(--tabs-color, var(--text-subtle));
   font-size: var(--font-size-3);
   font-weight: 500;
   cursor: pointer;
@@ -58,7 +60,7 @@
 .tabs__tab[aria-selected='true'],
 .tabs__tab[aria-selected='true']:hover {
   background: transparent;
-  color: var(--text-default);
+  color: var(--tabs-selected-color, var(--text-default));
   font-weight: 600;
   cursor: default;
 }
@@ -135,14 +137,16 @@
   background: var(--glass-well);
   box-shadow:
     var(--glass-well-shadow),
-    0 0 0 1px var(--accent-ring);
+    0 0 0 1px var(--tabs-ring-color, var(--accent-ring));
 }
 
 .tabs--keys .tabs__tab[aria-selected='true']::before {
-  background: var(--accent-neon-edge);
-  box-shadow:
+  background: var(--tabs-led-color, var(--accent-neon-edge));
+  box-shadow: var(
+    --tabs-led-glow,
     0 0 6px var(--accent-default),
-    0 0 12px var(--accent-glow-value);
+    0 0 12px var(--accent-glow-value)
+  );
 }
 
 @media (prefers-reduced-motion: reduce) {

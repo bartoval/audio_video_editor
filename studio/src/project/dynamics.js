@@ -125,6 +125,15 @@ export const createCompressor = () =>
 /** @returns {Deesser} */
 export const createDeesser = () => /** @type {Deesser} */ ({ on: true, ...values(DEESSER_FIELDS) });
 
+const CREATE = { gate: createGate, compressor: createCompressor, deesser: createDeesser };
+
+/**
+ * What a clip without the slot shows to set, and plays as nothing: its defaults, off. A slot
+ * equal to it is no change from none.
+ * @param {'gate' | 'compressor' | 'deesser'} type
+ */
+export const restingSlot = type => ({ ...CREATE[type](), on: false });
+
 /**
  * Why a slot's value cannot be used, or null
  * @param {string} name

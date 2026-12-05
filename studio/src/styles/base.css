@@ -99,6 +99,13 @@ label {
   display: inline-block;
 }
 
+/* The app's labels: a ui part with a label of its own (a setting's name) styles it over this */
+:where(.studio) label {
+  font-size: var(--font-size-2);
+  font-weight: 500;
+  color: var(--text-subtle);
+}
+
 /* Form controls take the font of the page, not the browser's */
 input,
 button,

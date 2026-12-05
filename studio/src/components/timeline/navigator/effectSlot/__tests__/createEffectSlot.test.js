@@ -34,19 +34,23 @@ describe('createEffectSlot', () => {
     expect($('summary').textContent).toBe('2 bands');
     expect($('on').checked).toBe(true);
     expect($('on').style.getPropertyValue('--lamp-color')).toBe('var(--fn-eq)');
+    expect(slot.body).toBe($('body'));
     expect(slot.body.parentElement).toBe(slot.el);
   });
 
-  it('opens and closes its body, closed at first', () => {
-    expect(slot.body.hidden).toBe(true);
-
-    $('toggle').click();
-    expect(slot.body.hidden).toBe(false);
+  it('closes and opens its body with the reveal motion, open at first', () => {
+    expect($('toggle').classList.contains('disclosure')).toBe(true);
+    expect($('toggle').querySelector('.disclosure__chevron')).not.toBeNull();
+    expect($('body').classList.contains('reveal')).toBe(true);
+    expect($('body').hidden).toBe(false);
     expect($('toggle').getAttribute('aria-expanded')).toBe('true');
-    expect(slot.el.classList.contains('is-open')).toBe(true);
 
     $('toggle').click();
-    expect(slot.body.hidden).toBe(true);
+    expect($('body').hidden).toBe(true);
+    expect($('toggle').getAttribute('aria-expanded')).toBe('false');
+
+    $('toggle').click();
+    expect($('body').hidden).toBe(false);
   });
 
   it('follows its state: off, changed, and disabled without a clip', () => {

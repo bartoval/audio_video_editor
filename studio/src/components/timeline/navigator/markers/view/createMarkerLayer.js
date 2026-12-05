@@ -1,4 +1,4 @@
-import { createElement, applyTransform3d } from '../../../../../lib';
+import { createElement, applyTransform3d, formatTime } from '../../../../../lib';
 import { buttonClass, icon, startDrag } from '../../../../../ui';
 import { LABEL } from '../../../../../config/constants';
 
@@ -54,12 +54,7 @@ export function createMarkerLayer($parent) {
   let dragState = null;
   let clickTimeout = null;
 
-  const timeToLabel = seconds => {
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  };
+  const timeToLabel = seconds => formatTime(seconds, { padMinutes: false });
 
   /** Pointer moves larger than this (px) make a press a drag instead of a click */
   const DRAG_THRESHOLD = 3;

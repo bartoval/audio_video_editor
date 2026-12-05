@@ -196,7 +196,7 @@ describe('TracksEventHandler', () => {
 
       $hook.dispatchEvent(event);
 
-      expect(mockZone.dragStart).toHaveBeenCalledWith('resize');
+      expect(mockZone.dragStart).toHaveBeenCalledWith('resize', expect.any(Number));
     });
 
     it('adds dragging class during move', () => {

@@ -500,6 +500,77 @@ export const clipCommands = {
     }
   },
 
+  'clip.toStems': {
+    description:
+      "Put a song's stems in place of one of its clips: the first in its row, the others in new rows right below, each as the clip was (region, time, stretch, pitch, volume, fades, effects)",
+    schema: object(
+      {
+        clipId: CLIP_ID,
+        stems: list(
+          "the stems, in their order: library audio of the same length as the clip's",
+          object(
+            {
+              audioId: string('library audio of the stem'),
+              label: string('optional: its name')
+            },
+            ['audioId']
+          )
+        ),
+        ids: list("optional: ids for the stems' clips", string('id')),
+        rowIds: list('optional: ids for the rows of all but the first', string('id'))
+      },
+      ['clipId', 'stems']
+    ),
+    prepare: (_project, command) => {
+      const count = command.stems?.length ?? 0;
+      return {
+        ...command,
+        ids: command.ids ?? Array.from({ length: count }, () => newId()),
+        rowIds: command.rowIds ?? Array.from({ length: Math.max(0, count - 1) }, () => newId())
+      };
+    },
+    validate: (project, command) => {
+      const missing = missingClip(project, command);
+      if (missing) return missing;
+      const { stems, ids, rowIds } = command;
+      if (!Array.isArray(stems) || stems.length === 0) return 'stems must list at least one stem';
+      if (stems.some(stem => typeof stem?.audioId !== 'string' || !stem.audioId)) {
+        return 'each stem needs its audioId';
+      }
+      if (ids.length !== stems.length) return 'ids must be one per stem';
+      if (rowIds.length !== stems.length - 1) return 'rowIds must be one per stem but the first';
+      const taken = ids.find(id => project.clips[id]);
+      if (taken) return `A clip with id "${taken}" exists`;
+      const row = rowIds.find(id => hasRow(project, id));
+      return row ? `A row with id "${row}" exists` : null;
+    },
+    apply: (project, { clipId, stems, ids, rowIds }) => {
+      const clip = project.clips[clipId];
+      const rows = [...project.rows];
+      rows.splice(rowIndex(project, clip.rowId) + 1, 0, ...rowIds.map(id => ({ id })));
+      let next = dropClip({ ...project, rows }, clipId);
+      stems.forEach(({ audioId, label }, index) => {
+        next = putClip(next, {
+          ...clip,
+          id: ids[index],
+          rowId: index === 0 ? clip.rowId : rowIds[index - 1],
+          audioId,
+          label: label ?? clip.label
+        });
+      });
+
+      // Undone: the stems go, then their empty rows, then the clip is back in its row
+      return {
+        project: next,
+        inverse: [
+          ...ids.map(id => ({ type: 'clip.remove', clipId: id })),
+          ...rowIds.map(rowId => ({ type: 'row.remove', rowId })),
+          { type: 'clip.add', clip }
+        ]
+      };
+    }
+  },
+
   'clip.setStretch': clipSetter(
     'Play a clip faster or slower: its length becomes its region times the stretch',
     { stretch: STRETCH },

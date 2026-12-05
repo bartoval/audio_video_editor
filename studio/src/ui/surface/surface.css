@@ -4,6 +4,7 @@
      --window    a region of the app: player, side panel, timeline
      --floating  what floats over the page: tooltips, popovers, menus (the only blurred glass)
      --card      a group inside a window: a lighter veil
+     --raised    a group that must stand out of its window: brighter, with a clearer rim
      --well      what sits into a window: tracks of faders, waveforms, wells of tools
      --clip      a clip: glass tinted with --clip-hue, set by its row; .is-selected, .is-muted
      --tinted    with any role: the waveforms inside take --clip-hue (a well showing a clip)
@@ -19,7 +20,13 @@
 }
 
 /* Only the roles with a ring draw one: a well keeps its ::before free for the component */
-:where(.surface--window, .surface--floating, .surface--card, .surface--clip)::before {
+:where(
+  .surface--window,
+  .surface--floating,
+  .surface--card,
+  .surface--raised,
+  .surface--clip
+)::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -34,11 +41,11 @@
 }
 
 .surface--window {
-  --surface-rim: var(--glass-rim);
+  --surface-rim: var(--glass-window-rim);
 
   background: var(--glass-window);
   border-radius: var(--radius-4);
-  box-shadow: var(--elevation-window);
+  box-shadow: var(--glow-lit), var(--elevation-window);
 }
 
 .surface--floating {
@@ -47,6 +54,13 @@
   background: var(--glass-window);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--elevation-floating);
+}
+
+.surface--raised {
+  --surface-rim: var(--glass-raised-strong-rim);
+
+  background: var(--glass-raised-strong);
+  border-radius: var(--radius-4);
 }
 
 .surface--card {

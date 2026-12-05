@@ -39,21 +39,19 @@ describe('PlayerPresenter', () => {
     expect(timerText()).toBe('01:05.50');
   });
 
-  it('has its progress bar under a video', () => {
-    expect(document.querySelector('.transport-scrubber')).not.toBeNull();
-    expect(document.querySelector('.player-panel--bar')).toBeNull();
-  });
-
-  it('is a compact bar without a progress bar over a timeline, and keeps its controls', () => {
+  it('is a compact bar over the timeline, a window of its own, with its progress bar and controls', () => {
     player.destroy?.();
     document.body.innerHTML = '<div class="studio-timeline"></div>';
-    player = new PlayerPresenter(document.querySelector('.studio-timeline'), { bar: true });
+    player = new PlayerPresenter(document.querySelector('.studio-timeline'));
 
-    expect(document.querySelector('.player-panel--bar')).not.toBeNull();
-    expect(document.querySelector('.transport-scrubber')).toBeNull();
+    expect(
+      document.querySelector('.studio-timeline > .player-panel.surface--window')
+    ).not.toBeNull();
+    // Where it plays, and a place to drag it to: the timeline may be zoomed elsewhere
+    expect(document.querySelector('.transport-scrubber')).not.toBeNull();
     expect(document.querySelector('.button--play')).not.toBeNull();
 
-    // Times and lengths still reach the timer, with no progress bar to update
+    // Times and lengths reach the timer
     player.setState({ currentTime: 3, duration: 10 });
     expect(timerText()).toBe('00:03.00');
   });

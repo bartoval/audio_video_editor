@@ -1,30 +1,18 @@
 /** Timer factory - displays current time, duration, and aspect ratio */
 import { LABEL } from '../../../config/constants';
 import { createElement } from '../../../lib';
-import { formatAspectRatio } from '../../../lib/utils/format';
+import { formatAspectRatio, formatTime } from '../../../lib/utils/format';
 
-const formatTime = time => {
-  if (time === null || time === undefined || isNaN(time)) {
-    return '--:--.--';
-  }
-
-  const sec = Math.floor(time) % 60;
-  const min = Math.floor(time / 60) % 60;
-  const ms = Math.floor((time * 100) % 100);
-
-  const secStr = sec < 10 ? '0' + sec : String(sec);
-  const minStr = min < 10 ? '0' + min : String(min);
-  const msStr = ms < 10 ? '0' + ms : String(ms);
-
-  return `${minStr}:${secStr}.${msStr}`;
-};
+/** The clock's time: mm:ss.cc */
+const formatClock = time => formatTime(time, { decimals: 2 });
 
 export function createTimer($parent) {
   let lastTimeFormatted = '';
 
   const $el = createElement('div', {
     className: 'split',
-    attrs: { role: 'timer', 'aria-live': 'polite', 'aria-atomic': 'true' },
+    // A timer is not read aloud as it changes (its implicit aria-live is off): it runs while playing
+    attributes: { role: 'timer' },
     html: `
       <span data-ref="ratio" class="ratio-badge" aria-label="${LABEL.ASPECT_RATIO}" hidden></span>
       <div class="timer-display">
@@ -44,7 +32,7 @@ export function createTimer($parent) {
 
     setState(state) {
       if (state.currentTime !== undefined) {
-        const formatted = formatTime(state.currentTime);
+        const formatted = formatClock(state.currentTime);
 
         if (formatted !== lastTimeFormatted) {
           lastTimeFormatted = formatted;
@@ -53,7 +41,7 @@ export function createTimer($parent) {
       }
 
       if (state.duration !== undefined) {
-        $duration.textContent = '/ ' + formatTime(state.duration);
+        $duration.textContent = '/ ' + formatClock(state.duration);
       }
 
       if (state.aspectRatio !== undefined) {

@@ -1,4 +1,8 @@
-import { formatDuration } from '../../../lib';
+import { formatTime } from '../../../lib';
+import { placeBeside } from '../../../ui';
+
+/** Px under the pointer's hot spot the box keeps clear of, so the arrow does not cover it */
+const POINTER_HEIGHT = 7;
 
 /**
  * TimeTooltip - Centralized tooltip for navigator time display
@@ -47,12 +51,12 @@ export default class TimeTooltip {
    */
   showTime(time, clientX, clientY) {
     this.#$tooltipTitle.textContent = '';
-    this.#$tooltipCurrent.textContent = formatDuration(time);
+    this.#$tooltipCurrent.textContent = formatTime(time, { decimals: 3 });
     this.#$tooltip.classList.add('time-only');
     this.#clipBottom = null;
 
-    this.#position(clientX, clientY);
     this.#show();
+    this.#position(clientX, clientY);
   }
 
   /**
@@ -67,14 +71,14 @@ export default class TimeTooltip {
   showTrack(track, time, clientX, clientY, clipBottom = null) {
     this.#clipBottom = clipBottom;
     this.#$tooltipTitle.textContent = track.getLabel() || 'Track';
-    this.#$tooltipCurrent.textContent = formatDuration(time);
-    this.#$tooltipStart.textContent = formatDuration(track.getStart());
-    this.#$tooltipEnd.textContent = formatDuration(track.getEnd());
-    this.#$tooltipDuration.textContent = formatDuration(track.getDuration());
+    this.#$tooltipCurrent.textContent = formatTime(time, { decimals: 3 });
+    this.#$tooltipStart.textContent = formatTime(track.getStart(), { decimals: 3 });
+    this.#$tooltipEnd.textContent = formatTime(track.getEnd(), { decimals: 3 });
+    this.#$tooltipDuration.textContent = formatTime(track.getDuration(), { decimals: 3 });
     this.#$tooltip.classList.remove('time-only');
 
-    this.#position(clientX, clientY);
     this.#show();
+    this.#position(clientX, clientY);
   }
 
   /**
@@ -101,17 +105,20 @@ export default class TimeTooltip {
     return this.#isVisible;
   }
 
+  /**
+   * Under the pointer, or under the clip it reads, and inside the window, as every floating box
+   * (measured while shown: hidden it has no size)
+   */
   #position(clientX, clientY) {
-    const height = this.#$tooltip.offsetHeight;
-    let top = clientY + 15;
+    const bottom = this.#clipBottom ?? clientY + POINTER_HEIGHT;
+    const { left, top } = placeBeside(
+      { left: clientX, top: clientY, width: 0, height: bottom - clientY },
+      { width: this.#$tooltip.offsetWidth, height: this.#$tooltip.offsetHeight },
+      { placement: 'bottom', gap: 8 }
+    );
 
-    // Over a clip: just below it, unless that leaves the window
-    if (this.#clipBottom !== null && this.#clipBottom + 8 + height <= window.innerHeight - 4) {
-      top = this.#clipBottom + 8;
-    }
-
-    this.#$tooltip.style.left = clientX + 15 + 'px';
-    this.#$tooltip.style.top = top + 'px';
+    this.#$tooltip.style.left = `${left}px`;
+    this.#$tooltip.style.top = `${top}px`;
   }
 
   #show() {

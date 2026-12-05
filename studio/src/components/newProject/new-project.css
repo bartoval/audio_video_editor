@@ -1,5 +1,8 @@
 /* New project: a name and the kinds to choose from. The dialog rises in with its kinds; the
-   kind under the pointer lifts, the chosen one glows. */
+   kind under the pointer and the chosen one light up with the windows' violet glow, the others
+   rest faded, as if off (a filter: opacity is their entrance's). A kind never
+   moves under the pointer: a lift would take it from under the pointer at its edge, and it
+   would shake. */
 .new-project-dialog[open] {
   animation: new-project-in var(--motion-slow) var(--ease-enter) both;
 }
@@ -48,7 +51,9 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-4);
   cursor: pointer;
+  filter: opacity(var(--state-off));
   transition:
+    filter var(--motion-base) var(--ease-enter),
     transform var(--motion-base) var(--ease-enter),
     border-color var(--motion-base) var(--ease-enter),
     background-color var(--motion-base) var(--ease-enter),
@@ -63,10 +68,16 @@
   }
 }
 
-.project-kind:hover {
-  transform: translateY(-3px);
-  border-color: var(--border-strong);
-  box-shadow: var(--elevation-2);
+.project-kind:hover,
+.project-kind:has(input:checked) {
+  border-color: var(--accent-default);
+  box-shadow: var(--glow-lit);
+}
+
+.project-kind:hover,
+.project-kind:has(input:checked),
+.project-kind:has(input:focus-visible) {
+  filter: none;
 }
 
 .project-kind:has(input:checked) {
@@ -75,8 +86,6 @@
   --kind-icon-shadow: var(--accent-bevel), var(--shadow-handle);
 
   background: var(--accent-soft);
-  border-color: var(--accent-default);
-  box-shadow: var(--shadow-glow);
 }
 
 .project-kind:has(input:focus-visible) {
@@ -120,7 +129,6 @@
     animation: none;
   }
 
-  .project-kind:hover,
   .project-kind:hover .project-kind__icon {
     transform: none;
   }

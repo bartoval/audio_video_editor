@@ -2,7 +2,7 @@
 
 import { effect } from '../../../../lib/signal';
 import { LABEL } from '../../../../config/constants';
-import { icon } from '../../../../ui';
+import { bindDisclosure, disclosureChevron } from '../../../../ui';
 
 /**
  * @template T
@@ -17,7 +17,7 @@ import { icon } from '../../../../ui';
  * @property {string} lampColor - the switch's lamp, the effect's colour (a CSS colour)
  * @property {string} [className] - the effect's own class, for its body's layout
  * @property {ReadonlySignal<boolean>} enabled - a clip is selected
- * @property {ReadonlySignal<boolean>} on - the effect plays; off, it stays there to set, quieter
+ * @property {ReadonlySignal<boolean>} on - the effect plays; off, it stays there to set
  * @property {ReadonlySignal<boolean>} changed - not the project's: a change not applied yet
  * @property {ReadonlySignal<string>} summary - what it does, in a few words, read while closed
  * @property {() => void} onBypass - the switch was turned
@@ -25,12 +25,12 @@ import { icon } from '../../../../ui';
 
 /**
  * An effect's slot in the Inspector (ADR 017): a head with the effect's name, a dot when
- * changed, its summary and its on switch, which opens and closes the body. Closed at first,
- * so the Inspector reads at a glance; without a clip it stays in place, disabled.
+ * changed, its summary and its on switch, which opens and closes the body. Open at first, so
+ * its settings are in sight; without a clip it stays in place, disabled.
  * @param {HTMLElement} $parent
  * @param {EffectSlotOptions} options
  * @returns {{ el: HTMLElement, body: HTMLElement, destroy: () => void }} body: where the
- *   effect's settings go
+ *   effect's settings go, the part that opens
  */
 export function createEffectSlot($parent, options) {
   const { id, title, enabled, on, changed, summary } = options;
@@ -39,15 +39,15 @@ export function createEffectSlot($parent, options) {
   el.setAttribute('aria-label', title);
   el.innerHTML = `
     <div class="effect-slot__header">
-      <button type="button" class="effect-slot__toggle" data-ref="toggle" aria-expanded="false" aria-controls="${id}-body">
-        <span class="effect-slot__chevron">${icon('chevron-right')}</span>
+      <button type="button" class="effect-slot__toggle disclosure" data-ref="toggle" aria-controls="${id}-body">
+        ${disclosureChevron()}
         <span class="effect-slot__title">${title}</span>
         <span class="dot" data-ref="changed" role="img" aria-label="${LABEL.CHANGED}" hidden></span>
         <span class="effect-slot__summary" data-ref="summary"></span>
       </button>
       <input type="checkbox" class="switch switch--lamp" data-ref="on" aria-label="${options.onLabel}">
     </div>
-    <div class="effect-slot__body reveal" id="${id}-body" data-ref="body" hidden></div>
+    <div class="effect-slot__body reveal" id="${id}-body" data-ref="body"></div>
   `;
   $parent.append(el);
 
@@ -59,13 +59,7 @@ export function createEffectSlot($parent, options) {
   $on.style.setProperty('--lamp-color', options.lampColor);
 
   // Opening and closing is the slot's own: it changes nothing of the clip, nor the other slots
-  const handleToggle = () => {
-    const open = $toggle.getAttribute('aria-expanded') !== 'true';
-    $toggle.setAttribute('aria-expanded', String(open));
-    el.classList.toggle('is-open', open);
-    $body.hidden = !open;
-  };
-  $toggle.addEventListener('click', handleToggle);
+  const disclosure = bindDisclosure($toggle, $body, { open: true });
   $on.addEventListener('change', options.onBypass);
 
   const dispose = effect(() => {
@@ -83,7 +77,7 @@ export function createEffectSlot($parent, options) {
     body: $body,
     destroy() {
       dispose();
-      $toggle.removeEventListener('click', handleToggle);
+      disclosure.destroy();
       $on.removeEventListener('change', options.onBypass);
       el.remove();
     }

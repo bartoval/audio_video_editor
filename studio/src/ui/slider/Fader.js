@@ -167,6 +167,10 @@ export function createFader($input, { origin, $value, parse = parseNumber } = {}
   return {
     el: $fader,
     sync,
+    /** What it sets is not heard (an effect turned off): drawn empty and faded, still settable */
+    setBypassed(/** @type {boolean} */ bypassed) {
+      $fader.classList.toggle('is-bypassed', bypassed);
+    },
     destroy() {
       $input.removeEventListener('input', sync);
       $input.removeEventListener('pointerdown', onPointerDown);

@@ -192,6 +192,20 @@ describe('createFader', () => {
     expect(document.querySelector('.fader__entry')).toBeNull();
   });
 
+  it('is drawn bypassed while what it sets is not heard, and can still be set', () => {
+    make({ origin: 0 });
+    fader.setBypassed(true);
+    expect(fader.el.classList.contains('is-bypassed')).toBe(true);
+
+    pointer('pointerdown', 100);
+    pointer('pointermove', 150);
+    pointer('pointerup', 150);
+    expect($input.value).toBe('50');
+
+    fader.setBypassed(false);
+    expect(fader.el.classList.contains('is-bypassed')).toBe(false);
+  });
+
   it('stops following once destroyed', () => {
     make();
     fader.destroy();

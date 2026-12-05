@@ -2,9 +2,16 @@
 
 import { computed, effect } from '../../../../lib/signal';
 import { LABEL } from '../../../../config/constants';
-import { createFader, createMeter, createTabs } from '../../../../ui';
+import {
+  bindDisclosure,
+  createFader,
+  createMeter,
+  createTabs,
+  disclosureChevron
+} from '../../../../ui';
 import { createEffectSlot } from '../effectSlot/createEffectSlot';
-import { POSITIONS, formatReduction, reductionShare, summarizeSlot } from './dynamicsRows';
+import { POSITIONS, reductionShare, summarizeSlot } from './dynamicsRows';
+import { formatDb } from '../../../../lib/utils/format';
 
 /**
  * @typedef {import('./dynamicsRows').SlotRows} SlotRows
@@ -61,7 +68,7 @@ export function createDynamicsSlotView($parent, options) {
     id,
     title,
     onLabel: LABEL.DYNAMICS_ON(title),
-    lampColor: 'var(--fn-dynamics)',
+    lampColor: 'var(--dynamics-color)',
     className: `dynamics-slot dynamics-slot--${type}`,
     enabled,
     on: computed(() => slot.get().on),
@@ -79,15 +86,17 @@ export function createDynamicsSlotView($parent, options) {
     <div class="setting">
       <span class="setting__label">${LABEL.DYNAMICS_REDUCTION}</span>
       <span data-ref="meter"></span>
-      <span class="setting__value" data-ref="reduction">${formatReduction(0)}</span>
+      <span class="setting__value" data-ref="reduction">${formatDb(0)}</span>
     </div>
     ${shown.map(row => fieldMarkup(id, row)).join('')}
     ${
       advanced.length > 0
-        ? `<details class="dynamics-slot__advanced">
-            <summary class="dynamics-slot__advanced-toggle">${LABEL.DYNAMICS_ADVANCED}</summary>
+        ? `<button type="button" class="dynamics-slot__advanced-toggle disclosure" data-ref="advancedToggle" aria-controls="${id}-advanced">
+            ${disclosureChevron()}${LABEL.DYNAMICS_ADVANCED}
+          </button>
+          <div class="reveal" id="${id}-advanced" data-ref="advanced">
             ${advanced.map(row => fieldMarkup(id, row)).join('')}
-          </details>`
+          </div>`
         : ''
     }
     <div class="dynamics-slot__actions">
@@ -98,6 +107,9 @@ export function createDynamicsSlotView($parent, options) {
   const $ = (/** @type {string} */ ref) =>
     /** @type {HTMLElement} */ (el.querySelector(`[data-ref="${ref}"]`));
   const $reduction = $('reduction');
+  // The rarely set fields, closed at first
+  const advancedPart =
+    advanced.length > 0 ? bindDisclosure($('advancedToggle'), $('advanced')) : null;
   const $remove = /** @type {HTMLButtonElement} */ ($('remove'));
   // Gain taken away fills from the right, in the dynamics' colour: never read as a level
   const meter = createMeter({ label: LABEL.DYNAMICS_REDUCTION, fromEnd: true });
@@ -164,14 +176,15 @@ export function createDynamicsSlotView($parent, options) {
         $input.value = String(row.position(current[row.name]));
         $value.textContent = row.format(current[row.name]);
         $dot.hidden = !marked[row.name];
+        fader.setBypassed(!current.on);
         fader.sync();
       });
     }),
     // What it takes away now
     effect(() => {
       const now = slot.get().on ? reduction.get() : null;
-      meter.set(reductionShare(now), now === null ? '' : formatReduction(now));
-      $reduction.textContent = formatReduction(now ?? 0);
+      meter.set(reductionShare(now), now === null ? '' : formatDb(now));
+      $reduction.textContent = formatDb(now ?? 0);
     })
   ];
 
@@ -186,6 +199,7 @@ export function createDynamicsSlotView($parent, options) {
         fader.destroy();
       });
       place?.destroy();
+      advancedPart?.destroy();
       effectSlot.destroy();
     }
   };

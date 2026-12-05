@@ -37,13 +37,13 @@ export default class LibraryActions {
       this.#model.selectAll();
     }
 
-    this.#updateToolbar();
+    this.#updateSelection();
     this.#view?.refreshVisibleSelections(this.#model.getSelectedIds());
   }
 
   toggleSelection(id) {
     this.#model.toggleSelection(id);
-    this.#updateToolbar();
+    this.#updateSelection();
     this.#view?.updateItemSelection(id, this.#model.isSelected(id));
   }
 
@@ -91,7 +91,7 @@ export default class LibraryActions {
       }
     });
 
-    this.#updateToolbar();
+    this.#updateSelection();
     this.#checkEmptyState();
   }
 
@@ -103,7 +103,7 @@ export default class LibraryActions {
 
       await this.#model.deleteItem(id);
       this.#view?.removeItem(id);
-      this.#updateToolbar();
+      this.#updateSelection();
       this.#checkEmptyState();
     } catch (error) {
       ErrorHandler.handle(error, ERROR_CONTEXT.DELETE_TRACK);
@@ -114,7 +114,7 @@ export default class LibraryActions {
     const items = this.#model.setSearchQuery(query);
 
     this.#view?.setItems(items);
-    this.#updateToolbar();
+    this.#updateSelection();
   }
 
   handleSort(field) {
@@ -138,7 +138,7 @@ export default class LibraryActions {
     uiStore.actions.setDraggingAudio(false);
 
     this.#model.deselectAll();
-    this.#updateToolbar();
+    this.#updateSelection();
     this.#view?.refreshVisibleSelections([]);
   }
 
@@ -161,7 +161,7 @@ export default class LibraryActions {
 
     this.#onAddToTimeline?.(tracks);
     this.#model.deselectAll();
-    this.#updateToolbar();
+    this.#updateSelection();
     this.#view?.refreshVisibleSelections(this.#model.getSelectedIds());
   }
 
@@ -195,12 +195,12 @@ export default class LibraryActions {
     });
   }
 
-  updateToolbar() {
-    this.#updateToolbar();
+  updateSelection() {
+    this.#updateSelection();
   }
 
-  #updateToolbar() {
-    this.#view?.updateToolbar(
+  #updateSelection() {
+    this.#view?.updateSelection(
       this.#model.getSelectedCount(),
       this.#model.getItemCount(),
       this.#model.isAllSelected()

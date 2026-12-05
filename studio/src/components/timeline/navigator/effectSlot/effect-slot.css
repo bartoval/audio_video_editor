@@ -17,24 +17,7 @@
   gap: var(--space-2);
   min-width: 0;
   min-height: 44px;
-  padding: 0;
-  background: transparent;
-  border: 0;
   color: var(--text-default);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.effect-slot__chevron {
-  display: inline-flex;
-  color: var(--text-faint);
-  font-size: var(--font-size-1);
-  transition: transform var(--motion-elastic) var(--ease-spring);
-}
-
-.effect-slot.is-open .effect-slot__chevron {
-  transform: rotate(90deg);
 }
 
 .effect-slot__title {
@@ -52,16 +35,32 @@
   text-overflow: ellipsis;
 }
 
+/* It opens and closes with ui/reveal's motion: its own transitions would replace it */
 .effect-slot__body {
   padding-bottom: var(--space-2);
-  transition: opacity var(--motion-base) var(--ease-enter);
 }
 
-/* Off: still there to set, quieter */
+/* Off: what it sets is not heard. Its name and settings turn grey; its controls are drawn empty
+   and faded by their own state (the faders', the EQ curve's). They can still be set. */
+.effect-slot.is-off {
+  --setting-label-color: var(--text-faint);
+  --setting-value-color: var(--text-faint);
+  --field-color: var(--text-faint);
+  --tabs-color: var(--text-faint);
+  --tabs-selected-color: var(--text-faint);
+  --tabs-led-color: var(--text-faint);
+  --tabs-led-glow: none;
+  --tabs-ring-color: var(--border-subtle);
+  --button-color: var(--text-faint);
+}
+
 .effect-slot.is-off .effect-slot__title {
   color: var(--text-faint);
 }
 
+/* And its body fades back, once for all it holds (--state-off); the head (name, switch) stays
+   clear to turn it on. A filter, not opacity: opacity is the reveal's, which opens and closes
+   the body */
 .effect-slot.is-off .effect-slot__body {
-  opacity: 0.55;
+  filter: opacity(var(--state-off));
 }

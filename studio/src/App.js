@@ -17,26 +17,24 @@ import * as Api from './services/api';
 import * as Offline from './services/local';
 import * as EventService from './services/EventService';
 import * as ShortcutService from './services/ShortcutService';
-import LayoutManager from './services/LayoutManager';
 import PlaybackController from './services/PlaybackController';
 import { EVENT, LABEL } from './config/constants';
+import { SIDE_COLUMN } from './config/ui';
 import { NAV } from './config/routes';
 import { isWasmSupported } from './lib/audio/wasm';
 import ErrorHandler from './services/ErrorHandler';
-import { discardOldUiState } from './store';
+import { discardOldUiState, uiStore } from './store';
 import { initStoreConnectors } from './store/storeConnectors';
-import { installTooltips } from './ui';
+import { createSplitter, installTooltips } from './ui';
 import { openNewProject } from './components/newProject';
 
 /**
- * What each kind of project shows: the page's class, where the player goes and as what, what
- * is hidden, and whether it has the Advanced switch. The transport sits with what it drives:
- * under the video, or over the timeline as a bar (music, no video), as in a DAW.
+ * What each kind of project shows: the page's class, what is hidden, and whether it has the
+ * Advanced switch. The layout is one (layout.css): a Video project adds its video over the
+ * library; the transport is a bar over the timeline in every project, as in a DAW.
  */
 const MUSIC = {
   className: 'studio--music',
-  playerSlot: '.studio-timeline',
-  playerBar: true,
   hidden: ['.studio-preview'],
   advanced: false
 };
@@ -44,13 +42,7 @@ const LAYOUTS = {
   music: MUSIC,
   // Music's layout until the Song and Montage sections come (ADR 018)
   production: { ...MUSIC, advanced: true },
-  video: {
-    className: 'studio--video',
-    playerSlot: '.studio-preview',
-    playerBar: false,
-    hidden: [],
-    advanced: false
-  }
+  video: { className: 'studio--video', hidden: [], advanced: false }
 };
 
 class App {
@@ -63,7 +55,6 @@ class App {
     await discardOldUiState();
 
     initStoreConnectors();
-    LayoutManager.init();
     PlaybackController.startLoop();
     ShortcutService.init();
     // Every data-tooltip in the page, also on elements made later
@@ -82,6 +73,21 @@ class App {
       ErrorHandler.show(LABEL.NOT_ISOLATED);
     }
 
+    // The side column is as wide as it is dragged at its edge; the panels follow their room
+    const sideColumn = createSplitter({
+      label: LABEL.RESIZE_SIDE_COLUMN,
+      value: root.querySelector('.studio-workspace').getBoundingClientRect().width,
+      min: SIDE_COLUMN.MIN_WIDTH,
+      max: () => window.innerWidth * SIDE_COLUMN.MAX_SHARE,
+      onChange: width => uiStore.actions.setSideColumnWidth(width)
+    });
+    root.querySelector('.studio-workspace').after(sideColumn.el);
+    uiStore.subscribe(({ sideColumnWidth }) => {
+      if (sideColumnWidth !== null) {
+        root.style.setProperty('--side-column-width', `${sideColumnWidth}px`);
+      }
+    });
+
     // Tabs first: the Navigator mounts the Inspector into the side panel's Inspector pane
     const sidePanel = new SidePanel(root.querySelector('.studio-library'));
 
@@ -91,7 +97,7 @@ class App {
     library.load();
 
     new Video(root.querySelector('.studio-preview'));
-    new Player(root.querySelector(layout.playerSlot), { bar: layout.playerBar });
+    new Player(root.querySelector('.studio-timeline'));
     new Header(root.querySelector('.studio-header'), { advanced: layout.advanced });
     new StatusBarPresenter(root.querySelector('.studio-footer'), { advanced: layout.advanced });
     new Navigator(root.querySelector('.studio-timeline'), {

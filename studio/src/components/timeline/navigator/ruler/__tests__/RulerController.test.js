@@ -61,6 +61,38 @@ describe('RulerController', () => {
     expect(callbacks.onStart).toHaveBeenCalledOnce();
   });
 
+  it('brings a playhead out of sight into the view when it is moved there (a seek)', () => {
+    // A 400 px view, zoomed in so the timeline is far wider than it
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(400);
+    ruler.zoomContinuous(scaleManager.getLimits().min);
+    const onScreen = () => ruler.getAbsolutePosX() - ruler.getPosX();
+
+    // The view moved away to the end: the playhead, at 0 s, is out of sight on the left
+    ruler.scrollTo(ruler.getMaxWidth() - 400);
+    expect(onScreen()).toBeLessThan(0);
+
+    ruler.moveTo(ruler.getMaxWidth() / 2);
+    expect(onScreen()).toBeGreaterThanOrEqual(0);
+    expect(onScreen()).toBeLessThanOrEqual(400);
+    vi.restoreAllMocks();
+  });
+
+  it("tells the playhead's place in the view: where it is, or the middle when out of sight", () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(400);
+    ruler.zoomContinuous(scaleManager.getLimits().min);
+
+    ruler.moveTo(100);
+    expect(ruler.getPlayheadPlace()).toBeCloseTo(ruler.getAbsolutePosX() - ruler.getPosX(), 6);
+
+    // At the view's left edge, even a hair before it by rounding: in sight, where it is
+    ruler.scrollTo(ruler.getAbsolutePosX() + 1e-12);
+    expect(ruler.getPlayheadPlace()).toBeCloseTo(0, 6);
+
+    ruler.scrollTo(ruler.getMaxWidth() - 400);
+    expect(ruler.getPlayheadPlace()).toBe(200);
+    vi.restoreAllMocks();
+  });
+
   it('sets the timeline zoom, and keeps a zoom within its limits', () => {
     expect(scaleManager.isInitialized()).toBe(true);
     const { min } = scaleManager.getLimits();

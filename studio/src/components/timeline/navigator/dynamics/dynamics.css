@@ -1,18 +1,38 @@
 /* The clip's gate, compressor and de-esser in the Inspector (ADR 017), each in its effect
  * slot */
 .dynamics-slot {
-  /* What it takes away: the dynamics' own colour (its meter fills from the right) */
-  --meter-color: var(--fn-dynamics);
+  /* What it takes away: the effect's own colour (its meter fills from the right) */
+  --meter-color: var(--dynamics-color);
   /* Its settings sit closer than the Inspector's own */
   --setting-height: var(--control-md);
 }
 
+/* Each effect its own hue: its lamp, its faders lit on, its reduction meter */
+.dynamics-slot--gate {
+  --dynamics-color: var(--fn-gate);
+}
+
+.dynamics-slot--compressor {
+  --dynamics-color: var(--fn-compressor);
+}
+
+.dynamics-slot--deesser {
+  --dynamics-color: var(--fn-deesser);
+}
+
+/* On, its faders are lit in its colour (off, they are empty: ui/slider) */
+.dynamics-slot .fader {
+  --fader-color: var(--dynamics-color);
+}
+
+/* Advanced: the rarely set fields, under a disclosure (ui/disclosure) */
 .dynamics-slot__advanced-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
   min-height: var(--control-md);
-  padding: var(--space-1) 0;
-  color: var(--text-faint);
+  color: var(--setting-label-color, var(--text-subtle));
   font-size: var(--font-size-1);
-  cursor: pointer;
 }
 
 .dynamics-slot__actions {

@@ -79,11 +79,12 @@ describe('dynamics rows', () => {
     expect(fieldRow('threshold', GATE_FIELDS.threshold).origin).toBe(0);
   });
 
-  it('shows values with their units', () => {
-    expect(formatField(-18, COMPRESSOR_FIELDS.threshold)).toBe('−18 dB');
-    expect(formatField(6, COMPRESSOR_FIELDS.makeup)).toBe('+6 dB');
-    expect(formatField(6, DEESSER_FIELDS.amount)).toBe('6 dB');
-    expect(formatField(4, COMPRESSOR_FIELDS.ratio)).toBe('4:1');
+  it('shows values with their units; decibels and ratios always with a tenth, so no digit comes and goes', () => {
+    expect(formatField(-18, COMPRESSOR_FIELDS.threshold)).toBe('−18.0 dB');
+    expect(formatField(-17.8, COMPRESSOR_FIELDS.threshold)).toBe('−17.8 dB');
+    expect(formatField(6, COMPRESSOR_FIELDS.makeup)).toBe('+6.0 dB');
+    expect(formatField(6, DEESSER_FIELDS.amount)).toBe('6.0 dB');
+    expect(formatField(4, COMPRESSOR_FIELDS.ratio)).toBe('4.0:1');
     expect(formatField(6500, DEESSER_FIELDS.frequency)).toBe('6.5 kHz');
     expect(formatField(150, GATE_FIELDS.release)).toBe('150 ms');
   });
@@ -91,8 +92,8 @@ describe('dynamics rows', () => {
   it('moves an arrow key to the next value, however fine the steps', () => {
     const makeup = fieldRow('makeup', COMPRESSOR_FIELDS.makeup);
     const zero = makeup.position(0);
-    expect(makeup.value(makeup.next(zero, 1))).toBe(0.5);
-    expect(makeup.value(makeup.next(zero, -1))).toBe(-0.5);
+    expect(makeup.value(makeup.next(zero, 1))).toBe(0.1);
+    expect(makeup.value(makeup.next(zero, -1))).toBe(-0.1);
     expect(makeup.next(POSITIONS, 1)).toBe(POSITIONS);
     expect(makeup.next(0, -1)).toBe(0);
     // A steep end of a taper: still the next value, not the same one again
@@ -109,10 +110,10 @@ describe('dynamics rows', () => {
 
   it('sums a slot up: off, threshold, ratio with what it takes away, frequency', () => {
     const compressor = { ...createCompressor(), ratio: 4 };
-    expect(summarizeSlot('compressor', compressor, -3.62)).toBe('4:1 · −3.6 dB');
-    expect(summarizeSlot('compressor', compressor, null)).toBe('4:1');
+    expect(summarizeSlot('compressor', compressor, -3.62)).toBe('4.0:1 · −3.6 dB');
+    expect(summarizeSlot('compressor', compressor, null)).toBe('4.0:1');
     expect(summarizeSlot('compressor', { ...compressor, on: false }, -2)).toBe('Off');
-    expect(summarizeSlot('gate', { on: true, threshold: -45 }, null)).toBe('−45 dB');
+    expect(summarizeSlot('gate', { on: true, threshold: -45 }, null)).toBe('−45.0 dB');
     expect(summarizeSlot('deesser', { on: true, frequency: 6500 }, null)).toBe('6.5 kHz');
   });
 

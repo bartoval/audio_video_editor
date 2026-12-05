@@ -9,11 +9,13 @@ describe('DragCoordinator', () => {
   beforeEach(() => {
     mockStrategy1 = {
       canHandle: vi.fn(() => false),
+      onDragStart: vi.fn(),
       onDrag: vi.fn(),
       onDragEnd: vi.fn()
     };
     mockStrategy2 = {
       canHandle: vi.fn(() => false),
+      onDragStart: vi.fn(),
       onDrag: vi.fn(),
       onDragEnd: vi.fn()
     };
@@ -29,6 +31,14 @@ describe('DragCoordinator', () => {
       expect(mockStrategy1.canHandle).toHaveBeenCalled();
       expect(mockStrategy2.canHandle).toHaveBeenCalled();
       expect(coordinator.activeStrategy).toBe(mockStrategy2);
+    });
+
+    it('tells the strategy where the press was', () => {
+      mockStrategy1.canHandle.mockReturnValue(true);
+
+      coordinator.start(120);
+
+      expect(mockStrategy1.onDragStart).toHaveBeenCalledWith(120);
     });
 
     it('sets activeStrategy to null when no strategy canHandle', () => {

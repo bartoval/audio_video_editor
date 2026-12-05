@@ -3,7 +3,7 @@
  */
 
 import View from '../../../../../lib/ui/mvp/View.js';
-import { formatDuration } from '../../../../../lib/utils/format.js';
+import { formatTime } from '../../../../../lib/utils/format.js';
 
 export default class StretchInfoOverlay extends View {
   #originalDuration = 0;
@@ -59,18 +59,22 @@ export default class StretchInfoOverlay extends View {
       $factor.className = 'stretch-factor';
     }
 
-    $original.textContent = formatDuration(this.#originalDuration);
-    $new.textContent = formatDuration(newDuration);
+    $original.textContent = formatTime(this.#originalDuration, { decimals: 3 });
+    $new.textContent = formatTime(newDuration, { decimals: 3 });
 
     const progressPercent = ((stretchFactor - 0.5) / 1.5) * 100;
     $fill.style.width = `${Math.max(0, Math.min(100, progressPercent))}%`;
   }
 
   /**
-   * Show overlay
+   * Show it beside the edge being dragged, inside the clip: a long clip may be wider than the
+   * view, its edge is where the eye is
+   * @param {'start' | 'end'} edge
    */
-  show() {
+  show(edge) {
     this.$node.classList.add('visible');
+    this.$node.classList.toggle('stretch-info-overlay--start', edge === 'start');
+    this.$node.classList.toggle('stretch-info-overlay--end', edge === 'end');
   }
 
   /**

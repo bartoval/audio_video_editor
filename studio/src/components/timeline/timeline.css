@@ -48,6 +48,7 @@
 
 /* Clip tool bar (.timeline-dock): the selected clip's tools dock here */
 .timeline-dock {
+  container: dock / inline-size;
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -63,6 +64,19 @@
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
+}
+
+/* A short bar (a narrow window, a wide side column): the buttons show their icons; their names
+   stay for the tooltip and screen readers, as .visually-hidden does */
+@container dock (max-width: 820px) {
+  .toolbar-btn__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 /* What the active tool does: quiet, it gives way when the bar is short */

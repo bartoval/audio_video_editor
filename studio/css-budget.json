@@ -4,7 +4,8 @@
   "backdropFilter": 1,
   "deepSelectors": 1,
   "rawMotion": 5,
-  "rawFontSizes": 27,
+  "rawFontSizes": 23,
+  "rawOpacity": 12,
   "uiOverrides": 4,
-  "rawSurfaces": 30
+  "rawSurfaces": 29
 }

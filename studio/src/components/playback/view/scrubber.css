@@ -69,17 +69,12 @@
   cursor: pointer;
 }
 
-/* Player panel: the foot of the preview's window */
+/* Player panel: a bar of controls over the timeline, a window of its own, compact */
 .player-panel {
   flex-shrink: 0;
   width: 100%;
-  padding: var(--space-3);
-  color: var(--text-default);
-}
-
-/* A bar of controls over a timeline (music projects): a window of its own, compact */
-.player-panel--bar {
   padding: var(--space-2) var(--space-3);
+  color: var(--text-default);
 }
 
 /* Dragging state - highlight timeline drop zone */

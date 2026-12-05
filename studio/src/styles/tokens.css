@@ -74,10 +74,11 @@
 
   /* Surfaces: app background < panel < raised; inset sits inside a panel */
   --surface-app: var(--gray-950);
-  /* Faint light behind the windows, so their glass has something to show */
+  /* Light behind the windows, so their glass has something to show: violet from the top right,
+     teal from the bottom left */
   --surface-app-backdrop:
-    radial-gradient(80% 60% at 70% 0%, rgba(var(--iris-500-rgb), 0.08), transparent 60%),
-    radial-gradient(60% 50% at 0% 100%, rgba(94, 234, 212, 0.05), transparent 60%),
+    radial-gradient(70% 60% at 78% 0%, rgba(var(--iris-500-rgb), 0.3), transparent 65%),
+    radial-gradient(55% 50% at 0% 100%, rgba(94, 234, 212, 0.16), transparent 65%),
     var(--surface-app);
   --surface-panel: var(--gray-750);
   --surface-inset: var(--gray-900);
@@ -120,8 +121,21 @@
   --fn-volume: var(--blue-400);
   /* An effect's own hue: its lamp, inside its module only */
   --fn-eq: var(--teal-300);
-  /* The dynamics (gate, compressor, de-esser): their lamps and the gain they take away */
-  --fn-dynamics: var(--coral-400);
+  /* The dynamics, one hue each: their lamps, faders and the gain they take away */
+  --fn-gate: var(--blue-400);
+  --fn-compressor: var(--coral-400);
+  --fn-deesser: var(--rose-400);
+  /* Markers: their lane, pins and ticks, wherever they show */
+  --fn-marker: var(--amber-400);
+  /* The zoom: the part of the timeline on screen, in the minimap */
+  --fn-zoom: var(--amber-400);
+  /* Stems: what makes and shows them (the library's Stems button) */
+  --fn-stems: var(--amber-400);
+  /* A song's stems, one hue each: their dot in the library */
+  --stem-vocals: var(--rose-400);
+  --stem-drums: var(--blue-400);
+  --stem-bass: var(--amber-400);
+  --stem-other: var(--green-400);
   --danger-default: var(--red-400);
   --danger-hover: color-mix(in srgb, var(--danger-default) 85%, white);
   --danger-rgb-value: 255, 99, 99;
@@ -141,6 +155,10 @@
   --shadow-handle: 0 2px 8px rgba(0, 0, 0, 0.4);
   --shadow-handle-hover: 0 4px 12px rgba(0, 0, 0, 0.5);
   --shadow-groove: inset 0 3px 6px rgba(0, 0, 0, 0.4), inset 0 -1px 2px rgba(255, 255, 255, 0.05);
+  /* A light grip set into what holds it: shade inside its top, a dark lip above, light below */
+  --shadow-engraved:
+    inset 0 3px 4px rgba(0, 0, 0, 0.7), inset 0 -1px 0 rgba(255, 255, 255, 0.9),
+    0 -1px 0 rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.5);
 
   /* Raised accent: only on accent-filled controls you press or drag, lit from above */
   --accent-raised: linear-gradient(
@@ -199,8 +217,8 @@
   --glass-control-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
   --font-sans:
-    'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    'Geist Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
   /* Type roles: one per job; components set font from these, not from raw sizes */
   --type-title: 600 15px/20px var(--font-sans);
@@ -213,14 +231,26 @@
   --control-sm: 24px;
   --control-md: 32px;
   --control-lg: 36px;
+  /* The least area a handle answers to (ui/drag .grab): a thin grip is found without aiming */
+  --grab-min: 24px;
 
   /* Glass, for windows that float over the timeline. One material: the window is tinted
      panel glass; what is raised inside it is a lighter veil, what is sunk a darker one.
      Rims are drawn as a separate 1px ring so their gradient never tints the glass. */
-  --glass-window: linear-gradient(180deg, rgba(32, 34, 39, 0.74), rgba(32, 34, 39, 0.86));
+  /* Unblurred over the page (ADR 025), it reads as glass by its light: a thin edge of light
+     along the top, a sheen from the top left, a violet-tinted pane letting the backdrop through */
+  --glass-window:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 2px),
+    radial-gradient(
+      120% 80% at 0% 0%,
+      rgba(255, 255, 255, 0.1),
+      rgba(255, 255, 255, 0.02) 45%,
+      transparent 70%
+    ),
+    linear-gradient(180deg, rgba(38, 38, 52, 0.62), rgba(20, 21, 28, 0.86));
   --glass-blur: blur(22px) saturate(1.6);
   /* The arrow of a floating box: the glass as it reads over the page, without the blur */
-  --glass-arrow: rgba(32, 34, 39, 0.9);
+  --glass-arrow: rgba(29, 30, 40, 0.92);
   --glass-rim: linear-gradient(
     150deg,
     rgba(255, 255, 255, 0.8),
@@ -229,12 +259,38 @@
     rgba(255, 255, 255, 0.26) 82%,
     rgba(255, 255, 255, 0.6)
   );
+  /* A window's rim: a violet neon tube, brighter at the lit corners. --glow-lit is the halo of
+     what is lit (a window's rim, a chosen or hovered choice), like the playhead's knob
+     (--accent-neon-knob-glow), softer along its length */
+  --glass-window-rim: linear-gradient(
+    150deg,
+    var(--iris-100),
+    var(--iris-300) 18%,
+    rgba(var(--iris-500-rgb), 0.75) 50%,
+    var(--iris-300) 82%,
+    var(--iris-200)
+  );
+  --glow-lit:
+    0 0 4px rgba(var(--iris-500-rgb), 0.7), 0 0 12px rgba(var(--iris-500-rgb), 0.45),
+    0 0 28px rgba(var(--iris-500-rgb), 0.18);
   --glass-raised: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.015));
   --glass-raised-rim: linear-gradient(
     170deg,
     rgba(255, 255, 255, 0.22),
     rgba(255, 255, 255, 0.04) 50%,
     rgba(255, 255, 255, 0.08)
+  );
+  /* A group that stands out of its window (surface--raised): a brighter veil, a clearer rim */
+  --glass-raised-strong: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.1),
+    rgba(255, 255, 255, 0.05)
+  );
+  --glass-raised-strong-rim: linear-gradient(
+    170deg,
+    rgba(255, 255, 255, 0.34),
+    rgba(255, 255, 255, 0.08) 50%,
+    rgba(255, 255, 255, 0.16)
   );
   /* Under a clip's tint: the glass a clip is made of */
   --glass-clip-base: rgba(20, 22, 26, 0.6);
@@ -264,6 +320,11 @@
   --fader-notch: rgba(255, 255, 255, 0.3);
   --fader-notch-lit: rgba(255, 255, 255, 0.7);
   --elevation-window: 0 2px 4px rgba(0, 0, 0, 0.3), 0 30px 60px rgba(0, 0, 0, 0.55);
+
+  /* States, one value each everywhere (ADR 025). Disabled: it cannot be used now. Off: it is not
+     heard or not chosen, and can still be set or picked; applied once, on the whole part. */
+  --state-disabled: 0.5;
+  --state-off: 0.55;
 
   /* Motion (ADR 020): what opens or answers a press springs; what closes is quick */
   --motion-fast: 120ms;
@@ -374,11 +435,12 @@
 
   /* Layout */
   --cursor-size: 18px;
-  /* Music rows (ADR 018): 60px; video projects set their own (layout.css) */
+  /* Timeline rows (ADR 018) */
   --row-track-size: 60px;
   --timeline-min-height: 320px;
-  /* Music projects: the library/Inspector and player column beside the timeline */
-  --music-column-width: 420px;
+  /* The side column (video, library, Inspector) beside the timeline: narrower in a narrow window,
+     so the timeline keeps room for its tool bar; dragged, it takes the width dragged to */
+  --side-column-width: clamp(320px, 34vw, 520px);
 }
 
 /* Reduced motion: every movement takes the shortest time; components that move also drop it */
