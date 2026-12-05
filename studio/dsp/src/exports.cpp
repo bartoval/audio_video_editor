@@ -44,6 +44,8 @@ EXPORT(mx_reductions) uintptr_t mx_reductions() {
   return reinterpret_cast<uintptr_t>(mixer::reductions());
 }
 
+EXPORT(mx_levels) uintptr_t mx_levels() { return reinterpret_cast<uintptr_t>(mixer::levels()); }
+
 EXPORT(mx_taps) uintptr_t mx_taps() { return reinterpret_cast<uintptr_t>(mixer::taps()); }
 
 EXPORT(mx_rings) uintptr_t mx_rings() { return reinterpret_cast<uintptr_t>(mixer::rings()); }

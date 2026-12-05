@@ -3,13 +3,16 @@
 // byte for byte. It touches every feature: mono and stereo, every fade curve, edge fades, pans
 // left to right, clips starting and ending inside a block, every EQ band type and slope, tails,
 // gate, compressor (after and before the EQ) and de-esser, a compared clip's levels swapping;
-// and, rendered with automation, lanes on every parameter that has them (ADR 027).
+// rendered with automation, lanes on every parameter that has them (ADR 027); rendered through
+// buses, nested buses, a return fed before and after a fader, every effect on a bus and Master's
+// limiter, and buses changed halfway (ADR 028).
 #include <stddef.h>
 #include <stdint.h>
 
 #include "automation.h"
 #include "dmath.h"
 #include "dynamics.h"
+#include "limiter.h"
 #include "mixer.h"
 
 #if defined(__wasm__)
@@ -44,7 +47,8 @@ void *take(size_t bytes) {
 }
 void release_all() { top = 0; }
 #else
-void *blocks[SOURCES + 4];  // the sources, the plan, the lanes, the swap, the render
+// The sources, the plan, the lanes, five chains, three groups of changes, the render
+void *blocks[SOURCES + 12];
 int block_count = 0;
 void *take(size_t bytes) {
   void *block = aligned_alloc(16, (bytes + 15) & ~static_cast<size_t>(15));
@@ -206,9 +210,30 @@ int32_t write_lanes(int clip, double *data, int32_t &doubles) {
   return count;
 }
 
-// The fixture mixed from `from` seconds for `seconds`, with or without its lanes: left then
-// right, float32
-uintptr_t render(double from, double seconds, bool automated) {
+// Effects of a bus, as a BUS_CHAIN record reads them: count, then slot, type, on, n, values
+constexpr double GROUP_CHAIN[] = {2, 0, mixer::INSERT_EQ, 1, 10, 2, 200, 4, 1, 12,
+                                  5, 9000, 0, 0.71, 24,
+                                  1, mixer::INSERT_COMPRESSOR, 1, 6, -30, 4, 6, 5, 80, 3};
+constexpr double DRUMS_CHAIN[] = {1, 0, mixer::INSERT_GATE, 1, 5, -35, -30, 0.5, 10, 40};
+constexpr double VERB_CHAIN[] = {1, 0, mixer::INSERT_DEESSER, 1, 2, 4000, 9};
+constexpr double MASTER_CHAIN[] = {3, 0, mixer::INSERT_EQ, 1, 5, 2, 3000, -3, 2, 12,
+                                   1, mixer::INSERT_COMPRESSOR, 1, 6, -18, 3, 6, 10, 100, 2,
+                                   2, mixer::INSERT_LIMITER, 1, 3, 12, -1, 50};
+constexpr double MASTER_UNLIMITED[] = {3, 0, mixer::INSERT_EQ, 1, 5, 2, 3000, -3, 2, 12,
+                                       1, mixer::INSERT_COMPRESSOR, 1, 6, -18, 3, 6, 10, 100, 2,
+                                       2, mixer::INSERT_LIMITER, 0, 3, 12, -1, 50};
+
+// A chain copied into the fixture's memory: its record
+template <int N>
+Record chain_record(int32_t bus, const double (&chain)[N]) {
+  double *at = static_cast<double *>(take(sizeof chain));
+  for (int k = 0; k < N; k++) at[k] = chain[k];
+  return make(mixer::BUS_CHAIN, bus, static_cast<double>(reinterpret_cast<uintptr_t>(at)), N);
+}
+
+// The fixture mixed from `from` seconds for `seconds`, with its lanes or through buses: left
+// then right, float32
+uintptr_t render(double from, double seconds, bool automated, bool routed = false) {
   release_all();
   mixer::init(RATE);
 
@@ -217,7 +242,7 @@ uintptr_t render(double from, double seconds, bool automated) {
   for (int s = 0; s < SOURCES; s++) sources[s] = make_source(s, s == 5 ? 1 : 2, lengths[s]);
 
   // The plan: one group, as a whole plan is loaded
-  Record *plan = static_cast<Record *>(take(sizeof(Record) * (3 + COUNT * 14)));
+  Record *plan = static_cast<Record *>(take(sizeof(Record) * (3 + COUNT * 14 + 20)));
   int n = 0;
   plan[n++] = make(mixer::EDGE, -1, 0.004);
   for (int c = 0; c < COUNT; c++) {
@@ -269,6 +294,24 @@ uintptr_t render(double from, double seconds, bool automated) {
       at += doubles;
     }
   }
+  if (routed) {
+    // Buses: drums (gate, a pre-fader send to the return) into group (EQ, compressor), a
+    // return (de-esser), Master with an EQ, a compressor and its limiter driven 12 dB
+    plan[n++] = make(mixer::BUS_PLACE, 1, 3, 0, 1);  // drums → group
+    plan[n++] = make(mixer::BUS_MIX, 1, 1.1, 0.3, 0);
+    plan[n++] = chain_record(1, DRUMS_CHAIN);
+    plan[n++] = make(mixer::BUS_SEND, 1, 0, 3, -6, 1);  // before its fader, to the return
+    plan[n++] = make(mixer::BUS_PLACE, 2, 0, 2, 1);  // group → Master
+    plan[n++] = make(mixer::BUS_MIX, 2, 0.8, -0.2, 0);
+    plan[n++] = chain_record(2, GROUP_CHAIN);
+    plan[n++] = make(mixer::BUS_SEND, 2, 0, 3, -12, 0);  // after its fader, to the return
+    plan[n++] = make(mixer::BUS_PLACE, 3, 0, 1, 1);  // the return → Master
+    plan[n++] = make(mixer::BUS_MIX, 3, 0.7, 0.4, 0);
+    plan[n++] = chain_record(3, VERB_CHAIN);
+    plan[n++] = chain_record(0, MASTER_CHAIN);
+    for (int c = 0; c < 4; c++) plan[n++] = make(mixer::VOICE_ROUTE, c, c < 2 ? 1 : 2);
+    plan[n++] = make(mixer::VOICE_SEND, 5, 0, 4, -9);  // the mono voice to the return
+  }
   // A voice tapped (one with an EQ), so its meter runs too
   plan[n++] = make(mixer::TAP, 3);
   plan[n++] = Record{mixer::PLAY, -1, frames_of(from), {0, 0, 0, 0, 0, 0}};
@@ -279,10 +322,22 @@ uintptr_t render(double from, double seconds, bool automated) {
   swap[0] = make(mixer::VOICE_LEVEL, 6, 0, -2);
   swap[1] = make(mixer::VOICE_LEVEL, 7, 1, -4);
 
+  // A quarter in, the buses change while they play: a fader, a mute, a voice moved to another
+  // bus, a send's level; three eighths in, Master's limiter goes off
+  Record *changes = static_cast<Record *>(take(sizeof(Record) * 4));
+  changes[0] = make(mixer::BUS_MIX, 2, 0.4, -0.2, 0);
+  changes[1] = make(mixer::BUS_MIX, 1, 1.1, 0.3, 1);
+  changes[2] = make(mixer::VOICE_ROUTE, 6, 2);
+  changes[3] = make(mixer::BUS_SEND, 2, 0, 3, 0, 0);
+  Record *unlimit = static_cast<Record *>(take(sizeof(Record)));
+  unlimit[0] = chain_record(0, MASTER_UNLIMITED);
+
   uint32_t blocks = static_cast<uint32_t>(seconds * RATE / mixer::BLOCK);
   rendered_frames = blocks * mixer::BLOCK;
   rendered = static_cast<float *>(take(rendered_frames * 2 * 4));
   for (uint32_t b = 0; b < blocks; b++) {
+    if (routed && b == blocks / 4) mixer::apply(changes, 4);
+    if (routed && b == 3 * blocks / 8) mixer::apply(unlimit, 1);
     if (b == blocks / 2) mixer::apply(swap, 2);
     const float *block = mixer::process(static_cast<int64_t>(b) * mixer::BLOCK);
     for (int i = 0; i < mixer::BLOCK; i++) {
@@ -305,7 +360,17 @@ EXPORT(fx_render_automated) uintptr_t fx_render_automated(double from, double se
   return render(from, seconds, true);
 }
 
+// And through buses (ADR 028)
+EXPORT(fx_render_routed) uintptr_t fx_render_routed(double from, double seconds) {
+  return render(from, seconds, false, true);
+}
+
 EXPORT(fx_frames) uint32_t fx_frames() { return rendered_frames; }
+
+// The last block the mixer played, in double, before its rounding to float32
+EXPORT(fx_last_block) uintptr_t fx_last_block(int32_t channel) {
+  return reinterpret_cast<uintptr_t>(mixer::last_block(channel));
+}
 
 // One lane at `lane`, as VOICE_LANES has it, read as the mixer reads it (ADR 027) at `frames`
 // frames of a voice from its frame `from`, its audio from frame `origin` of its file, into `out`:
@@ -382,6 +447,24 @@ EXPORT(fx_compressor) void fx_compressor(uint32_t frames, double threshold, doub
   compressor.set_makeup(makeup, 0);
   compressor.clear();
   run_frames(compressor, frames);
+}
+
+// Master's limiter over the buffer's frames, `chunk` at a time (its output in place, each chunk's
+// most reduction kept for each of its frames); its latency, frames
+EXPORT(fx_limiter) int32_t fx_limiter(uint32_t frames, double gain, double ceiling, double release,
+                                      double rate, uint32_t chunk) {
+  static mixer::Limiter limiter;
+  limiter.init(rate, mixer::BLOCK);
+  limiter.set(gain, ceiling, release, 0);
+  limiter.clear();
+  auto *buffer = reinterpret_cast<mixer::dynamics_v2d *>(dynamics_frames);
+  double *reduction = dynamics_frames + 2 * static_cast<size_t>(frames);
+  for (uint32_t i = 0; i < frames; i += chunk) {
+    uint32_t end = i + chunk < frames ? i + chunk : frames;
+    double most = limiter.process(buffer, static_cast<int>(i), static_cast<int>(end));
+    for (uint32_t k = i; k < end; k++) reduction[k] = most;
+  }
+  return limiter.latency();
 }
 
 EXPORT(fx_deesser) void fx_deesser(uint32_t frames, double frequency, double amount, double rate) {

@@ -108,19 +108,74 @@ describe('solo', () => {
     });
   });
 
-  it('mutes in the mix what the solo leaves unheard, the clips going straight to Master too', () => {
+  it('silences in the mix what the solo leaves unheard, the clips going straight to Master too', () => {
     const played = mix({ ...createProject(), ...project }, { solo: ['vocals'] });
 
     expect(
       Object.fromEntries(Object.entries(played.clips).map(([id, clip]) => [id, clip.muted]))
     ).toEqual({ k1: true, v1: false, g1: true, e1: true });
+    // A solo is no mute: the buses it leaves out are not heard, their own mutes stay as they are
     expect(
-      Object.fromEntries(Object.entries(played.buses).map(([id, bus]) => [id, bus.muted]))
-    ).toEqual({ kick: true, drums: true, vocals: false, verb: false, fx: true, [MASTER]: false });
+      Object.fromEntries(
+        Object.entries(played.buses).map(([id, bus]) => [id, [bus.muted, bus.heard]])
+      )
+    ).toEqual({
+      kick: [false, false],
+      drums: [false, false],
+      vocals: [false, true],
+      verb: [false, true],
+      fx: [false, false],
+      [MASTER]: [false, true]
+    });
     // The same entries while the solo lasts: the engine compares them by reference
     expect(mix({ ...createProject(), ...project }, { solo: ['vocals'] }).clips.k1).toBe(
       played.clips.k1
     );
+  });
+});
+
+describe('mute and solo, for sends', () => {
+  // a and b each go to Master and send to verb before their fader
+  const project = muted => ({
+    ...createProject(),
+    buses: [
+      createBus({ id: 'a', name: 'A' }),
+      createBus({ id: 'b', name: 'B', muted, sends: [{ to: 'verb', gain: -6, pre: true }] }),
+      createBus({ id: 'verb', name: 'Verb', kind: 'return' }),
+      createMaster()
+    ],
+    clips: {
+      a1: createClip({
+        id: 'a1',
+        rowId: 'r',
+        audioId: 'x',
+        source: { start: 0, end: 1 },
+        output: 'a'
+      }),
+      b1: createClip({
+        id: 'b1',
+        rowId: 'r',
+        audioId: 'x',
+        source: { start: 0, end: 1 },
+        output: 'b'
+      })
+    }
+  });
+
+  it("keeps a muted bus's pre-fader sends playing", () => {
+    const { buses } = mix(project(true));
+
+    expect(buses.b).toMatchObject({ muted: true, fed: true, heard: true });
+    expect(buses.verb).toMatchObject({ fed: true, heard: true });
+  });
+
+  it('lets nothing of a bus a solo leaves out reach a return: no leak through pre-fader sends', () => {
+    const { buses, clips } = mix(project(false), { solo: ['a'] });
+
+    expect(buses.b).toMatchObject({ muted: false, heard: false });
+    expect(clips.b1.muted).toBe(true);
+    // The return stays heard, solo-safe, and nothing reaches it
+    expect(buses.verb).toMatchObject({ fed: false, heard: true });
   });
 });
 
@@ -368,6 +423,14 @@ describe('bus commands', () => {
     expect(run({ type: 'bus.setSend', busId: 'c', to: 'a', gain: 0 }).error).toMatch(/loop/);
     expect(run({ type: 'bus.setSend', busId: 'a', to: 'a', gain: 0 }).error).toMatch(/itself/);
     expect(run({ type: 'bus.setOutput', busId: 'b', output: 'c' }).ok).toBe(true);
+  });
+
+  it("turns Master's fader down only: it comes after its limiter", () => {
+    expect(run({ type: 'bus.setGain', busId: MASTER, gain: 1.5 }).error).toMatch(
+      /Master's gain must be 0 to 1/
+    );
+    expect(run({ type: 'bus.setGain', busId: MASTER, gain: 0.5 }).ok).toBe(true);
+    expect(run({ type: 'bus.add', bus: { name: 'Loud', kind: 'bus', gain: 3 } }).ok).toBe(true);
   });
 
   it("sets a bus's name, fader, pan, mute, output and place; each undone", () => {

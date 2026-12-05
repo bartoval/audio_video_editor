@@ -38,6 +38,7 @@ const sources = [
   'loudness.cpp',
   'dynamics.cpp',
   'automation.cpp',
+  'limiter.cpp',
   'exports.cpp',
   'fixture.cpp'
 ].map(name => path.join(here, 'src', name));

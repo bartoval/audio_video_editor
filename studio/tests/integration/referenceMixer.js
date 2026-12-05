@@ -52,6 +52,38 @@ const panFrame = (left, right, channels, pan) => {
 };
 
 /**
+ * One clip from `fromFrame` for `length` frames, after its gain, fades and pan, into `out` (added)
+ * @param {import('../../src/project/model').Project} project
+ * @param {import('../../src/project/model').Clip} clip
+ * @param {Record<string, AudioBuffer>} library
+ * @param {{ fromFrame: number, length: number, sampleRate: number }} range
+ * @param {[Float64Array, Float64Array]} out
+ */
+export function addClip(project, clip, library, { fromFrame, length, sampleRate }, out) {
+  const file = library[clip.audioId];
+  const first = toFrames(clip.source.start, file.sampleRate);
+  const last = Math.min(toFrames(clip.source.end, file.sampleRate), file.length);
+  const channels = Array.from({ length: file.numberOfChannels }, (_, channel) =>
+    file.getChannelData(channel).subarray(first, last)
+  );
+  const fades = clipFades(project, clip);
+  const startFrame = toFrames(clip.start, sampleRate);
+
+  for (let frame = 0; frame < length; frame++) {
+    const position = fromFrame + frame - startFrame;
+    if (position < 0) continue;
+    if (position >= channels[0].length) break;
+
+    const gain = clip.gain * fades.gain(position / sampleRate);
+    const left = channels[0][position] * gain;
+    const right = channels.length > 1 ? channels[1][position] * gain : left;
+    const [l, r] = panFrame(left, right, channels.length, clip.pan);
+    out[0][frame] += l;
+    out[1][frame] += r;
+  }
+}
+
+/**
  * The stereo mix of a project's clips from `from` to `to`, seconds of the timeline
  * @param {import('../../src/project/model').Project} project
  * @param {Record<string, AudioBuffer>} library
@@ -61,32 +93,11 @@ const panFrame = (left, right, channels, pan) => {
 export function referenceMix(project, library, { from = 0, to, sampleRate }) {
   const fromFrame = toFrames(from, sampleRate);
   const length = toFrames(to, sampleRate) - fromFrame;
+  /** @type {[Float64Array, Float64Array]} */
   const out = [new Float64Array(length), new Float64Array(length)];
 
   for (const clip of Object.values(project.clips)) {
-    if (clip.muted) continue;
-
-    const file = library[clip.audioId];
-    const first = toFrames(clip.source.start, file.sampleRate);
-    const last = Math.min(toFrames(clip.source.end, file.sampleRate), file.length);
-    const channels = Array.from({ length: file.numberOfChannels }, (_, channel) =>
-      file.getChannelData(channel).subarray(first, last)
-    );
-    const fades = clipFades(project, clip);
-    const startFrame = toFrames(clip.start, sampleRate);
-
-    for (let frame = 0; frame < length; frame++) {
-      const position = fromFrame + frame - startFrame;
-      if (position < 0) continue;
-      if (position >= channels[0].length) break;
-
-      const gain = clip.gain * fades.gain(position / sampleRate);
-      const left = channels[0][position] * gain;
-      const right = channels.length > 1 ? channels[1][position] * gain : left;
-      const [l, r] = panFrame(left, right, channels.length, clip.pan);
-      out[0][frame] += l;
-      out[1][frame] += r;
-    }
+    if (!clip.muted) addClip(project, clip, library, { fromFrame, length, sampleRate }, out);
   }
 
   if (fromFrame > 0) {

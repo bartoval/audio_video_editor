@@ -25,7 +25,7 @@ Changing the engine behind this means touching presenters, the Inspector and the
 
 ### 1. The mix: a plain description of what to play
 
-A pure selector, `mix(project)` (in `project/`, next to the selectors), turns the project into a serializable mix. The engine never reads the project. When solo arrives it becomes `mix(project, session)`.
+A pure selector, `mix(project)` (in `project/`, next to the selectors), turns the project into a serializable mix. The engine never reads the project. With the session's solo it is `mix(project, session)` (ADR 028).
 
 ```js
 /** @typedef {{
@@ -42,20 +42,25 @@ A pure selector, `mix(project)` (in `project/`, next to the selectors), turns th
  *     gain: number, pan: number, muted: boolean,
  *     fades: { in: number, out: number, inCurve: FadeCurve, outCurve: FadeCurve },
  *     inserts: Array<{ id: string, type: 'eq', params: Eq }>,
- *     output: string                       // a bus id: 'master' today
+ *     output: string,                      // a bus id, 'master' by default
+ *     sends: Array<{ to: string, gain: number }>  // dB, after its chain and pan
  *   }>,
- *   buses: Record<string, {                // 'master' only, for now
- *     gain: number, pan: number,
+ *   buses: Record<string, {                // Master and the project's buses (ADR 028)
+ *     name: string, kind: 'master' | 'bus' | 'return',
+ *     gain: number, pan: number, muted: boolean,
  *     inserts: Array<{ id: string, type: string, params: object }>,
- *     output: string | null                // null: the speakers
- *   }>
+ *     sends: Array<{ to: string, gain: number, pre: boolean }>,
+ *     output: string | null,               // null: the speakers
+ *     fed: boolean, heard: boolean         // what may be skipped; a solo resolved
+ *   }>,
+ *   busOrder: string[]                     // each bus after those going into it, Master last
  * }} Mix */
 ```
 
 - **The project keeps `clip.eq`** (ADR 014); the selector maps it to `inserts: [{ id: 'eq', type: 'eq', params: clip.eq }]`. Effects are project fields; inserts are how the engine sees them.
 - **`offset` and `duration`** are seconds of the audio the source plays. An unstretched clip shares the whole library file as its source (`region: null`): `offset` is the region's start, `duration` its length. A stretched or pitched clip plays its render of the region (`region` set, keyed by `renderId`, ADR 008): `offset` is 0 and `duration` is the stretched length.
 - The selector keeps the identity of what did not change (a clip's mix entry is memoized on the clip object), so the engine diffs by reference.
-- **It grows without changing shape.** A new effect is a new `type` in `inserts`. A bus is a new entry in `buses`, and a clip or bus goes to it by `output`. Sends are an optional `sends: [{ bus, gain, pre }]` on clips and buses (`pre`: before the fader). Automation: a clip's `automation` holds lanes by parameter, offsets from its values, in seconds from the clip's start (the project keeps them in seconds of the library audio, ADR 027); a bus's will be in timeline seconds. Latency compensation is the engine's business and needs no field.
+- **It grows without changing shape.** A new effect is a new `type` in `inserts`. A bus is a new entry in `buses`, and a clip or bus goes to it by `output`. Sends are `sends` on clips (`[{ to, gain }]`) and buses (`[{ to, gain, pre }]`, `pre`: before the fader; ADR 028). Automation: a clip's `automation` holds lanes by parameter, offsets from its values, in seconds from the clip's start (the project keeps them in seconds of the library audio, ADR 027); a bus's will be in timeline seconds. Only Master's limiter has latency, which the engine counts itself (ADR 028).
 
 ### 2. The engine interface
 
@@ -112,7 +117,7 @@ None of these changes a caller:
 - **Our own resampler**, so sources at other rates sound the same in every browser.
 - **Buses and sends:** new `buses` entries and `output` or `sends` values.
 - **Automation:** lanes the mixer reads itself (ADR 027).
-- **Latency compensation:** each insert reports its latency; the engine delays the parallel paths.
+- **Latency:** only Master's limiter has any; the time heard and the export count it, and no path is compensated (ADR 028).
 
 ## Plan
 

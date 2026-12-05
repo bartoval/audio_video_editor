@@ -82,6 +82,16 @@ const invalidGain = gain =>
     ? null
     : 'gain must be 0 to 3.981 (+12 dB)';
 
+/**
+ * Master's fader comes after its limiter: it only turns down, so the ceiling holds whatever it
+ * does; the limiter's own gain turns up
+ * @param {unknown} gain
+ */
+const invalidMasterGain = gain =>
+  isFiniteNumber(gain) && gain >= 0 && gain <= 1
+    ? null
+    : "Master's gain must be 0 to 1: it comes after the limiter, whose gain turns it up";
+
 /** @param {unknown} pan */
 const invalidPan = pan =>
   isFiniteNumber(pan) && pan >= -1 && pan <= 1 ? null : 'pan must be -1 (left) to 1 (right)';
@@ -111,7 +121,7 @@ function invalidBus(project, bus) {
         : `No bus with id "${bus.output}" to go to`;
   return (
     invalidName(bus.name) ??
-    invalidGain(bus.gain) ??
+    (master ? invalidMasterGain(bus.gain) : invalidGain(bus.gain)) ??
     invalidPan(bus.pan) ??
     (typeof bus.muted === 'boolean' ? null : 'muted must be true or false') ??
     output ??
@@ -373,9 +383,9 @@ export const busCommands = {
   },
 
   'bus.setGain': busSetter(
-    "Set a bus's fader",
+    "Set a bus's fader; Master's only turns down (0 to 1): it comes after its limiter",
     { gain: GAIN },
-    ({ gain }) => invalidGain(gain),
+    ({ gain }, bus) => (bus.id === MASTER ? invalidMasterGain(gain) : invalidGain(gain)),
     (bus, { gain }) => ({ ...bus, gain })
   ),
 

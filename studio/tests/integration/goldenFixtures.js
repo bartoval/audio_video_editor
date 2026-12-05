@@ -6,6 +6,7 @@
 import { createClip } from '../../src/project';
 import { createEq } from '../../src/project/eq';
 import { createCompressor, createDeesser, createGate } from '../../src/project/dynamics';
+import { createBus, createInsert, createMaster } from '../../src/project/buses';
 import { PROJECT_RATE } from '../../src/lib/audio/engine';
 
 const RATE = PROJECT_RATE;
@@ -173,6 +174,62 @@ export const FIXTURES = {
       gate: { ...createGate(), threshold: -35, depth: -80, attack: 0.05, hold: 0, release: 5 }
     }
   ]),
+  // Buses (ADR 028): nested, a return fed before and after a fader, an effect of each kind,
+  // Master's limiter driven into its ceiling
+  buses: {
+    ...project([
+      {
+        audioId: 'noise.wav',
+        start: 0,
+        source: { start: 0, end: 1.5 },
+        output: 'drums',
+        sends: [{ to: 'verb', gain: -9 }]
+      },
+      {
+        audioId: 'sine.wav',
+        start: 0.25,
+        source: { start: 0, end: 1.5 },
+        output: 'music',
+        pan: 0.3
+      },
+      { audioId: 'clicks.wav', start: 0.5, source: { start: 0, end: 1.5 }, output: 'drums' }
+    ]),
+    buses: [
+      createBus({
+        id: 'drums',
+        name: 'Drums',
+        output: 'group',
+        gain: 1.2,
+        inserts: [{ ...createInsert('gate', 'g'), threshold: -30, depth: -40 }],
+        sends: [{ to: 'verb', gain: -6, pre: true }]
+      }),
+      createBus({
+        id: 'music',
+        name: 'Music',
+        output: 'group',
+        pan: -0.4,
+        inserts: [{ ...createInsert('eq', 'e'), bands: eq.bands }]
+      }),
+      createBus({
+        id: 'group',
+        name: 'Group',
+        inserts: [{ ...createInsert('compressor', 'c'), threshold: -20, ratio: 4, makeup: 2 }]
+      }),
+      createBus({
+        id: 'verb',
+        name: 'Verb',
+        kind: 'return',
+        gain: 0.6,
+        inserts: [createInsert('deesser', 'd')]
+      }),
+      {
+        ...createMaster(),
+        inserts: createMaster().inserts.map(insert =>
+          insert.type === 'limiter' ? { ...insert, on: true, gain: 9 } : insert
+        )
+      }
+    ]
+  },
   // Lanes (ADR 027), in seconds of the library audio: a range's plateau, moving, held and
   // switched values, a slot that is off switched on by its lane, values held at their range's end
   automation: project([

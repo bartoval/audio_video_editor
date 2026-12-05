@@ -27,6 +27,8 @@ class Gate {
   // Closed, at its depth; clear() is the same: it keeps nothing else
   void rest();
   void clear() { rest(); }
+  // Where silence leaves it: running it over more silence changes nothing
+  bool at_rest() const { return !open && hold_left == 0 && gain_db == depth; }
   double process(dynamics_v2d *buffer, int first, int end);
 
  private:
@@ -52,6 +54,7 @@ class Compressor {
   void clear() { rest(); }
   // The other's reduction and makeup: where it moves to in the chain, it goes on from there
   void take_state(const Compressor &other);
+  bool at_rest() const { return reduction == 0 && makeup.left == 0; }
   // With `makeup_offsets` (by buffer index), automation moves the makeup, kept in [low, high]
   double process(dynamics_v2d *buffer, int first, int end, const double *makeup_offsets = nullptr,
                  double low = 0, double high = 0);
@@ -75,6 +78,9 @@ class Deesser {
   void clear();
   // Its filters' largest state, for a voice's tail
   double ringing() const;
+  bool at_rest() const {
+    return env_high == 0 && env_full == 0 && reduction == 0 && ringing() == 0;
+  }
   double process(dynamics_v2d *buffer, int first, int end);
 
  private:

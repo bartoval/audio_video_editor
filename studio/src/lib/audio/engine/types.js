@@ -37,8 +37,10 @@
  * @typedef {{ clipId: string, hearing: 'before' | 'after', match: boolean,
  *   loudness: CompareLoudness }} CompareStatus
  *
+ * `latency`: frames Master's limiter delays what plays while it is on, 0 while off (ADR 028);
+ * the time heard and the export already count it
  * @typedef {{ clips: Record<string, ClipStatus>, playback: PlaybackLoad,
- *   compare?: CompareStatus | null }} EngineStatus
+ *   compare?: CompareStatus | null, latency?: number }} EngineStatus
  *
  * Loudness and peaks as people read them: LUFS, LU and dB (ADR 024)
  * @typedef {import('../mixer/loudness').Loudness} Loudness
@@ -47,9 +49,9 @@
  * there is no mixer or, for a clip, until its meter runs; `reset()` starts it again
  * @typedef {{ read: () => Loudness | null, reset: () => void }} LoudnessTap
  *
- * What a clip's dynamics took away since the last read (ADR 024): the most gain each slot
- * removed, dB, 0 or below; 0 for a slot that is off
- * @typedef {{ gate: number, compressor: number, deesser: number }} Reductions
+ * What a clip's or a bus's dynamics took away since the last read (ADR 024, ADR 028): the most
+ * gain each kind removed, dB, 0 or below; 0 for one that is off; Master's limiter's for Master
+ * @typedef {{ gate: number, compressor: number, deesser: number, limiter?: number }} Reductions
  *
  * `read()` at display rate; null while the clip is unknown, the mixer is not there, or on the read
  * that taps the clip

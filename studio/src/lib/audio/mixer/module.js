@@ -6,7 +6,7 @@
  * layout mirrors dsp/src/abi.h; ABI_VERSION must equal the module's.
  */
 
-export const ABI_VERSION = 9;
+export const ABI_VERSION = 10;
 export const BLOCK = 128;
 
 export const RECORD = Object.freeze({
@@ -37,8 +37,23 @@ export const RECORD = Object.freeze({
   VOICE_MAKEUP: 29,
   VOICE_DEESSER: 30,
   VOICE_LEVEL: 31,
-  VOICE_LANES: 32
+  VOICE_LANES: 32,
+  BUS_PLACE: 33,
+  BUS_MIX: 34,
+  BUS_CHAIN: 35,
+  BUS_SEND: 36,
+  BUS_REMOVE: 37,
+  VOICE_ROUTE: 38,
+  VOICE_SEND: 39
 });
+
+/** A bus's effects as the mixer knows them (abi.h, InsertType) */
+export const INSERT = Object.freeze({ eq: 1, gate: 2, compressor: 3, deesser: 4, limiter: 5 });
+
+/** Buses the mixer holds, Master (0) included; effects on each; sends of a voice or a bus */
+export const MAX_BUSES = 64;
+export const MAX_BUS_INSERTS = 8;
+export const MAX_SENDS = 8;
 
 /** The voice's dynamics records (abi.h): sent when their slot changes */
 export const DYNAMICS_RECORDS = Object.freeze({
@@ -47,8 +62,9 @@ export const DYNAMICS_RECORDS = Object.freeze({
   deesser: [RECORD.VOICE_DEESSER]
 });
 
-/** Blocks the reductions' ring keeps (abi.h, Reductions) */
+/** Blocks the reductions' ring keeps (abi.h, Reductions), and its values in each */
 const REDUCTION_BLOCKS = 256;
+const REDUCTION_VALUES = 4;
 
 /** The loudness meters (abi.h, Meters): the master's, then the tapped voice's */
 export const METER = Object.freeze({ MASTER: 0, VOICE: 1, BOTH: -1 });
@@ -81,7 +97,7 @@ const BAND_TYPES = { highpass: 0, lowshelf: 1, peaking: 2, notch: 3, highshelf: 
 
 /**
  * @typedef {{ type: number, index?: number, frame?: number, v?: number[] }} MixerRecord
- * @typedef {{ queue: number, status: number, taps: number, rings: number, meters: number, reductions: number, heap: number }} MixerLayout
+ * @typedef {{ queue: number, status: number, taps: number, rings: number, meters: number, reductions: number, levels: number, heap: number }} MixerLayout
  *
  * A loudness meter's readings as the module publishes them (abi.h, MeterReading): energies (mean
  * squares of the K-weighted channels; 0: nothing measured) and linear peaks
@@ -134,6 +150,7 @@ export function createInstance(bytes, memory) {
     rings: exports.mx_rings() >>> 0,
     meters: exports.mx_meters() >>> 0,
     reductions: exports.mx_reductions() >>> 0,
+    levels: exports.mx_levels() >>> 0,
     heap: exports.mx_heap_base() >>> 0
   };
 
@@ -451,6 +468,107 @@ export function dynamicsRecords(slot, { gate, compressor, deesser }, automation 
 }
 
 /**
+ * A bus's place in the graph (ADR 028): the bus it goes to (null: the speakers, Master's), its
+ * rank in the processing order, and whether a solo leaves it out (heard: false)
+ * @param {number} slot
+ * @param {{ output: number | null, rank: number, heard: boolean }} place
+ */
+export const busPlaceRecord = (slot, { output, rank, heard }) =>
+  record(RECORD.BUS_PLACE, slot, [output === null ? 0 : output + 1, rank, heard ? 1 : 0]);
+
+/**
+ * A bus's fader (linear), balance and mute
+ * @param {number} slot
+ * @param {{ gain: number, pan: number, muted: boolean }} mix
+ */
+export const busMixRecord = (slot, { gain, pan, muted }) =>
+  record(RECORD.BUS_MIX, slot, [gain, pan, muted ? 1 : 0]);
+
+/**
+ * A bus's effects, written at `address` (chainData)
+ * @param {number} slot
+ * @param {{ address: number, doubles: number }} chain
+ */
+export const busChainRecord = (slot, { address, doubles }) =>
+  record(RECORD.BUS_CHAIN, slot, [address, doubles]);
+
+/**
+ * One of a bus's sends, by its slot: to a bus (null: none), dB, before the fader or after it
+ * @param {number} slot
+ * @param {number} send
+ * @param {{ to: number | null, gain: number, pre: boolean }} values
+ */
+export const busSendRecord = (slot, send, { to, gain, pre }) =>
+  record(RECORD.BUS_SEND, slot, [send, to === null ? 0 : to + 1, gain, pre ? 1 : 0]);
+
+/** @param {number} slot */
+export const busRemoveRecord = slot => record(RECORD.BUS_REMOVE, slot);
+
+/**
+ * The bus a voice goes to
+ * @param {number} slot
+ * @param {number} bus
+ */
+export const voiceRouteRecord = (slot, bus) => record(RECORD.VOICE_ROUTE, slot, [bus]);
+
+/**
+ * One of a voice's sends, by its slot: to a bus (null: none), dB, after its chain and pan
+ * @param {number} slot
+ * @param {number} send
+ * @param {{ to: number | null, gain: number }} values
+ */
+export const voiceSendRecord = (slot, send, { to, gain }) =>
+  record(RECORD.VOICE_SEND, slot, [send, to === null ? 0 : to + 1, gain]);
+
+/**
+ * Tap a voice, or a bus (its signal after its effects): the voice tap, its meter and its
+ * dynamics' reductions follow it
+ * @param {number} slot
+ * @param {boolean} [bus]
+ */
+export const tapRecord = (slot, bus = false) => record(RECORD.TAP, slot, [bus ? 1 : 0]);
+
+/**
+ * A bus's effects as the mixer reads them (abi.h, BUS_CHAIN): their count, then for each its
+ * slot, type, switch, and values
+ * @param {Array<{ id: string, type: string, params: Record<string, any> }>} inserts - in order
+ * @param {(id: string) => number} slotOf - each effect's slot, kept while it stays
+ * @returns {Float64Array}
+ */
+export function chainData(inserts, slotOf) {
+  const values = ({ type, params: p }) => {
+    if (type === 'eq')
+      return p.bands
+        .filter(band => band.on)
+        .flatMap(band => [
+          BAND_TYPES[band.type],
+          band.frequency,
+          band.gain,
+          band.q,
+          band.slope ?? 12
+        ]);
+    if (type === 'gate') return [p.threshold, p.depth, p.attack, p.hold, p.release];
+    if (type === 'compressor') return [p.threshold, p.ratio, p.knee, p.attack, p.release, p.makeup];
+    if (type === 'deesser') return [p.frequency, p.amount];
+    return [p.gain, p.ceiling, p.release];
+  };
+  const known = inserts.filter(insert => insert.type in INSERT);
+  return Float64Array.from([
+    known.length,
+    ...known.flatMap(insert => {
+      const numbers = values(insert);
+      return [
+        slotOf(insert.id),
+        INSERT[/** @type {keyof typeof INSERT} */ (insert.type)],
+        insert.params.on ? 1 : 0,
+        numbers.length,
+        ...numbers
+      ];
+    })
+  ]);
+}
+
+/**
  * A compared clip's version (ADR 017 §3): heard or not (an equal-power fade over 20 ms where it
  * plays), and its match, dB (0 or less)
  * @param {number} slot
@@ -626,7 +744,7 @@ export class MixerLink {
   status() {
     const base = this.#layout.status;
     const frames = new BigInt64Array(this.#memory.buffer, base, 3);
-    const values = new Int32Array(this.#memory.buffer, base + 24, 12);
+    const values = new Int32Array(this.#memory.buffer, base + 24, 13);
     for (;;) {
       const sequence = Atomics.load(values, 0);
       const snapshot = {
@@ -643,7 +761,8 @@ export class MixerLink {
         starts: Atomics.load(values, 8),
         rings: Atomics.load(values, 9),
         ringsFree: Atomics.load(values, 10),
-        ringsWanted: Atomics.load(values, 11)
+        ringsWanted: Atomics.load(values, 11),
+        latency: Atomics.load(values, 12)
       };
       if (!(sequence & 1) && Atomics.load(values, 0) === sequence) return snapshot;
     }
@@ -662,23 +781,47 @@ export class MixerLink {
   }
 
   /**
-   * The most each of the tapped voice's dynamics slots reduced (dB, 0 or more: gate, compressor,
-   * de-esser) in the blocks written from `since` on (at most the ring's last 256), and where the
-   * next read starts
+   * The most each kind of the tapped voice's or bus's dynamics reduced (dB, 0 or more: gate,
+   * compressor, de-esser), and Master's limiter, in the blocks written from `since` on (at most
+   * the ring's last 256), and where the next read starts
    * @param {number} since - a `next` given before; 0 the first time
-   * @returns {{ most: [number, number, number], next: number }}
+   * @returns {{ most: [number, number, number, number], next: number }}
    */
   reductions(since) {
     const base = this.#layout.reductions;
     const written = Atomics.load(new Uint32Array(this.#memory.buffer, base, 1), 0);
-    const blocks = new Float32Array(this.#memory.buffer, base + 8, REDUCTION_BLOCKS * 3);
-    /** @type {[number, number, number]} */
-    const most = [0, 0, 0];
+    const blocks = new Float32Array(
+      this.#memory.buffer,
+      base + 8,
+      REDUCTION_BLOCKS * REDUCTION_VALUES
+    );
+    /** @type {[number, number, number, number]} */
+    const most = [0, 0, 0, 0];
     for (let n = Math.max(since, written - REDUCTION_BLOCKS); n < written; n++) {
-      const at = (n % REDUCTION_BLOCKS) * 3;
-      for (let k = 0; k < 3; k++) most[k] = Math.max(most[k], blocks[at + k]);
+      const at = (n % REDUCTION_BLOCKS) * REDUCTION_VALUES;
+      for (let k = 0; k < REDUCTION_VALUES; k++) most[k] = Math.max(most[k], blocks[at + k]);
     }
     return { most, next: written };
+  }
+
+  /**
+   * Each bus's levels after its fader since the last read, by its index (abi.h, BusLevels): the
+   * largest peak of each channel and the largest block RMS, linear; read and cleared at once
+   * @returns {Array<{ peakLeft: number, peakRight: number, rms: number }>}
+   */
+  levels() {
+    const words = new Int32Array(this.#memory.buffer, this.#layout.levels, 3 * MAX_BUSES);
+    const bits = new Int32Array(1);
+    const value = new Float32Array(bits.buffer);
+    const take = (/** @type {number} */ at) => {
+      bits[0] = Atomics.exchange(words, at, 0);
+      return value[0];
+    };
+    return Array.from({ length: MAX_BUSES }, (_, bus) => ({
+      peakLeft: take(bus),
+      peakRight: take(MAX_BUSES + bus),
+      rms: take(2 * MAX_BUSES + bus)
+    }));
   }
 
   /** The tapped voice's last `frames` frames after its EQ, mixed to mono (oldest first) */

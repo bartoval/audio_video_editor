@@ -73,20 +73,21 @@ function held(param, points, base, frame, origin) {
   return Math.min(max, Math.max(min, value));
 }
 
-/** A switch: the share of the last WINDOW frames it was on */
-function wet(points, frame) {
+/** A switch at `frames` frames from `from`: the share of the last WINDOW frames it was on */
+function wets(points, from, frames) {
   const stepAt = at =>
     points.reduce((value, [time, step]) => (time <= at ? step : value), points[0][1]);
-  let on = 0;
-  for (let at = frame - WINDOW + 1; at <= frame; at++) on += stepAt(at) ? 1 : 0;
-  return on / WINDOW;
+  // How many frames it was on from WINDOW - 1 frames before `from` up to each frame
+  const first = from - WINDOW + 1;
+  const on = [0];
+  for (let at = first; at < from + frames; at++) on.push(on[on.length - 1] + (stepAt(at) ? 1 : 0));
+  return Array.from({ length: frames }, (_, i) => (on[i + WINDOW] - on[i]) / WINDOW);
 }
 
-/** What the reference gives for a parameter at a frame */
+/** What the reference gives for a number at a frame */
 function expected(param, points, { base, origin }, frame) {
   if (param === 'gain') return moving(points, frame, origin, offset => 10 ** (offset / 20));
   if (param === 'pan' || param === 'compressor.makeup') return moving(points, frame, origin);
-  if (AUTOMATABLE[param].kind === 'switch') return wet(points, frame);
   return held(param, points, base, frame, origin);
 }
 
@@ -167,8 +168,9 @@ describe('a lane, as the module reads it', () => {
         frames: 3000
       };
       const values = moduleLane(param, points, options);
+      const shares = kind === 'switch' ? wets(points, options.from, options.frames) : null;
       values.forEach((value, i) => {
-        const want = expected(param, points, options, options.from + i);
+        const want = shares ? shares[i] : expected(param, points, options, options.from + i);
         worst = Math.max(worst, Math.abs(value - want) / Math.max(1, Math.abs(want)));
       });
     }

@@ -13,6 +13,7 @@ import { project, selectors } from '../../../../project';
 import { newId } from '../../../../project/model';
 import { mix } from '../../../../project/mix';
 import audioEngine from '../../../../services/audioEngine';
+import uiStore from '../../../../store/uiStore';
 
 /**
  * TracksController - Manages audio tracks in the timeline
@@ -29,6 +30,8 @@ export default class TracksController {
   #eventHandler = null;
   /** @type {(() => void) | null} */
   #unsubscribeProject = null;
+  /** @type {(() => void) | null} */
+  #unsubscribeSolo = null;
   /** @type {(() => void) | null} */
   #unsubscribeCut = null;
 
@@ -61,6 +64,14 @@ export default class TracksController {
 
     this.#unsubscribeProject?.();
     this.#unsubscribeProject = project.subscribe(current => this.#render(current));
+    // A solo changes what the mix plays, not the project (ADR 018)
+    let solo = uiStore.getState().soloBuses;
+    this.#unsubscribeSolo?.();
+    this.#unsubscribeSolo = uiStore.subscribe(({ soloBuses }) => {
+      if (soloBuses === solo) return;
+      solo = soloBuses;
+      audioEngine.setMix(mix(project.getProject(), { solo }));
+    });
     this.#render(project.getProject());
 
     return true;
@@ -79,7 +90,7 @@ export default class TracksController {
     }
 
     // The engine first: new clips find their audio there
-    audioEngine.setMix(mix(current));
+    audioEngine.setMix(mix(current, { solo: uiStore.getState().soloBuses }));
 
     // Clips no longer in the project
     const gone = controller.getAllChildren().filter(zone => !current.clips[zone.getId()]);
@@ -163,11 +174,12 @@ export default class TracksController {
   /**
    * Put songs of the library on the timeline: each on a new row, or all on the row given
    * @param {Array<{ id: string | number, label?: string, duration: number }>} audios
-   * @param {{ start?: number, rowId?: string | null }} [options]
+   * @param {{ start?: number, rowId?: string | null, outputs?: string[] }} [options] - outputs:
+   *   the bus each goes to (default Master)
    */
-  addFromLibrary(audios, { start = 0, rowId = null } = {}) {
+  addFromLibrary(audios, { start = 0, rowId = null, outputs = [] } = {}) {
     return this.#change('Add to timeline', () => {
-      for (const audio of audios) {
+      for (const [index, audio] of audios.entries()) {
         const row = rowId ?? newId();
 
         if (!rowId) {
@@ -181,7 +193,8 @@ export default class TracksController {
             audioId: String(audio.id),
             label: audio.label ?? '',
             start: Math.max(0, start),
-            source: { start: 0, end: audio.duration }
+            source: { start: 0, end: audio.duration },
+            ...(outputs[index] && { output: outputs[index] })
           }
         });
       }
@@ -200,8 +213,22 @@ export default class TracksController {
     const clips = Object.values(project.getProject().clips).filter(
       clip => clip.audioId === audioId
     );
-    if (clips.length === 0) return this.addFromLibrary(stems);
     const busIds = stems.map(() => newId());
+    if (clips.length === 0) {
+      return this.#change(LABEL.SEPARATE_STEMS, () => {
+        stems.forEach((stem, index) =>
+          project.execute({
+            type: 'bus.add',
+            bus: {
+              id: busIds[index],
+              name: stem.label || `${LABEL.STEM} ${index + 1}`,
+              kind: 'bus'
+            }
+          })
+        );
+        this.addFromLibrary(stems, { outputs: busIds });
+      });
+    }
 
     return this.#change(LABEL.SEPARATE_STEMS, () => {
       for (const clip of clips) {
@@ -608,6 +635,8 @@ export default class TracksController {
   destroy() {
     this.#unsubscribeProject?.();
     this.#unsubscribeProject = null;
+    this.#unsubscribeSolo?.();
+    this.#unsubscribeSolo = null;
 
     this.#eventHandler?.destroy();
     this.#eventHandler = null;

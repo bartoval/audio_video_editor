@@ -7,7 +7,7 @@
 
 namespace mixer {
 
-constexpr int32_t ABI_VERSION = 9;
+constexpr int32_t ABI_VERSION = 10;
 
 constexpr int BLOCK = 128;
 constexpr int MAX_VOICES = 1024;
@@ -20,6 +20,9 @@ constexpr uint32_t MASTER_TAP_FRAMES = 1u << 15;
 constexpr uint32_t MASTER_TAP_BLOCKS = MASTER_TAP_FRAMES / BLOCK;
 constexpr int32_t MAX_SOURCES = 4096;  // files read through rings
 constexpr int32_t MAX_RINGS = 4096;
+constexpr int MAX_BUSES = 64;         // Master (bus 0) included (ADR 028)
+constexpr int MAX_BUS_INSERTS = 8;    // effects on a bus
+constexpr int MAX_SENDS = 8;          // sends of a voice or a bus
 
 // Record types. A group of records ends with COMMIT and applies at once; its frame (the
 // COMMIT's) is the timeline frame to apply it at while playing, -1 for the next block
@@ -44,7 +47,8 @@ enum RecordType : uint32_t {
   VOICE_BAND = 15,    // v0..v5: type, frequency, gain, q, slope, on
   VOICE_LISTEN = 16,  // v0: 1 to hear one band alone, v1: its frequency, v2: its q
   VOICE_REMOVE = 17,
-  TAP = 18,           // index: the voice whose post-EQ signal goes to the voice tap, -1: none
+  TAP = 18,           // index: the voice whose post-EQ signal goes to the voice tap, -1: none;
+                      // v0: 1 when index is a bus instead (its signal after its effects)
   PLAY = 20,          // frame: timeline frame to play from, v0: frames to wait for its audio,
                       // v1: an id for this play, given back with each of its blocks
   PAUSE = 21,         // frame: timeline frame to stand at
@@ -71,7 +75,38 @@ enum RecordType : uint32_t {
   // A voice's automation (ADR 027): v0: the address of its lanes, v1: how many (0: none). The
   // engine writes them and keeps them until a later group replaces them; the mixer only reads.
   // Each lane: param, points, min, max, then [file frame, offset] for each point, all doubles.
-  VOICE_LANES = 32
+  VOICE_LANES = 32,
+  // Buses (ADR 028). Bus 0 is Master: it goes to the speakers, and is there from the start. A
+  // voice goes to Master until told otherwise. Changes to a bus that sounds are ramped: gain, pan
+  // and send levels over 5 ms; mute, heard, its output, an effect switched and its removal
+  // crossfade over 10 ms.
+  BUS_PLACE = 33,   // index: the bus; v0: its output + 1 (0: the speakers, Master's), v1: its rank
+                    // in the processing order (each after those going into it, Master last),
+                    // v2: 1 heard; 0 when a solo leaves it out: it sends nothing anywhere, its
+                    // pre-fader sends included, and is skipped
+  BUS_MIX = 34,     // v0: gain, linear; v1: pan, a balance on stereo; v2: 1 muted (its output
+                    // and post-fader sends silent, its pre-fader sends playing)
+  BUS_CHAIN = 35,   // its effects, in order: v0: address of their doubles, v1: how many, read at
+                    // once. Each: slot (0-7, its state kept while the slot is there), type
+                    // (InsertType), on, n, then n values: gate threshold, depth, attack, hold,
+                    // release; compressor threshold, ratio, knee, attack, release, makeup;
+                    // de-esser frequency, amount; limiter (Master's, last) gain, ceiling, release;
+                    // EQ type, frequency, gain, q, slope for each band that is on
+  BUS_SEND = 36,    // v0: the send's slot (0-7), v1: the bus it goes to + 1 (0: none), v2: gain,
+                    // dB; v3: 1 before the fader
+  BUS_REMOVE = 37,  // fades out over 10 ms, then is gone
+  VOICE_ROUTE = 38, // v0: the bus the voice goes to
+  VOICE_SEND = 39   // v0: the send's slot (0-7), v1: the bus it goes to + 1 (0: none), v2: gain,
+                    // dB; taken after the voice's chain and pan
+};
+
+enum InsertType : int32_t {
+  INSERT_NONE = 0,
+  INSERT_EQ = 1,
+  INSERT_GATE = 2,
+  INSERT_COMPRESSOR = 3,
+  INSERT_DEESSER = 4,
+  INSERT_LIMITER = 5
 };
 
 // What a lane moves, in project/automation.js's order (AUTOMATION_PARAMS)
@@ -137,6 +172,9 @@ struct Status {
   int32_t rings;           // rings in the pool
   int32_t rings_free;
   int32_t rings_wanted;    // requests the pool could not serve at the last block
+  int32_t latency;         // frames Master's limiter delays what plays (0 while it is off); the
+                           // blocks' timeline frames in the master tap already count it
+  int32_t reserved;
 };
 
 // One block of the master: where it was heard from. A loop's wrap inside it splits it: frames
@@ -218,13 +256,24 @@ struct Meters {
   MeterReading voice;
 };
 
-// The tapped voice's dynamics, block by block: the most each slot reduced (dB, 0 or more), in a
-// ring the page reads from where it last stopped (ADR 024)
+// The tapped voice's or bus's dynamics, block by block: the most each kind reduced (dB, 0 or
+// more), and Master's limiter's, always; in a ring the page reads from where it last stopped
+// (ADR 024, ADR 028)
 constexpr uint32_t REDUCTION_BLOCKS = 256;
 struct Reductions {
   uint32_t written;  // blocks written, ever
   uint32_t reserved;
-  float blocks[REDUCTION_BLOCKS][3];  // gate, compressor, de-esser
+  float blocks[REDUCTION_BLOCKS][4];  // gate, compressor, de-esser, Master's limiter
+};
+
+// Each bus's levels after its fader (ADR 028): the largest peak of each channel and the largest
+// block RMS since the page last read them. Float bits in int32s, so that the page reads and
+// clears each at once (Atomics.exchange) while the mixer raises it (a compare-and-swap loop:
+// for floats of 0 or more, their bits order as the floats do)
+struct BusLevels {
+  int32_t peak_left[MAX_BUSES];
+  int32_t peak_right[MAX_BUSES];
+  int32_t rms[MAX_BUSES];
 };
 
 }  // namespace mixer

@@ -26,6 +26,39 @@ exports[`Module goldens > renders each clip of "automation" and the whole mix as
 }
 `;
 
+exports[`Module goldens > renders each clip of "buses" and the whole mix as recorded 1`] = `
+{
+  "c0": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.88434,
+    "rms": 0.235973,
+    "sha256": "c0c2606541385239e529920ba681fb1e527855a2acba78c8b117cdfde8719c89",
+  },
+  "c1": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.889776,
+    "rms": 0.267056,
+    "sha256": "2092f06b765bcfbfb2bec6e575510c7f9410558a3256152a7ca9017fd76076d4",
+  },
+  "c2": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.146626,
+    "rms": 0.000869,
+    "sha256": "6c13d59aabec723b248e5a8b57ac8aa0d0a3d408aa01f3e0f9d0b1c2a8eb3386",
+  },
+  "mix": {
+    "channels": 2,
+    "length": 120000,
+    "peak": 0.89125,
+    "rms": 0.242132,
+    "sha256": "115170005f1cd17d334aa205320eba8b05b53e2579109361f2db211b42d5320c",
+  },
+}
+`;
+
 exports[`Module goldens > renders each clip of "channels" and the whole mix as recorded 1`] = `
 {
   "c0": {
@@ -261,6 +294,33 @@ exports[`Module loudness > measures "automation", the master and its first clip,
     "shortTerm": -5.585152597023609,
     "shortTermMax": -5.585152597023609,
     "truePeak": 5.992180296267509,
+  },
+}
+`;
+
+exports[`Module loudness > measures "buses", the master and its first clip, as recorded 1`] = `
+{
+  "clip": {
+    "integrated": -9.552813334554024,
+    "momentary": -Infinity,
+    "momentaryMax": -9.062634128139184,
+    "range": null,
+    "samplePeak": -10.457612526628852,
+    "seconds": 2.5,
+    "shortTerm": -12.108521093740471,
+    "shortTermMax": -12.108521093740471,
+    "truePeak": -5.680369749932652,
+  },
+  "master": {
+    "integrated": -6.68109471071592,
+    "momentary": -Infinity,
+    "momentaryMax": -4.855342636560509,
+    "range": null,
+    "samplePeak": -1.000008422496385,
+    "seconds": 2.5,
+    "shortTerm": -8.350002317084119,
+    "shortTermMax": -8.350002317084119,
+    "truePeak": -0.9989882825631013,
   },
 }
 `;

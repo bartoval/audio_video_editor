@@ -25,7 +25,7 @@ Busy: share of the block's 2.67 ms, mean of 60 s. Every realtime run (headless a
 
 ### 1. Structure
 
-- **One AudioWorklet mixer**, C++ built to WASM, holds the whole plan and mixes every clip: ring or memory source → fades → gain → gate → EQ ⇄ compressor → de-esser (ADR 024) → pan → sum in a fixed order → buses → master → transport declick → output. A reader worker fills ring buffers in the module's shared memory (section 3). The main thread is out of the audio path: it sends plan changes and transport commands, and reads status.
+- **One AudioWorklet mixer**, C++ built to WASM, holds the whole plan and mixes every clip: ring or memory source → fades → gain → gate → EQ ⇄ compressor → de-esser (ADR 024) → pan → buses in their processing order, each summed in a fixed order → Master (its input through the transport's declick, its effects, its limiter, its fader) → output (ADR 028). A reader worker fills ring buffers in the module's shared memory (section 3). The main thread is out of the audio path: it sends plan changes and transport commands, and reads status.
 - **One instance runs code on that memory, the worklet's** (each instance has its own stack at the same address). The main thread and the reader only write bytes from JS, through single-producer single-consumer structures: one command queue from the main thread, the rings from the reader.
 - **Native stays** for the context, the output and the library player's media element.
 - **ADR 015's interface does not change** for callers: `setMix`, transport, `setPreview`, `listen`, `audition`, `tap`, `status`, `source`, `renderOffline`, `decode`.
@@ -148,9 +148,7 @@ The same module, in a Worker with its own memory (`export.worker.js`): no `Offli
 
 The plan's binary form leaves room for each, without changing its records:
 
-- **Buses and sends:** a voice's output is a bus index; a send is its own record (source, bus, gain, pre or post).
-- **Latency compensation:** an insert record has a latency field; the mixer delays the parallel paths.
-- **A limiter** on the Master bus (ADR 018): gate, compressor and de-esser are built (ADR 024).
+- Buses and sends, and a limiter on Master, are decided and built in ADR 028; only that limiter has latency, so nothing compensates paths.
 
 ## Stages
 

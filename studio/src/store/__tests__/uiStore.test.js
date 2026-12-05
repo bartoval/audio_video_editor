@@ -26,6 +26,23 @@ describe('uiStore', () => {
     });
   });
 
+  describe('soloBuses', () => {
+    it('solos buses one by one, and clears them all', () => {
+      expect(uiStore.getState().soloBuses).toEqual([]);
+
+      uiStore.actions.setSolo('drums', true);
+      uiStore.actions.setSolo('vocals', true);
+      uiStore.actions.setSolo('drums', true);
+      expect(uiStore.getState().soloBuses).toEqual(['drums', 'vocals']);
+
+      uiStore.actions.setSolo('drums', false);
+      expect(uiStore.getState().soloBuses).toEqual(['vocals']);
+
+      uiStore.actions.clearSolo();
+      expect(uiStore.getState().soloBuses).toEqual([]);
+    });
+  });
+
   describe('sideColumnWidth', () => {
     it("is the layout's own until dragged, then the width dragged to", () => {
       expect(uiStore.getState().sideColumnWidth).toBe(null);

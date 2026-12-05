@@ -3,6 +3,7 @@
 #include "automation.h"
 #include "dmath.h"
 #include "dynamics.h"
+#include "limiter.h"
 #include "loudness.h"
 
 namespace mixer {
@@ -43,6 +44,14 @@ enum Swap : int32_t {
   SWAPS = 7
 };
 constexpr int SWITCHES = 4;
+
+// A send to a bus (ADR 028): its level ramped, linear; leaving: fading out, then gone
+struct Send {
+  int32_t to;  // the bus; -1: none
+  bool pre;    // before the fader (a bus's)
+  bool leaving;
+  Ramp gain;
+};
 
 struct Voice {
   bool used, ready, muted, silenced;
@@ -95,6 +104,11 @@ struct Voice {
   Ramp swap[SWAPS];
   double placed;       // the pan its ll, rl, lr, rr are for
   bool deesser_asked;  // its de-esser on, as its record says (with no amount: a bypass)
+  // Where it goes (ADR 028): a bus (Master, 0, by default), and the one it went to while `away`
+  // fades from 1 to 0 after a change; its sends, after its chain and pan
+  int32_t output, previous;
+  Ramp away;
+  Send sends[MAX_SENDS];
   Run run;
 };
 
@@ -108,6 +122,53 @@ int64_t audition_position = 0;  // frames into the auditioned voice, at the bloc
 Voice *sorted[MAX_VOICES];
 int32_t sorted_count = 0;
 bool order_dirty = false;
+
+// --- Buses (ADR 028) ---
+
+// An effect of a bus: its switch (1 on, 0 off, 10 ms between) and its processor
+struct Insert {
+  int32_t type;  // InsertType
+  bool leaving;  // out of the chain: fading out at its place, then gone
+  Ramp wet;
+  Band bands[MAX_BANDS];
+  int32_t band_count;
+  bool eq_dirty;
+  EqSet eq[2];
+  int32_t active, xfade_left;
+  Gate gate;
+  Compressor compressor;
+  Deesser deesser;
+  void clear();
+};
+
+// A bus: what goes into it summed in a fixed order (the voices by clip rank, then the buses and
+// sends in the processing order), then its effects in order, its pre-fader sends, its gain,
+// balance and mute, its post-fader sends, its output
+struct Bus {
+  bool used, removing;
+  bool quiet;  // nothing in it rings: skipped while nothing goes into it
+  bool fed;    // something went into it in the frames being rendered
+  int32_t output, previous;  // a bus, -1: the speakers (Master's); where it went while `away` > 0
+  Ramp away;
+  int32_t rank;
+  Ramp gain, pan, muted, unheard;  // unheard: 1 while a solo leaves it out, or once removed
+  double placed, left, right;      // the balance's gains, for pan `placed`
+  int32_t chain[2 * MAX_BUS_INSERTS];  // its effects' slots in order, leaving ones at their place
+  int32_t chain_count;
+  Insert inserts[MAX_BUS_INSERTS];
+  Send sends[MAX_SENDS];
+  v2d sum[BLOCK];
+  double peak_left, peak_right, squares;  // its levels in this block, after its fader
+  int32_t level_frames;
+};
+
+Bus buses[MAX_BUSES];
+Bus *bus_order[MAX_BUSES];
+int32_t bus_count = 0;
+bool bus_order_dirty = false;
+int32_t tap_bus = -1;
+// Master's limiter (only Master has one: the last of its effects)
+Limiter master_limiter;
 
 double rate = 48000;
 double edge = 0;
@@ -197,7 +258,20 @@ struct Moving {
 };
 double lane_gain[BLOCK], lane_pan[BLOCK], lane_makeup[BLOCK], lane_wet[SWITCHES][BLOCK];
 Moving moving;
-double timeline_l[BLOCK], timeline_r[BLOCK], master_l[BLOCK], master_r[BLOCK];
+double master_l[BLOCK], master_r[BLOCK];
+// The rendered voice after its pan; the transport's gain at each frame (its starts' and stops'
+// declick, a loop's fades); the share of a bus still heard while that changes
+v2d voice_out[BLOCK];
+double transport_gain[BLOCK];
+double heard_now[BLOCK];
+// The most Master's limiter reduced in this block, dB
+double limiter_reduction = 0;
+// The master tap's last blocks as they went into Master: what plays comes out of its limiter a
+// latency later (at most MAX_LATENCY, 8 blocks)
+constexpr uint32_t HISTORY = 16;
+BlockInfo block_history[HISTORY];
+uint32_t history_count = 0;
+BusLevels published_levels;
 float output[2 * BLOCK];
 
 // A filter fed silence decays toward denormals, which WASM computes slowly and cannot flush:
@@ -354,16 +428,11 @@ Section coefficients(int32_t type, double frequency, double gain, double q) {
   return {b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0};
 }
 
-// The filters of the voice's bands (or the band heard alone), into a set
-void design(const Voice &voice, EqSet &set) {
+// The filters of some bands, into a set
+void design_bands(const Band *bands, int32_t band_count, EqSet &set) {
   set.count = 0;
-  if (voice.listening) {
-    set.section[set.count++] = coefficients(BANDPASS, voice.listen_frequency, 0, voice.listen_q);
-    return;
-  }
-
-  for (int b = 0; b < voice.band_count; b++) {
-    const Band &band = voice.bands[b];
+  for (int b = 0; b < band_count; b++) {
+    const Band &band = bands[b];
     int32_t type = static_cast<int32_t>(band.type);
     bool flat = (type == PEAKING || type == LOWSHELF || type == HIGHSHELF) && band.gain == 0;
     if (band.on == 0 || flat) continue;
@@ -389,6 +458,16 @@ void design(const Voice &voice, EqSet &set) {
       set.section[set.count++] = coefficients(type, band.frequency, band.gain, q);
     }
   }
+}
+
+// The filters of the voice's bands, or of the band heard alone, into a set
+void design(const Voice &voice, EqSet &set) {
+  if (!voice.listening) {
+    design_bands(voice.bands, voice.band_count, set);
+    return;
+  }
+  set.count = 0;
+  set.section[set.count++] = coefficients(BANDPASS, voice.listen_frequency, 0, voice.listen_q);
 }
 
 void clear(EqSet &set) {
@@ -1149,7 +1228,108 @@ void filter(EqSet &set, v2d *buffer, int first, int end) {
   }
 }
 
-// One voice over block indices [a, b); `rel` is its frame at block index 0
+// An EQ over block indices [first, b) of `input`: the set heard, crossfaded from the other one
+// while a change settles
+void run_eq(EqSet *sets, int32_t active, int32_t &xfade_left, int first, int b) {
+  if (xfade_left > 0) {
+    for (int i = first; i < b; i++) previous[i] = input[i];
+    filter(sets[1 - active], previous, first, b);
+  }
+  filter(sets[active], input, first, b);
+  if (xfade_left > 0) {
+    for (int i = first; i < b && xfade_left > 0; i++) {
+      double w = static_cast<double>(xfade_frames - xfade_left) / xfade_frames;
+      input[i] = previous[i] * splat(1 - w) + input[i] * splat(w);
+      xfade_left--;
+    }
+  }
+}
+
+// The tapped voice's or bus's frames after its chain, and what its dynamics reduced
+void tap_frames(const double *reduced, int first, int b) {
+  for (int k = 0; k < 3; k++) tapped_reduction[k] = max(tapped_reduction[k], reduced[k]);
+  for (int i = first; i < b; i++) tapped_block[i] = input[i];
+  uint32_t written = tap_rings.voice_written;
+  for (int i = first; i < b; i++, written++) {
+    uint32_t slot = (written & (VOICE_TAP_FRAMES - 1)) * 2;
+    tap_rings.voice_ring[slot] = static_cast<float>(input[i][0]);
+    tap_rings.voice_ring[slot + 1] = static_cast<float>(input[i][1]);
+  }
+  __atomic_store_n(&tap_rings.voice_written, written, __ATOMIC_RELEASE);
+}
+
+// A bus that is there, else Master
+inline int32_t bus_at(int32_t index) {
+  return index >= 0 && index < MAX_BUSES && buses[index].used ? index : 0;
+}
+
+// Frames [first, b) of `from` into a bus, times a gain ramped frame by frame (and, when given,
+// the share of the sender still heard)
+void add_to(Bus &to, const v2d *from, int first, int b, Ramp &gain, const double *heard) {
+  to.fed = true;
+  if (gain.left == 0 && !heard) {
+    v2d g = splat(gain.value);
+    for (int i = first; i < b; i++) to.sum[i] += from[i] * g;
+    return;
+  }
+  for (int i = first; i < b; i++) {
+    double g = advance(gain);
+    if (heard) g = g * heard[i];
+    to.sum[i] += from[i] * splat(g);
+  }
+}
+
+// A send's frames, and its end once it has faded out
+void send_frames(Send &send, const v2d *from, int first, int b, const double *heard) {
+  add_to(buses[bus_at(send.to)], from, first, b, send.gain, heard);
+  if (send.leaving && send.gain.value == 0 && send.gain.left == 0) send = Send{-1, false, false, {}};
+}
+
+// Frames [first, b) of `from` to where something goes: all to `output`, or from `previous` while
+// `away` fades out after a change
+void route(int32_t output, int32_t previous, Ramp &away, const v2d *from, int first, int b) {
+  Bus &to = buses[bus_at(output)];
+  to.fed = true;
+  if (away.value == 0 && away.left == 0) {
+    for (int i = first; i < b; i++) to.sum[i] += from[i];
+    return;
+  }
+  Bus &was = buses[bus_at(previous)];
+  was.fed = true;
+  for (int i = first; i < b; i++) {
+    double w = advance(away);
+    to.sum[i] += from[i] * splat(1 - w);
+    was.sum[i] += from[i] * splat(w);
+  }
+}
+
+// A send set from a record: to a bus (-1: none, fading out first while heard), at `db` dB
+void set_send(Send &send, int32_t to, double db, bool pre, bool live) {
+  if (to < 0 || to >= MAX_BUSES) {
+    if (send.to < 0) return;
+    if (live) {
+      send.leaving = true;
+      ramp_to(send.gain, 0, ramp_frames);
+    } else {
+      send = Send{-1, false, false, {}};
+    }
+    return;
+  }
+  if (send.to != to) send = Send{to, pre, false, {}};
+  send.pre = pre;
+  send.leaving = false;
+  ramp_to(send.gain, dmath::pow10(db / 20), live ? ramp_frames : 0);
+}
+
+// A voice's frames after its pan into its bus, and into the buses it sends to
+void route_voice(Voice &voice, int first, int b) {
+  route(voice.output, voice.previous, voice.away, voice_out, first, b);
+  for (Send &send : voice.sends)
+    if (send.to >= 0) send_frames(send, voice_out, first, b, nullptr);
+}
+
+// One voice over block indices [a, b); `rel` is its frame at block index 0; into `out_l` and
+// `out_r` (the audition's, heard as it is), or else into the buses it goes to
 void render_voice(Voice &voice, int64_t rel, int a, int b, bool fades, bool tapped, double *out_l,
                   double *out_r) {
   if (voice.run == OVER || rel + b <= 0) return;
@@ -1191,19 +1371,7 @@ void render_voice(Voice &voice, int64_t rel, int a, int b, bool fades, bool tapp
   const double *eq_wet = moving.wet[0];
   if (eq_wet)
     for (int i = first; i < b; i++) dry[i] = input[i];
-  EqSet &heard = voice.eq[voice.active];
-  if (voice.xfade_left > 0) {
-    for (int i = first; i < b; i++) previous[i] = input[i];
-    filter(voice.eq[1 - voice.active], previous, first, b);
-  }
-  filter(heard, input, first, b);
-  if (voice.xfade_left > 0) {
-    for (int i = first; i < b && voice.xfade_left > 0; i++) {
-      double w = static_cast<double>(xfade_frames - voice.xfade_left) / xfade_frames;
-      input[i] = previous[i] * splat(1 - w) + input[i] * splat(w);
-      voice.xfade_left--;
-    }
-  }
+  run_eq(voice.eq, voice.active, voice.xfade_left, first, b);
   if (eq_wet)
     for (int i = first; i < b; i++) input[i] = dry[i] + splat(eq_wet[i]) * (input[i] - dry[i]);
 
@@ -1214,17 +1382,7 @@ void render_voice(Voice &voice, int64_t rel, int a, int b, bool fades, bool tapp
   reduced[2] = run_slot(voice.deesser, voice.deesser_wet, moving.wet[3], first, b,
                         [&](int from, int to) { return run_deesser(voice, rel, from, to); });
 
-  if (tapped) {
-    for (int k = 0; k < 3; k++) tapped_reduction[k] = max(tapped_reduction[k], reduced[k]);
-    for (int i = first; i < b; i++) tapped_block[i] = input[i];
-    uint32_t written = tap_rings.voice_written;
-    for (int i = first; i < b; i++, written++) {
-      uint32_t slot = (written & (VOICE_TAP_FRAMES - 1)) * 2;
-      tap_rings.voice_ring[slot] = static_cast<float>(input[i][0]);
-      tap_rings.voice_ring[slot + 1] = static_cast<float>(input[i][1]);
-    }
-    __atomic_store_n(&tap_rings.voice_written, written, __ATOMIC_RELEASE);
-  }
+  if (tapped) tap_frames(reduced, first, b);
 
   // Its level as a compared clip's version, then pan, ramped while they move, then into the sum
   // in the voices' fixed order
@@ -1249,9 +1407,14 @@ void render_voice(Voice &voice, int64_t rel, int a, int b, bool fades, bool tapp
       l *= g;
       r *= g;
     }
-    out_l[i] += voice.ll * l + voice.rl * r;
-    out_r[i] += voice.lr * l + voice.rr * r;
+    if (out_l) {
+      out_l[i] += voice.ll * l + voice.rl * r;
+      out_r[i] += voice.lr * l + voice.rr * r;
+    } else {
+      voice_out[i] = v2d{voice.ll * l + voice.rl * r, voice.lr * l + voice.rr * r};
+    }
   }
+  if (!out_l) route_voice(voice, first, b);
 
   // Past its end the voice rings on through its filters, until they fall silent
   if (!any_input && rel + first >= voice.length) {
@@ -1268,6 +1431,385 @@ void render_voice(Voice &voice, int64_t rel, int a, int b, bool fades, bool tapp
       voice.run = OVER;
     } else {
       voice.run = RINGING;
+    }
+  }
+}
+
+// A bus or an effect as new: zeroes in place (no temporary of its size on the stack)
+template <class T>
+void reset(T &value) {
+  __builtin_memset(static_cast<void *>(&value), 0, sizeof value);
+}
+
+void Insert::clear() {
+  ::mixer::clear(eq[0]);
+  ::mixer::clear(eq[1]);
+  xfade_left = 0;
+  gate.clear();
+  compressor.clear();
+  deesser.clear();
+}
+
+// A balance on stereo: one side turned down, equal-power, the other as it is
+void place_balance(Bus &bus, double pan) {
+  bus.placed = pan;
+  bus.left = pan > 0 ? dmath::cos(pan * dmath::HALF_PI) : 1;
+  bus.right = pan < 0 ? dmath::sin((pan + 1) * dmath::HALF_PI) : 1;
+}
+
+// Master's limiter over block indices [a, b) of `input`: off, it only keeps what goes in (so that
+// it comes on with its delay full); on, its delayed and limited output; between, the two
+// crossfaded
+void limit(Insert &insert, int a, int b) {
+  Ramp &wet = insert.wet;
+  if (wet.value == 0 && wet.left == 0) {
+    master_limiter.feed(input, a, b);
+    return;
+  }
+  bool mixing = wet.left > 0 || wet.value != 1;
+  if (mixing)
+    for (int i = a; i < b; i++) dry[i] = input[i];
+  limiter_reduction = max(limiter_reduction, master_limiter.process(input, a, b));
+  if (mixing) {
+    for (int i = a; i < b; i++) {
+      double w = advance(wet);
+      input[i] = dry[i] + splat(w) * (input[i] - dry[i]);
+    }
+  }
+}
+
+// Something of the bus still sounds or moves: the frames just rendered (after its fader), a ramp
+// under way, or an effect not at rest
+bool rings(const Bus &bus, int a, int b) {
+  for (int i = a; i < b; i++)
+    if (peak(input[i]) >= TAIL_SILENCE) return true;
+  if (bus.gain.left || bus.pan.left || bus.muted.left || bus.unheard.left || bus.away.left)
+    return true;
+  for (const Send &send : bus.sends)
+    if (send.to >= 0 && send.gain.left) return true;
+  for (int k = 0; k < bus.chain_count; k++) {
+    const Insert &insert = bus.inserts[bus.chain[k]];
+    if (insert.wet.left > 0 || insert.xfade_left > 0) return true;
+    if (insert.wet.value == 0 && insert.type != INSERT_LIMITER) continue;
+    switch (insert.type) {
+      case INSERT_EQ:
+        for (const EqSet &set : insert.eq)
+          for (int s = 0; s < set.count; s++)
+            if (peak(set.s1[s]) >= TAIL_SILENCE || peak(set.s2[s]) >= TAIL_SILENCE) return true;
+        break;
+      case INSERT_GATE:
+        if (!insert.gate.at_rest()) return true;
+        break;
+      case INSERT_COMPRESSOR:
+        if (!insert.compressor.at_rest()) return true;
+        break;
+      case INSERT_DEESSER:
+        if (!insert.deesser.at_rest()) return true;
+        break;
+      case INSERT_LIMITER:
+        if (!master_limiter.at_rest()) return true;
+        break;
+      default:
+        break;
+    }
+  }
+  return false;
+}
+
+// A bus over block indices [a, b): what came into it, its effects, sends, fader, balance and
+// mute, out to where it goes; Master's input first through the transport's gain, and out to the
+// speakers. A bus nothing goes into and that no longer rings is skipped: it would only give
+// silence.
+void render_bus(int32_t index, int a, int b) {
+  Bus &bus = buses[index];
+  bool master = index == 0;
+  if (!bus.fed && bus.quiet) return;
+  bool fed = bus.fed;
+  bus.fed = false;
+  // A solo leaves it out, or it is gone: nothing of it is heard anywhere
+  if (!master && bus.unheard.value == 1 && bus.unheard.left == 0) {
+    for (int i = a; i < b; i++) bus.sum[i] = splat(0);
+    return;
+  }
+  bus.quiet = false;
+  for (int i = a; i < b; i++) {
+    input[i] = master ? bus.sum[i] * splat(transport_gain[i]) : bus.sum[i];
+    bus.sum[i] = splat(0);
+  }
+
+  double reduced[3] = {0, 0, 0};
+  for (int k = 0; k < bus.chain_count; k++) {
+    Insert &insert = bus.inserts[bus.chain[k]];
+    switch (insert.type) {
+      case INSERT_EQ:
+        run_slot(insert, insert.wet, nullptr, a, b, [&](int from, int to) {
+          run_eq(insert.eq, insert.active, insert.xfade_left, from, to);
+          return 0.0;
+        });
+        break;
+      case INSERT_GATE:
+        reduced[0] = max(reduced[0], run_slot(insert.gate, insert.wet, nullptr, a, b,
+                                              [&](int from, int to) {
+                                                return insert.gate.process(input, from, to);
+                                              }));
+        break;
+      case INSERT_COMPRESSOR:
+        reduced[1] = max(reduced[1], run_slot(insert.compressor, insert.wet, nullptr, a, b,
+                                              [&](int from, int to) {
+                                                return insert.compressor.process(input, from, to);
+                                              }));
+        break;
+      case INSERT_DEESSER:
+        reduced[2] = max(reduced[2], run_slot(insert.deesser, insert.wet, nullptr, a, b,
+                                              [&](int from, int to) {
+                                                return insert.deesser.process(input, from, to);
+                                              }));
+        break;
+      case INSERT_LIMITER:
+        limit(insert, a, b);
+        break;
+      default:
+        break;
+    }
+  }
+  if (index == tap_bus) tap_frames(reduced, a, b);
+
+  // How much of it is heard, while a solo or its removal changes that
+  bool hearing = bus.unheard.value != 0 || bus.unheard.left > 0;
+  if (hearing)
+    for (int i = a; i < b; i++) heard_now[i] = 1 - advance(bus.unheard);
+  const double *heard = hearing ? heard_now : nullptr;
+
+  for (Send &send : bus.sends)
+    if (send.to >= 0 && send.pre) send_frames(send, input, a, b, heard);
+
+  // Its fader, balance and mute
+  bool moving = bus.gain.left || bus.pan.left || bus.muted.left;
+  if (moving || hearing || bus.gain.value != 1 || bus.placed != 0 || bus.muted.value != 0) {
+    for (int i = a; i < b; i++) {
+      double g = advance(bus.gain);
+      if (bus.pan.left > 0) place_balance(bus, advance(bus.pan));
+      double mute = advance(bus.muted);
+      if (mute != 0) g = g * (1 - mute);
+      if (heard) g = g * heard[i];
+      input[i] = input[i] * v2d{g * bus.left, g * bus.right};
+    }
+  }
+
+  for (Send &send : bus.sends)
+    if (send.to >= 0 && !send.pre) send_frames(send, input, a, b, nullptr);
+
+  if (master) {
+    for (int i = a; i < b; i++) {
+      master_l[i] += input[i][0];
+      master_r[i] += input[i][1];
+    }
+  } else {
+    route(bus.output, bus.previous, bus.away, input, a, b);
+  }
+
+  for (int i = a; i < b; i++) {
+    double l = dmath::fabs(input[i][0]), r = dmath::fabs(input[i][1]);
+    if (l > bus.peak_left) bus.peak_left = l;
+    if (r > bus.peak_right) bus.peak_right = r;
+    bus.squares += input[i][0] * input[i][0] + input[i][1] * input[i][1];
+  }
+  bus.level_frames += b - a;
+
+  // Nothing came in and nothing rings: its filters' last whispers end, and it rests until
+  // something comes in
+  if (!fed && !rings(bus, a, b)) {
+    for (int k = 0; k < bus.chain_count; k++) {
+      Insert &insert = bus.inserts[bus.chain[k]];
+      clear(insert.eq[0]);
+      clear(insert.eq[1]);
+    }
+    bus.quiet = true;
+  }
+}
+
+// At a play's start: every bus from rest, its values reached, nothing in its sums
+void rest_buses() {
+  for (Bus &bus : buses) {
+    if (!bus.used) continue;
+    for (v2d &frame : bus.sum) frame = splat(0);
+    for (Insert &insert : bus.inserts) {
+      insert.clear();
+      ramp_to(insert.wet, insert.wet.target, 0);
+    }
+    for (Send &send : bus.sends) {
+      ramp_to(send.gain, send.gain.target, 0);
+      if (send.leaving) send = Send{-1, false, false, {}};
+    }
+    ramp_to(bus.gain, bus.gain.target, 0);
+    ramp_to(bus.pan, bus.pan.target, 0);
+    place_balance(bus, bus.pan.value);
+    ramp_to(bus.muted, bus.muted.target, 0);
+    ramp_to(bus.unheard, bus.unheard.target, 0);
+    ramp_to(bus.away, 0, 0);
+    bus.fed = false;
+    bus.quiet = true;
+  }
+  master_limiter.clear();
+}
+
+// The order buses are mixed in: by rank, Master last
+void sort_buses() {
+  bus_count = 0;
+  for (int i = 1; i < MAX_BUSES; i++)
+    if (buses[i].used) bus_order[bus_count++] = &buses[i];
+  for (int i = 1; i < bus_count; i++) {
+    Bus *moving = bus_order[i];
+    int j = i - 1;
+    while (j >= 0 && bus_order[j]->rank > moving->rank) {
+      bus_order[j + 1] = bus_order[j];
+      j--;
+    }
+    bus_order[j + 1] = moving;
+  }
+  bus_order[bus_count++] = &buses[0];
+  bus_order_dirty = false;
+}
+
+// The frames Master's limiter delays what plays: its latency while it is on, else none
+int32_t limiter_latency() {
+  const Bus &master = buses[0];
+  for (int k = 0; k < master.chain_count; k++) {
+    const Insert &insert = master.inserts[master.chain[k]];
+    if (insert.type == INSERT_LIMITER && insert.wet.target == 1) return master_limiter.latency();
+  }
+  return 0;
+}
+
+// An effect's values, as a BUS_CHAIN record gives them
+void set_insert(Insert &insert, const double *v, int32_t count, bool live) {
+  switch (insert.type) {
+    case INSERT_EQ:
+      insert.band_count = 0;
+      for (int32_t k = 0; k + 5 <= count && insert.band_count < MAX_BANDS; k += 5)
+        insert.bands[insert.band_count++] = {v[k], v[k + 1], v[k + 2], v[k + 3], v[k + 4], 1};
+      insert.eq_dirty = true;
+      break;
+    case INSERT_GATE:
+      if (count >= 5) insert.gate.set(v[0], v[1], v[2], v[3], v[4], rate);
+      break;
+    case INSERT_COMPRESSOR:
+      if (count >= 6) {
+        insert.compressor.set(v[0], v[1], v[2], v[3], v[4], rate);
+        insert.compressor.set_makeup(v[5], live ? ramp_frames : 0);
+      }
+      break;
+    case INSERT_DEESSER:
+      if (count >= 2) insert.deesser.set(v[0], v[1], rate);
+      break;
+    case INSERT_LIMITER:
+      if (count >= 3) master_limiter.set(v[0], v[1], v[2], live ? ramp_frames : 0);
+      break;
+    default:
+      break;
+  }
+}
+
+// A bus's effects, in order (abi.h, BUS_CHAIN): each slot's state kept while it stays; an effect
+// switched or gone crossfades while the bus sounds; one gone fades out at its place
+void apply_chain(Bus &bus, const double *data, int32_t doubles) {
+  bool live = !bus.quiet;
+  bool kept[MAX_BUS_INSERTS] = {};
+  int32_t order[MAX_BUS_INSERTS];
+  int32_t count = 0;
+  int32_t effects = doubles > 0 ? static_cast<int32_t>(data[0]) : 0;
+  int32_t at = 1;
+  for (int32_t e = 0; e < effects && at + 4 <= doubles; e++) {
+    int32_t slot = static_cast<int32_t>(data[at]);
+    int32_t type = static_cast<int32_t>(data[at + 1]);
+    bool on = data[at + 2] != 0;
+    int32_t values = static_cast<int32_t>(data[at + 3]);
+    const double *v = data + at + 4;
+    at += 4 + values;
+    if (slot < 0 || slot >= MAX_BUS_INSERTS || at > doubles || kept[slot]) continue;
+    if (type < INSERT_EQ || type > INSERT_LIMITER) continue;
+    Insert &insert = bus.inserts[slot];
+    if (insert.type != type) {
+      reset(insert);
+      insert.type = type;
+    }
+    insert.leaving = false;
+    kept[slot] = true;
+    order[count++] = slot;
+    set_insert(insert, v, values, live);
+    double target = on ? 1 : 0;
+    if (insert.wet.target != target) {
+      // One that comes on from off starts from nothing (the limiter from what it was fed)
+      if (on && insert.wet.value == 0 && insert.wet.left == 0) {
+        insert.clear();
+        if (type == INSERT_LIMITER) {
+          if (live) master_limiter.warm();
+          else master_limiter.clear();
+        }
+      }
+      ramp_to(insert.wet, target, live ? xfade_frames : 0);
+    }
+  }
+
+  // The effects that left: faded out where they were while the bus sounds, else gone at once
+  int32_t chain[2 * MAX_BUS_INSERTS];
+  int32_t length = 0;
+  for (int32_t k = 0; k < count; k++) chain[length++] = order[k];
+  for (int32_t k = 0; k < bus.chain_count; k++) {
+    int32_t slot = bus.chain[k];
+    if (kept[slot]) continue;
+    Insert &insert = bus.inserts[slot];
+    if (live && (insert.wet.value != 0 || insert.wet.left > 0)) {
+      insert.leaving = true;
+      ramp_to(insert.wet, 0, xfade_frames);
+      int32_t place = k < length ? k : length;
+      for (int32_t j = length; j > place; j--) chain[j] = chain[j - 1];
+      chain[place] = slot;
+      length++;
+    } else {
+      reset(insert);
+    }
+  }
+  for (int32_t k = 0; k < length; k++) bus.chain[k] = chain[k];
+  bus.chain_count = length;
+}
+
+// After a block: what has faded out goes (effects, sends, buses removed); each bus's levels are
+// published, as the largest since the page last read them
+void finish_buses() {
+  for (int32_t index = 0; index < MAX_BUSES; index++) {
+    Bus &bus = buses[index];
+    if (!bus.used) continue;
+    int32_t length = 0;
+    for (int32_t k = 0; k < bus.chain_count; k++) {
+      Insert &insert = bus.inserts[bus.chain[k]];
+      if (insert.leaving && insert.wet.value == 0 && insert.wet.left == 0) {
+        reset(insert);
+        continue;
+      }
+      bus.chain[length++] = bus.chain[k];
+    }
+    bus.chain_count = length;
+
+    double rms = bus.level_frames ? dmath::sqrt(bus.squares / (2.0 * bus.level_frames)) : 0;
+    const double values[3] = {bus.peak_left, bus.peak_right, rms};
+    int32_t *slots[3] = {&published_levels.peak_left[index], &published_levels.peak_right[index],
+                         &published_levels.rms[index]};
+    for (int k = 0; k < 3; k++) {
+      int32_t bits = __builtin_bit_cast(int32_t, static_cast<float>(values[k]));
+      int32_t old = __atomic_load_n(slots[k], __ATOMIC_RELAXED);
+      while (bits > old &&
+             !__atomic_compare_exchange_n(slots[k], &old, bits, true, __ATOMIC_RELEASE,
+                                          __ATOMIC_RELAXED)) {
+      }
+    }
+    bus.peak_left = bus.peak_right = bus.squares = 0;
+    bus.level_frames = 0;
+
+    if (bus.removing && bus.unheard.value == 1 && bus.unheard.left == 0) {
+      reset(bus);
+      bus_order_dirty = true;
+      if (index == tap_bus) tap_bus = -1;
     }
   }
 }
@@ -1331,6 +1873,7 @@ void try_start() {
     voice.silenced = needed_at(voice, play_from) && !there(voice, play_from);
     if (voice.silenced) silenced_count++;
   }
+  rest_buses();
   transport = PLAYING;
   // Loudness since the play's start
   master_meter.reset();
@@ -1562,6 +2105,103 @@ void apply_voice(Voice &voice, const Record &record, bool is_audition) {
                  sounding(voice, is_audition) && audible(voice), frame < 0 ? 0 : frame);
       break;
     }
+    case VOICE_ROUTE: {
+      int32_t output = static_cast<int32_t>(v[0]);
+      if (output < 0 || output >= MAX_BUSES) output = 0;
+      if (output == voice.output) break;
+      // Heard: from where it went to where it goes, over a crossfade
+      if (sounding(voice, is_audition) && audible(voice)) {
+        voice.previous = voice.output;
+        voice.away.value = 1;
+        ramp_to(voice.away, 0, xfade_frames);
+      } else {
+        ramp_to(voice.away, 0, 0);
+      }
+      voice.output = output;
+      break;
+    }
+    case VOICE_SEND: {
+      int32_t slot = static_cast<int32_t>(v[0]);
+      if (slot < 0 || slot >= MAX_SENDS) break;
+      set_send(voice.sends[slot], static_cast<int32_t>(v[1]) - 1, v[2], false,
+               sounding(voice, is_audition) && audible(voice));
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+// A bus's record (abi.h, BUS_PLACE to BUS_REMOVE). A bus that sounds ramps or crossfades what
+// changes; one that is quiet takes it at once.
+void apply_bus(int32_t index, const Record &record) {
+  const double *v = record.v;
+  Bus &bus = buses[index];
+  bool master = index == 0;
+  bool live = bus.used && !bus.quiet;
+  switch (record.type) {
+    case BUS_PLACE: {
+      int32_t output = master ? -1 : static_cast<int32_t>(v[0]) - 1;
+      if (!master && (output < 0 || output >= MAX_BUSES || output == index)) output = 0;
+      int32_t rank = static_cast<int32_t>(v[1]);
+      bool heard = v[2] != 0;
+      if (!bus.used) {
+        reset(bus);
+        bus.used = true;
+        bus.quiet = true;
+        bus.output = bus.previous = output;
+        ramp_to(bus.gain, 1, 0);
+        place_balance(bus, 0);
+        ramp_to(bus.unheard, heard ? 0 : 1, 0);
+        bus_order_dirty = true;
+      } else {
+        if (output != bus.output) {
+          if (live) {
+            bus.previous = bus.output;
+            bus.away.value = 1;
+            ramp_to(bus.away, 0, xfade_frames);
+          } else {
+            ramp_to(bus.away, 0, 0);
+          }
+          bus.output = output;
+        }
+        bus.removing = false;
+        ramp_to(bus.unheard, heard ? 0 : 1, live ? xfade_frames : 0);
+      }
+      if (bus.rank != rank || master) bus_order_dirty = true;
+      bus.rank = rank;
+      break;
+    }
+    case BUS_MIX:
+      if (!bus.used) break;
+      ramp_to(bus.gain, v[0], live ? ramp_frames : 0);
+      ramp_to(bus.pan, v[1], live ? ramp_frames : 0);
+      if (!live) place_balance(bus, bus.pan.value);
+      ramp_to(bus.muted, v[2] != 0 ? 1 : 0, live ? xfade_frames : 0);
+      break;
+    case BUS_CHAIN:
+      if (!bus.used) break;
+      apply_chain(bus, reinterpret_cast<const double *>(static_cast<uintptr_t>(v[0])),
+                  static_cast<int32_t>(v[1]));
+      break;
+    case BUS_SEND: {
+      int32_t slot = static_cast<int32_t>(v[0]);
+      if (!bus.used || slot < 0 || slot >= MAX_SENDS) break;
+      int32_t to = static_cast<int32_t>(v[1]) - 1;
+      set_send(bus.sends[slot], to == index ? -1 : to, v[2], v[3] != 0, live);
+      break;
+    }
+    case BUS_REMOVE:
+      if (!bus.used || master) break;
+      if (live) {
+        bus.removing = true;
+        ramp_to(bus.unheard, 1, xfade_frames);
+      } else {
+        reset(bus);
+        bus_order_dirty = true;
+        if (index == tap_bus) tap_bus = -1;
+      }
+      break;
     default:
       break;
   }
@@ -1666,6 +2306,8 @@ void apply_record(const Record &record) {
     case VOICE_DEESSER:
     case VOICE_LEVEL:
     case VOICE_LANES:
+    case VOICE_ROUTE:
+    case VOICE_SEND:
       if (index < 0 || index >= MAX_VOICES) break;
       apply_voice(voices[index], record, false);
       // The audition hears the voice's sound as it changes, not its place or its mute
@@ -1688,10 +2330,22 @@ void apply_record(const Record &record) {
       if (index == audition_twin_source) audition_twin_source = -1;
       if (index == tap_voice) tap_voice = -1;
       break;
-    case TAP:
-      if (index != tap_voice) voice_meter.reset();
-      tap_voice = index;
-      __atomic_store_n(&tap_rings.voice, index, __ATOMIC_RELEASE);
+    case TAP: {
+      // A voice, or a bus (v0 1)
+      bool bus = record.v[0] == 1;
+      if (bus ? index != tap_bus : index != tap_voice) voice_meter.reset();
+      tap_voice = bus ? -1 : index;
+      tap_bus = bus && index >= 0 && index < MAX_BUSES ? index : -1;
+      __atomic_store_n(&tap_rings.voice, tap_voice, __ATOMIC_RELEASE);
+      break;
+    }
+    case BUS_PLACE:
+    case BUS_MIX:
+    case BUS_CHAIN:
+    case BUS_SEND:
+    case BUS_REMOVE:
+      if (index < 0 || index >= MAX_BUSES) break;
+      apply_bus(index, record);
       break;
     case METER:
       if (index != 1) master_meter.reset();
@@ -1792,6 +2446,26 @@ void finish_group() {
     }
   }
   if (order_dirty) sort_voices();
+  // The buses' EQs that changed: crossfaded from the old ones while the bus sounds
+  for (Bus &bus : buses) {
+    if (!bus.used) continue;
+    for (Insert &insert : bus.inserts) {
+      if (!insert.eq_dirty) continue;
+      insert.eq_dirty = false;
+      if (!bus.quiet) {
+        int32_t next = 1 - insert.active;
+        design_bands(insert.bands, insert.band_count, insert.eq[next]);
+        clear(insert.eq[next]);
+        insert.active = next;
+        insert.xfade_left = xfade_frames;
+      } else {
+        design_bands(insert.bands, insert.band_count, insert.eq[insert.active]);
+        clear(insert.eq[insert.active]);
+        insert.xfade_left = 0;
+      }
+    }
+  }
+  if (bus_order_dirty) sort_buses();
 }
 
 // After every block: deferred changes whose fade-out is done apply, and each voice gets the
@@ -1873,7 +2547,7 @@ void render(int64_t block_start, int a, int b) {
       int32_t index = static_cast<int32_t>(&voice - voices);
       bool auditioned = audition_source == index || audition_twin_source == index;
       render_voice(voice, block_start - voice.start, a, b, true,
-                   index == tap_voice && !auditioned, timeline_l, timeline_r);
+                   index == tap_voice && !auditioned, nullptr, nullptr);
     }
   }
 
@@ -1899,9 +2573,13 @@ void render(int64_t block_start, int a, int b) {
       if (loop_level != declick_frames)
         gain = gain * (static_cast<double>(loop_level) / declick_frames);
     }
-    master_l[i] += timeline_l[i] * gain;
-    master_r[i] += timeline_r[i] * gain;
+    transport_gain[i] = gain;
   }
+
+  // The buses in their order, Master last: its input through the transport's gain, so that the
+  // declick reaches the speakers with the audio it fades, through its limiter's delay too
+  for (int k = 0; k < bus_count; k++)
+    render_bus(static_cast<int32_t>(bus_order[k] - buses), a, b);
 
   if (audition_state == AUDITIONING) {
     render_voice(audition, audition_position, a, b, false, tap_voice == audition_source,
@@ -1982,6 +2660,21 @@ void init(double sample_rate) {
   meter_end = -1;
   published_reductions = Reductions{};
   for (double &reduced : tapped_reduction) reduced = 0;
+  // Master alone, as nothing: no effect, at 0 dB, to the speakers
+  for (Bus &bus : buses) reset(bus);
+  Bus &master = buses[0];
+  master.used = true;
+  master.quiet = true;
+  master.output = master.previous = -1;
+  ramp_to(master.gain, 1, 0);
+  place_balance(master, 0);
+  tap_bus = -1;
+  master_limiter.init(sample_rate, BLOCK);
+  limiter_reduction = 0;
+  for (BlockInfo &block : block_history) block = BlockInfo{0, INT64_MIN, 0, BLOCK, 0};
+  history_count = 0;
+  for (int i = 0; i < MAX_BUSES; i++)
+    published_levels.peak_left[i] = published_levels.peak_right[i] = published_levels.rms[i] = 0;
   for (v2d &frame : tapped_block) frame = splat(0);
   ramp_frames = static_cast<int32_t>(to_frames(0.005));
   xfade_frames = static_cast<int32_t>(to_frames(0.010));
@@ -2021,6 +2714,7 @@ void init(double sample_rate) {
   tap_rings.voice_written = tap_rings.master_written = 0;
   tap_rings.voice = -1;
   published = Status{};
+  sort_buses();
 }
 
 void apply(const Record *records, uint32_t count) {
@@ -2030,7 +2724,7 @@ void apply(const Record *records, uint32_t count) {
 }
 
 const float *process(int64_t context_frame) {
-  for (int i = 0; i < BLOCK; i++) timeline_l[i] = timeline_r[i] = master_l[i] = master_r[i] = 0;
+  for (int i = 0; i < BLOCK; i++) master_l[i] = master_r[i] = 0;
   int64_t block_start = position;
   bool playing_at_start = transport == PLAYING || transport == STOPPING;
   BlockInfo info{context_frame, INT64_MIN, 0, BLOCK, play_id};
@@ -2102,11 +2796,21 @@ const float *process(int64_t context_frame) {
     output[i] = static_cast<float>(master_l[i]);
     output[BLOCK + i] = static_cast<float>(master_r[i]);
   }
+  finish_buses();
 
-  // The master's tap, each block with where it was heard from
+  // The master's tap, each block with where it was heard from: what plays now went into Master's
+  // limiter its latency ago, a whole number of blocks
+  int32_t latency = limiter_latency();
+  block_history[history_count & (HISTORY - 1)] = info;
+  BlockInfo heard_from = info;
+  if (latency > 0) {
+    heard_from = block_history[(history_count - latency / BLOCK) & (HISTORY - 1)];
+    heard_from.context = info.context;
+  }
+  history_count++;
   uint32_t written = tap_rings.master_written;
   uint32_t slot = written & (MASTER_TAP_FRAMES - 1);
-  tap_rings.block[slot / BLOCK] = info;
+  tap_rings.block[slot / BLOCK] = heard_from;
   for (int i = 0; i < BLOCK; i++) {
     tap_rings.master_ring[(slot + i) * 2] = output[i];
     tap_rings.master_ring[(slot + i) * 2 + 1] = output[BLOCK + i];
@@ -2120,20 +2824,23 @@ const float *process(int64_t context_frame) {
   for (int i = 0; i < BLOCK; i++) heard_block[i] = v2d{output[i], output[BLOCK + i]};
   master_meter.add(heard_block, measured);
   master_meter.publish(published_meters.master);
-  if (tap_voice >= 0) {
+  bool tapping = tap_voice >= 0 || tap_bus >= 0;
+  if (tapping) {
     voice_meter.add(tapped_block, measured);
     voice_meter.publish(published_meters.voice);
   }
   for (int i = 0; i < BLOCK; i++) tapped_block[i] = splat(0);
 
-  // What the tapped voice's dynamics reduced in this block, for the page to read
-  if (tap_voice >= 0) {
+  // What the tapped voice's or bus's dynamics reduced in this block, and Master's limiter
+  {
     uint32_t written = published_reductions.written;
     float *entry = published_reductions.blocks[written & (REDUCTION_BLOCKS - 1)];
     for (int k = 0; k < 3; k++) entry[k] = static_cast<float>(tapped_reduction[k]);
+    entry[3] = static_cast<float>(limiter_reduction);
     __atomic_store_n(&published_reductions.written, written + 1, __ATOMIC_RELEASE);
   }
   for (double &reduced : tapped_reduction) reduced = 0;
+  limiter_reduction = 0;
 
   // The status, odd while it is written
   int32_t heard = 0;
@@ -2154,6 +2861,7 @@ const float *process(int64_t context_frame) {
   __atomic_store_n(&published.audition_frame, audition_position, __ATOMIC_SEQ_CST);
   __atomic_store_n(&published.context_frame, context_frame + BLOCK, __ATOMIC_SEQ_CST);
   __atomic_store_n(&published.timeline_frame, position, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&published.latency, latency, __ATOMIC_SEQ_CST);
   __atomic_store_n(&published.sequence, sequence + 2, __ATOMIC_SEQ_CST);
   return output;
 }
@@ -2164,5 +2872,7 @@ Taps *taps() { return &tap_rings; }
 Rings *rings() { return &shared_rings; }
 Meters *meters() { return &published_meters; }
 Reductions *reductions() { return &published_reductions; }
+BusLevels *levels() { return &published_levels; }
+const double *last_block(int channel) { return channel ? master_r : master_l; }
 
 }  // namespace mixer

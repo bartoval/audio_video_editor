@@ -64,6 +64,8 @@ vi.mock('../TrackPresenter', async () => {
 import TracksController from '../TracksController';
 import { createProject, project } from '../../../../../project';
 import * as CutService from '../../../../../services/CutService';
+import audioEngine from '../../../../../services/audioEngine';
+import uiStore from '../../../../../store/uiStore';
 
 const ruler = { getMaxWidth: () => 1000, getPosX: () => 0, getScale: () => 0.1 };
 const SONG = { id: 'song.wav', label: 'Song', duration: 10 };
@@ -226,7 +228,7 @@ describe('TracksController', () => {
     expect(project.getProject()).toEqual(before);
   });
 
-  it("puts a song's stems on rows of their own when the song is not on the timeline", () => {
+  it("puts a song's stems on rows of their own when the song is not on the timeline, a bus each", () => {
     controller.placeStems('song.wav', STEMS);
 
     expect(clips().map(clip => [clip.audioId, clip.start])).toEqual([
@@ -234,6 +236,26 @@ describe('TracksController', () => {
       ['drums.wav', 0]
     ]);
     expect(rows()).toHaveLength(2);
+    const buses = project.getProject().buses;
+    expect(buses.map(bus => bus.name)).toEqual([...STEMS.map(stem => stem.label), 'Master']);
+    expect(clips().map(clip => clip.output)).toEqual(buses.slice(0, 2).map(bus => bus.id));
+    project.undo();
+    expect(project.getProject().buses.map(bus => bus.id)).toEqual(['master']);
+  });
+
+  it('plays the mix with the buses soloed in the session: what they do not hear is muted', () => {
+    controller.addFromLibrary([SONG, { ...SONG, id: 'other.wav' }]);
+    project.execute({ type: 'bus.add', bus: { id: 'b', name: 'B', kind: 'bus' } });
+    const [first, second] = clips();
+    project.execute({ type: 'clip.setOutput', clipId: first.id, output: 'b' });
+    const setMix = vi.spyOn(audioEngine, 'setMix');
+    const muted = () => [first.id, second.id].map(id => setMix.mock.lastCall?.[0].clips[id].muted);
+
+    uiStore.actions.setSolo('b', true);
+    expect(muted()).toEqual([false, true]);
+    uiStore.actions.clearSolo();
+    expect(muted()).toEqual([false, false]);
+    setMix.mockRestore();
   });
 
   it('puts songs dropped on a row on that row, where they were dropped', () => {

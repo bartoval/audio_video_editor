@@ -68,8 +68,8 @@ The rest of this ADR describes Production. Recording and MIDI come later, also i
 
 - A drawer under the timeline, closed by default, opened from the transport. One strip per bus, then Master.
 - **Separating a song** starts from its Stems button in the library, in sight on its row (amber, `--fn-stems`). The first time, while the model is not on the device, a dialog says what it will do (the stems replace its clips on the timeline, or go on rows of their own), the model's download and, without WebGPU, that it runs on the CPU, slower (ADR 026); afterwards it starts at once. There is no engine to choose. Once made, the stems take the place of each of the song's clips on the timeline (`clip.toStems`: the first in the clip's row, the others in new rows below, each as the clip was, one undo step), or go on rows of their own when the song is not there yet. In the library they are listed under their song, open at first and closed from the same button ("4 stems", green once made, amber while still to make), each with a dot in its hue and only its own name: the song's format and length are not repeated. A song made into stems counts as gone: it keeps its file only so that Undo on the timeline can bring it back, and its row only heads its stems (no play, no menu, not counted). Selecting or dragging it takes its stems, and it goes with the last of them; Add and Delete say how many they act on.
-- Stems placed from one separation get one bus each (Vocals, Drums, Bass, Other); pieces cut from a stem stay in its bus. Any clip's output is its **To:** field in the Inspector, Master by default.
-- Buses, outputs and sends are those of ADR 015's mix; in ADR 016's mixer a voice's output is a bus index and a send is its own record. The limiter lives on Master.
+- Stems placed from one separation get one bus each (Vocals, Drums, Bass, Other), on the timeline and on rows of their own; pieces cut from a stem stay in its bus. Any clip's output is its **To:** field in the Inspector, Master by default.
+- Buses, outputs and sends, solo and Master's limiter are ADR 028's. Solo is session state; a solo leaves out what it does not hear (sends before the fader included), where a mute keeps a bus's pre-fader sends playing. The limiter lives on Master.
 - **Separating stems** shows its progress on the clip while work goes on. The stems land aligned with the original, one row and one bus each; the original stays, muted, on the row above as the reference (Solo compares it with the stems' mix). Advanced adds a **Residual** stem: the original minus the sum of the stems, so nothing the separation missed is lost.
 - **Sends** come from a clip or a bus: **+ Send** in the Inspector's Output picks a return bus, or **New return** (Reverb, Delay) creates the return bus, its effect and a send at −12 dB in one step. The send level is in the Inspector and, in Advanced, in the strip; pre or post fader is Advanced. Return buses sit before Master in the Mixer.
 
@@ -90,11 +90,11 @@ The rest of this ADR describes Production. Recording and MIDI come later, also i
 ### 5. Meters
 
 - **Master** is always in the transport: two bars and the loudness number. A click opens a popover: integrated, short-term, true peak, loudness range, target (Streaming −14, Broadcast −23).
-- **Buses** in the Mixer, **a clip** in its Inspector's Output. Meters use `--fn-volume`. They read `tap()` (ADR 015); loudness and true peak come as module code (ADR 016 §4).
+- **Buses** in the Mixer, **a clip** in its Inspector's Output. Meters use `--fn-volume`. The Mixer's strips read every bus's levels at once (`levels()`, ADR 028); a bus's or a clip's loudness, spectrum and reductions come from `tap()` (ADR 015), module code (ADR 016 §4).
 
 ### 5b. Mastering
 
-- **The Master chain:** a new Master starts with EQ → Compressor → Limiter (ceiling −1.0 dBTP). Effects can be added before the limiter; the limiter stays last.
+- **The Master chain:** a new Master starts with EQ → Compressor → Limiter (ceiling −1.0 dBTP), all three off, so a new project sounds as it did. Effects can be added before the limiter; the limiter stays last. Master's fader comes after it and only turns down; the limiter's gain turns up (ADR 028).
 - **Target** (Streaming −14, Broadcast −23, or a number) in Master's Inspector; **Match target** sets the gain into the limiter to reach it: one command, one undo step.
 - **Before/After** (ADR 017) works on Master too, loudness-matched.
 - **Reference:** Master's Inspector picks one library file (several in Advanced). **Ref** in the transport switches to it at the same position, loudness-matched; it bypasses the Master chain and never reaches the export.

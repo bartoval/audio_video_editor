@@ -6,8 +6,8 @@
  * what playback would give, bit for bit, as fast as the files are read and the mix computed.
  * The mix is handed on in pieces, each when it is asked for: it is never whole in memory.
  *
- * From the page: { type: 'start', bytes, sampleRate, records, lanes, sources, rings, first,
- * length, tap }, answered by { type: 'ready', method }; then { type: 'next' }, answered by
+ * From the page: { type: 'start', bytes, sampleRate, records, lanes, chains, sources, rings,
+ * first, length, tap }, answered by { type: 'ready', method }; then { type: 'next' }, answered by
  * { type: 'piece', left, right, done } (the arrays transferred), or once { type: 'measure' },
  * answered by { type: 'measured', master, voice }: the loudness meters' readings over the range,
  * to its last frame (ADR 024; `tap`: the voice whose meter runs, -1 for none). Any failure:
@@ -15,11 +15,13 @@
  */
 import {
   BLOCK,
+  METER,
   MAX_MEMORY,
   MixerLink,
   OfflineMixer,
   RECORD,
   TRANSPORT,
+  busChainRecord,
   lanesRecord,
   paramsRecord,
   poolRecord,
@@ -99,6 +101,7 @@ async function step() {
  * @param {{ bytes: ArrayBuffer | WebAssembly.Module, sampleRate: number,
  *   records: import('./module.js').MixerRecord[], sources: ExportSource[], rings: ExportRings,
  *   lanes?: Array<{ slot: number, data: Float64Array, count: number }>,
+ *   chains?: Array<{ slot: number, data: Float64Array }>,
  *   edge: number, first: number, length: number, tap?: number }} options
  */
 async function start({
@@ -106,6 +109,7 @@ async function start({
   sampleRate,
   records,
   lanes = [],
+  chains = [],
   sources,
   rings,
   edge,
@@ -161,6 +165,13 @@ async function start({
       new Float64Array(mixer.memory.buffer, address, data.length).set(data);
       return lanesRecord(slot, { address, count });
     }),
+    // Each bus's effects (ADR 028): read when applied
+    ...chains.map(({ slot, data }) => {
+      const address = mixer.heap.alloc(data.byteLength);
+      if (address === null) throw new Error("The export has no memory for its buses' effects");
+      new Float64Array(mixer.memory.buffer, address, data.length).set(data);
+      return busChainRecord(slot, { address, doubles: data.length });
+    }),
     ...(tap >= 0 ? [record(RECORD.TAP, tap)] : []),
     record(RECORD.PAUSE, -1, [], first)
   ]);
@@ -174,11 +185,19 @@ async function start({
     if (!ringsWanted) break;
     addRings(ringsWanted);
   }
+  // Master's limiter delays what plays by whole blocks (ADR 028): those blocks come before the
+  // range and are left out, and Master's meter starts after them. A clip's meter is not delayed.
+  const { latency } = job.link.status();
+  const delayed = tap < 0 ? latency : 0;
   // The play starts with the next block: the meters stop where the range ends, inside its block
   mixer.apply([
     record(RECORD.PLAY, -1, [0], first),
-    record(RECORD.METER_END, -1, [job.block * BLOCK + length])
+    record(RECORD.METER_END, -1, [job.block * BLOCK + delayed + length])
   ]);
+  if (delayed) {
+    for (let skipped = 0; skipped < delayed; skipped += BLOCK) await step();
+    mixer.apply([record(RECORD.METER, METER.MASTER)]);
+  }
   return method;
 }
 

@@ -5,7 +5,9 @@
  * engine's master and placed in wall-clock time with `getOutputTimestamp()`; the flash's frame
  * time comes from `requestVideoFrameCallback`.
  * Positive: the sound comes after the picture. Measured at the start, after a seek and after a
- * minute; numbers in .visual/measures/av-sync.json. EBU R37: audio up to 40 ms early, 60 ms late.
+ * minute; then at the start and after a seek again with Master's limiter on, which delays what
+ * plays by its latency (ADR 028): the picture follows the sound, so the offset stays. Numbers in
+ * .visual/measures/av-sync.json. EBU R37: audio up to 40 ms early, 60 ms late.
  *
  * Headless Chromium has no real audio output nor display: these numbers check the method and the
  * scheduling; the real ones need a machine with speakers and a screen.
@@ -15,6 +17,7 @@ import { commands, userEvent } from 'vitest/browser';
 import { BufferTarget, CanvasSource, Output, Quality, WebMOutputFormat } from 'mediabunny';
 import { createClip } from '../../src/project';
 import { PROJECT_VERSION } from '../../src/project/model';
+import { createMaster } from '../../src/project/buses';
 import { mix } from '../../src/project/mix';
 import { PROJECT_RATE } from '../../src/lib/audio/engine';
 import { storeLibrary } from './conformedLibrary';
@@ -83,23 +86,31 @@ describe('audio/video sync', () => {
     PlaybackController.init(SECONDS);
     PlaybackController.startLoop();
 
-    engine.setMix(
-      mix({
-        version: PROJECT_VERSION,
-        video: null,
-        bpm: 120,
-        rows: [{ id: 'r' }],
-        clips: {
-          beeps: createClip({
-            id: 'beeps',
-            rowId: 'r',
-            audioId: 'beeps.wav',
-            source: { start: 0, end: SECONDS }
-          })
-        },
-        markers: []
-      })
-    );
+    /** The beeps, Master's limiter on or off */
+    const project = limited => ({
+      version: PROJECT_VERSION,
+      video: null,
+      bpm: 120,
+      rows: [{ id: 'r' }],
+      buses: [
+        {
+          ...createMaster(),
+          inserts: createMaster().inserts.map(insert =>
+            insert.type === 'limiter' ? { ...insert, on: limited } : insert
+          )
+        }
+      ],
+      clips: {
+        beeps: createClip({
+          id: 'beeps',
+          rowId: 'r',
+          audioId: 'beeps.wav',
+          source: { start: 0, end: SECONDS }
+        })
+      },
+      markers: []
+    });
+    engine.setMix(mix(project(false)));
     await wait(300);
 
     /** Wall-clock times the flash frames were to be shown, by mark */
@@ -161,14 +172,49 @@ describe('audio/video sync', () => {
     await listen(5);
     pause();
 
-    const offsets = MARKS.filter(mark => heard.has(mark) && shown.has(mark)).map(mark => ({
-      mark,
-      audioAfterVideoMs: heard.get(mark) - shown.get(mark)
-    }));
+    const offsetsNow = () =>
+      MARKS.filter(mark => heard.has(mark) && shown.has(mark)).map(mark => ({
+        mark,
+        audioAfterVideoMs: heard.get(mark) - shown.get(mark)
+      }));
+    const offsets = offsetsNow();
+
+    // Master's limiter on: what plays comes its latency later, and the picture with it
+    shown.clear();
+    heard.clear();
+    engine.setMix(mix(project(true)));
+    await wait(300);
+    play(0);
+    await listen(2);
+    pause();
+    play(10.5);
+    await listen(1.5);
+    pause();
+    const limited = offsetsNow();
+    const latency = engine.status.get().latency;
+    const mean = list =>
+      list.reduce((sum, { audioAfterVideoMs }) => sum + audioAfterVideoMs, 0) / list.length;
+    const early = offsets.filter(({ mark }) => mark <= 11);
+
     await commands.writeFile(
       '.visual/measures/av-sync.json',
-      JSON.stringify({ offsets, heard: [...heard.keys()], shown: [...shown.keys()] }, null, 2)
+      JSON.stringify(
+        {
+          offsets,
+          limited,
+          latencyFrames: latency,
+          heard: [...heard.keys()],
+          shown: [...shown.keys()]
+        },
+        null,
+        2
+      )
     );
     expect(offsets.length).toBeGreaterThan(0);
+    expect(latency).toBe(256);
+    expect(limited.length).toBeGreaterThan(0);
+    // The same offset to a video frame (the flash's own precision): headless, the two differ by
+    // ±11 ms from run to run, either way, with no shift of their own
+    expect(Math.abs(mean(limited) - mean(early))).toBeLessThan(1000 / FPS);
   }, 120000);
 });

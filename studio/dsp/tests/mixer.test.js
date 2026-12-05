@@ -465,6 +465,21 @@ describe('determinism', () => {
     );
   });
 
+  // Through buses (ADR 028): the browsers check the same file. Record again only after a change to
+  // the buses: `-u`
+  it('renders the fixture through its buses to the bytes every runtime gives', async () => {
+    const routed = (from, seconds) => fixture(from, seconds, fixtures.exports.fx_render_routed);
+    const hashes = {
+      'routed 0-8 s': hash(routed(0, 8)),
+      'routed 1.5-5.5 s': hash(routed(1.5, 4))
+    };
+
+    expect(hashes['routed 0-8 s']).not.toBe(hash(fixture(0, 8)));
+    await expect(JSON.stringify(hashes, null, 2) + '\n').toMatchFileSnapshot(
+      './__snapshots__/fixture-routed.json'
+    );
+  });
+
   it.runIf(existsSync(path.join(build, 'native-fixture')))(
     'gives the native build the same bytes',
     () => {
@@ -482,7 +497,9 @@ describe('determinism', () => {
       const samples = [
         ...pairs.filter((_, i) => i % 2 === 0),
         [fixture(0, 8, automated), readFileSync(`${files[0]}.automated`)],
-        [fixture(1.5, 4, automated), readFileSync(`${files[1]}.automated`)]
+        [fixture(1.5, 4, automated), readFileSync(`${files[1]}.automated`)],
+        [fixture(0, 8, fixtures.exports.fx_render_routed), readFileSync(`${files[0]}.routed`)],
+        [fixture(1.5, 4, fixtures.exports.fx_render_routed), readFileSync(`${files[1]}.routed`)]
       ];
 
       for (const [wasm, native] of samples) {

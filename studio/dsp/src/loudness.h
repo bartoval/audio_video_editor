@@ -13,6 +13,24 @@ namespace mixer {
 
 typedef double meter_v2d __attribute__((vector_size(16)));  // left, right
 
+// True peak (ITU-R BS.1770-5, Annex 2): 4x over-sampling through the order-48 FIR, by phase.
+// Phase p of frame n reads frames n - 11 to n and gives the signal between frames n - 6 and
+// n - 5. The attenuation of 12.04 dB the standard describes is for integer arithmetic, and not
+// needed in double. The meter's, and the limiter's level (limiter.h).
+inline constexpr double TRUE_PEAK_PHASES[4][12] = {
+    {0.0017089843750, 0.0109863281250, -0.0196533203125, 0.0332031250000, -0.0594482421875,
+     0.1373291015625, 0.9721679687500, -0.1022949218750, 0.0476074218750, -0.0266113281250,
+     0.0148925781250, -0.0083007812500},
+    {-0.0291748046875, 0.0292968750000, -0.0517578125000, 0.0891113281250, -0.1665039062500,
+     0.4650878906250, 0.7797851562500, -0.2003173828125, 0.1015625000000, -0.0582275390625,
+     0.0330810546875, -0.0189208984375},
+    {-0.0189208984375, 0.0330810546875, -0.0582275390625, 0.1015625000000, -0.2003173828125,
+     0.7797851562500, 0.4650878906250, -0.1665039062500, 0.0891113281250, -0.0517578125000,
+     0.0292968750000, -0.0291748046875},
+    {-0.0083007812500, 0.0148925781250, -0.0266113281250, 0.0476074218750, -0.1022949218750,
+     0.9721679687500, 0.1373291015625, -0.0594482421875, 0.0332031250000, -0.0196533203125,
+     0.0109863281250, 0.0017089843750}};
+
 // Its tables: the gating histogram's bin edges, as energies. Once, before any meter runs.
 void init_loudness();
 

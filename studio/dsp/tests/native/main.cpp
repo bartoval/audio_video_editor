@@ -1,6 +1,7 @@
 // The fixture rendered by a native build (with ASan and UBSan): its raw output and then its
 // meters' readings (<file>.meters), to compare with the WASM module's byte for byte
-// (dsp/tests/mixer.test.js); then the same with its lanes (<file>.automated).
+// (dsp/tests/mixer.test.js); then the same with its lanes (<file>.automated) and through buses
+// (<file>.routed).
 // Usage: native-fixture from0.raw inside.raw
 #include <stdint.h>
 #include <stdio.h>
@@ -10,6 +11,7 @@
 extern "C" {
 uintptr_t fx_render(double from, double seconds);
 uintptr_t fx_render_automated(double from, double seconds);
+uintptr_t fx_render_routed(double from, double seconds);
 uint32_t fx_frames();
 void fx_release();
 uintptr_t mx_meters();
@@ -32,7 +34,11 @@ static int write(const char *path, double from, double seconds) {
   char automated[4096];
   snprintf(automated, sizeof automated, "%s.automated", path);
   data = reinterpret_cast<const void *>(fx_render_automated(from, seconds));
-  return failed | save(automated, data, static_cast<size_t>(fx_frames()) * 2 * sizeof(float));
+  failed |= save(automated, data, static_cast<size_t>(fx_frames()) * 2 * sizeof(float));
+  char routed[4096];
+  snprintf(routed, sizeof routed, "%s.routed", path);
+  data = reinterpret_cast<const void *>(fx_render_routed(from, seconds));
+  return failed | save(routed, data, static_cast<size_t>(fx_frames()) * 2 * sizeof(float));
 }
 
 int main(int argc, char **argv) {

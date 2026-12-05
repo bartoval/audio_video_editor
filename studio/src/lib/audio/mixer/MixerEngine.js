@@ -4,7 +4,7 @@ import AudioProcessor from '../AudioProcessor';
 import { AudioError } from '../errors/AudioError';
 import { PROJECT_RATE, audioContext, resume, toFrames } from '../engine/context';
 import { regionOf } from '../engine/sources';
-import { eqOf, insertOf } from '../../../project/mix';
+import { MASTER, eqOf, insertOf } from '../../../project/mix';
 import { mediaBands } from '../engine/media';
 import { bufferToColumns, canDrawAt, peaksToColumns } from '../peaks';
 import { renderId } from '../renderId';
@@ -19,7 +19,16 @@ import {
   RECORD,
   RING_SAMPLES,
   createMemory,
+  busChainRecord,
+  busMixRecord,
+  busPlaceRecord,
+  busRemoveRecord,
+  busSendRecord,
+  chainData,
   lanesRecord,
+  MAX_BUS_INSERTS,
+  MAX_BUSES,
+  MAX_SENDS,
   levelRecord,
   listenRecord,
   loopRecord,
@@ -29,7 +38,10 @@ import {
   ringSourceRecord,
   sourceChannels,
   sourceInfoRecord,
-  voiceRecords
+  tapRecord,
+  voiceRecords,
+  voiceRouteRecord,
+  voiceSendRecord
 } from './module';
 import { FFT_SIZE, createSpectrum } from './spectrum';
 import { laneData, sameLanes } from './lanes';
@@ -75,8 +87,19 @@ import WORKLET_URL from './mixer-worklet.js?worker&url';
  *   them (null: off), to send only a change
  * @property {Record<string, Array<[number, number]>>} sentLanes - its lanes as the mixer has them
  * @property {number | null} lanes - where they are in the mixer's memory
+ * @property {number | null} route - the bus it goes to, as the mixer has it (ADR 028)
+ * @property {unknown} sentSends - its sends as the mixer has them
+ * @property {Map<string, number>} sendSlots - each send's slot, by the bus it goes to
  * @property {Voice | null} [twin] - while its clip is compared: the voice of the clip as committed
  * @property {Voice} [of] - a twin's: the clip's voice it is the committed version of
+ *
+ * @typedef {Object} BusState - a bus of the mix in the mixer (ADR 028)
+ * @property {number} slot - Master's is 0
+ * @property {import('../../../project/mix').BusMix | null} sent - as the mixer has it
+ * @property {number} rank - its place in the processing order, as sent
+ * @property {unknown} sentInserts - its effects as the mixer has them
+ * @property {Map<string, number>} inserts - each effect's slot, by its id
+ * @property {Map<string, number>} sends - each send's slot, by the bus it goes to
  *
  * @typedef {Object} Compare - a clip compared (ADR 017 §3): its voice plays the clip with its
  *   draft (After), its twin the clip as committed (Before); one is heard
@@ -119,6 +142,38 @@ const MATCH_FLOOR = -70;
 
 /** A voice's dynamics as a fresh mixer has them: all off */
 const NO_DYNAMICS = () => ({ gate: null, compressor: null, deesser: null });
+/** A bus removed is gone from the mixer once it has faded out (10 ms), ms */
+const BUS_GONE_AFTER = 60;
+
+/**
+ * Sends as records, each kept on its slot while it stays (by the bus it goes to): those gone
+ * stopped, the others set
+ * @param {Map<string, number>} slots - changed in place
+ * @param {Array<{ to: string, gain: number, pre?: boolean }>} sends
+ * @param {(slot: number, values: { to: number | null, gain: number, pre: boolean }) => import('./module').MixerRecord} make
+ * @param {(id: string) => number} slotOf - a bus's slot
+ */
+function sendRecords(slots, sends, make, slotOf) {
+  const wanted = new Set(sends.map(send => send.to));
+  /** @type {import('./module').MixerRecord[]} */
+  const records = [];
+  for (const [to, slot] of slots) {
+    if (wanted.has(to)) continue;
+    slots.delete(to);
+    records.push(make(slot, { to: null, gain: 0, pre: false }));
+  }
+  for (const send of sends) {
+    let slot = slots.get(send.to);
+    if (slot === undefined) {
+      const taken = new Set(slots.values());
+      slot = Array.from({ length: MAX_SENDS }, (_, i) => i).find(each => !taken.has(each)) ?? 0;
+      slots.set(send.to, slot);
+    }
+    records.push(make(slot, { to: slotOf(send.to), gain: send.gain, pre: Boolean(send.pre) }));
+  }
+  return records;
+}
+
 /** A voice's lanes in the mixer's memory, to free with it */
 const lanesOf = (/** @type {{ lanes: number | null }} */ { lanes }) =>
   lanes === null ? [] : [lanes];
@@ -196,14 +251,24 @@ export class MixerEngine {
   /** @type {Map<string, Promise<void>>} */
   #rendering = new Map();
   /**
-   * Slots, sources and lanes (their addresses) the mixer may still read: freed once it applied
-   * the group after them
-   * @type {Array<{ sequence: number, at: number, slots: number[], source: string | null, lanes?: number[] }>}
+   * Slots, sources, buses and memory (lanes, effects) the mixer may still read: freed once it
+   * applied the group after them
+   * @type {Array<{ sequence: number, at: number, slots: number[], source: string | null, blocks?: number[], buses?: number[] }>}
    */
   #leaving = [];
-  /** Lanes replaced in the group being built: freed once the mixer has applied it */
+  /** Memory the group being built replaces (lanes, a bus's effects): freed once it is applied */
   /** @type {number[]} */
-  #lanesGone = [];
+  #blocksGone = [];
+  /** Buses the group being built removes: their slots free once they have faded out */
+  /** @type {number[]} */
+  #busesGone = [];
+  /** The mix's buses in the mixer, by id (ADR 028) */
+  /** @type {Map<string, BusState>} */
+  #buses = new Map();
+  /** @type {number[]} */
+  #freeBusSlots = Array.from({ length: MAX_BUSES - 1 }, (_, i) => MAX_BUSES - 1 - i);
+  /** @type {Mix | null} the last mix: a mixer started or rebuilt gets its buses */
+  #mix = null;
   #edgeFade = 0;
   /** @type {{ start: number, end: number } | null} seconds */
   #loop = null;
@@ -224,8 +289,11 @@ export class MixerEngine {
   /** @type {{ clipId: string, onEnded?: () => void } | null} */
   #audition = null;
   #auditionToken = 0;
-  /** The slot the mixer taps (one at a time), for a clip's spectrum, loudness and dynamics */
-  /** @type {number | null} */
+  /**
+   * What the mixer taps (one at a time), for a clip's or a bus's spectrum, loudness and
+   * dynamics: `v` and a voice's slot, or `b` and a bus's
+   * @type {string | null}
+   */
   #tapped = null;
   /** @type {Compare | null} */
   #compare = null;
@@ -265,6 +333,9 @@ export class MixerEngine {
       this.#edgeFade = edge;
       this.#send([record(RECORD.EDGE, -1, [edge])]);
     }
+    // The buses first: the clips go to them
+    this.#mix = mix;
+    this.#setBuses(mix);
     for (const id of this.#voices.keys()) {
       if (!mix.clips[id]) this.#remove(id);
     }
@@ -332,7 +403,10 @@ export class MixerEngine {
       sentSolo: null,
       sentDynamics: NO_DYNAMICS(),
       sentLanes: {},
-      lanes: null
+      lanes: null,
+      route: null,
+      sentSends: null,
+      sendSlots: new Map()
     };
     voice.twin = twin;
     this.#compare = {
@@ -599,6 +673,37 @@ export class MixerEngine {
     const sources = new Map();
     /** @type {import('./module').MixerRecord[]} */
     const records = [];
+    // The buses, Master at 0 and the others in their processing order; their effects written
+    // into the worker's memory by the worker
+    const buses = mix.buses ?? {};
+    const order = (mix.busOrder ?? Object.keys(buses)).filter(id => id !== MASTER);
+    const busSlots = new Map([
+      [MASTER, 0],
+      ...order.map((id, i) => /** @type {[string, number]} */ ([id, i + 1]))
+    ]);
+    const slotOf = (/** @type {string} */ id) => busSlots.get(id) ?? 0;
+    /** @type {Array<{ slot: number, data: Float64Array }>} */
+    const chains = [];
+    for (const [id, bus] of Object.entries(buses)) {
+      const slot = slotOf(id);
+      const rank = id === MASTER ? MAX_BUSES : order.indexOf(id);
+      const output = bus.output === null ? null : slotOf(bus.output);
+      records.push(
+        busPlaceRecord(slot, { output, rank, heard: bus.heard }),
+        busMixRecord(slot, bus),
+        ...sendRecords(
+          new Map(),
+          bus.sends,
+          (send, values) => busSendRecord(slot, send, values),
+          slotOf
+        )
+      );
+      const insertSlots = new Map(bus.inserts.map((insert, i) => [insert.id, i]));
+      chains.push({
+        slot,
+        data: chainData(bus.inserts, insertId => /** @type {number} */ (insertSlots.get(insertId)))
+      });
+    }
     /** @type {Array<[number, number]>} */
     const spans = [];
     /** @type {Array<{ slot: number, data: Float64Array, count: number }>} */
@@ -626,7 +731,14 @@ export class MixerEngine {
       const slot = spans.length;
       records.push(
         ...voiceRecords(slot, this.#placement(entryClip, frames, ids.indexOf(id), null)),
-        ringSourceRecord(slot, source.index)
+        ringSourceRecord(slot, source.index),
+        voiceRouteRecord(slot, slotOf(entryClip.output ?? MASTER)),
+        ...sendRecords(
+          new Map(),
+          entryClip.sends ?? [],
+          (send, values) => voiceSendRecord(slot, send, values),
+          slotOf
+        )
       );
       // Written into the worker's memory by the worker
       const { data, count } = laneData(entryClip.automation ?? {}, PROJECT_RATE);
@@ -639,6 +751,7 @@ export class MixerEngine {
       tap,
       records,
       lanes,
+      chains,
       sources: [...sources.values()],
       rings: { samples, priming, horizon, margin, chunk, count: mostAtOnce(spans) + MORE_RINGS }
     };
@@ -729,33 +842,35 @@ export class MixerEngine {
   }
 
   /**
-   * @param {string | HTMLMediaElement} target
+   * A tap on what plays: a clip's or a bus's spectrum, loudness and dynamics (the mixer taps one
+   * at a time besides Master; a bus after its effects), Master's loudness (what plays) and its
+   * capture, Master's spectrum and reductions (its limiter's too), a media element's bands
+   * @param {string | HTMLMediaElement} target - a clip's id, a bus's id ('master' too), or a
+   *   media element
    * @param {'spectrum' | 'bands' | 'capture' | 'loudness' | 'reduction'} kind
    * @returns {any}
    */
   tap(target, kind) {
-    if (kind === 'loudness' && typeof target === 'string') return this.#loudness(target);
-    if (kind === 'reduction' && typeof target === 'string' && target !== 'master') {
-      return this.#reduction(target);
-    }
-    if (target === 'master') {
-      if (kind !== 'capture') throw new Error(`The master has no ${kind} tap`);
-      return this.#capture();
-    }
     if (typeof target !== 'string') {
       if (kind !== 'bands') throw new Error(`A media element has no ${kind} tap`);
       return mediaBands(target);
     }
-    if (kind !== 'spectrum') throw new Error(`A clip has no ${kind} tap`);
+    if (kind === 'loudness') return this.#loudness(target);
+    if (kind === 'reduction') return this.#reduction(target);
+    if (kind === 'capture') {
+      if (target !== MASTER) throw new Error(`Only the master has a capture tap`);
+      return this.#capture();
+    }
+    if (kind !== 'spectrum') throw new Error(`A clip or a bus has no ${kind} tap`);
 
     return {
       /** @param {number[]} frequencies */
       read: frequencies => {
-        const voice = this.#voices.get(target);
+        const tapped = this.#tapOf(target);
         const mixer = this.#mixer;
         const heard = this.#playing || this.#audition?.clipId === target;
-        if (!voice || !mixer || !heard) return null;
-        if (!this.#tapHeard(voice)) return null;
+        if (!tapped || !mixer || !heard) return null;
+        if (!this.#tapNow(tapped)) return null;
         const spectrum = this.#spectra.get(target) ?? createSpectrum();
         this.#spectra.set(target, spectrum);
         return spectrum.read(mixer.link.voiceTap(FFT_SIZE), frequencies, audioContext().sampleRate);
@@ -764,21 +879,22 @@ export class MixerEngine {
   }
 
   /**
-   * The loudness meter of the master (what plays) or of a clip (after its gain, fades and EQ, as
-   * the spectrum; ADR 024), read at display rate. The mixer taps one clip at a time: the
-   * spectrum's tap and this one move it, and its meter starts again on the clip it moves to.
-   * @param {string} target - 'master' or a clip's id
+   * The loudness meter of Master (what plays) or of a clip or a bus (a clip's after its gain,
+   * fades and effects, before its pan; a bus's after its effects; ADR 024), read at display
+   * rate. The mixer taps one at a time: the spectrum's tap and this one move it, and its meter
+   * starts again on what it moves to.
+   * @param {string} target - 'master', a clip's id or a bus's
    * @returns {LoudnessTap}
    */
   #loudness(target) {
-    const master = target === 'master';
+    const master = target === MASTER;
     return {
       read: () => {
         if (!master) {
-          const voice = this.#voices.get(target);
-          if (!voice) return null;
+          const tapped = this.#tapOf(target);
+          if (!tapped) return null;
           // Tapped from now on, also when the mixer is still to start (the record waits for it)
-          if (!this.#tapHeard(voice)) return null;
+          if (!this.#tapNow(tapped)) return null;
         }
         const mixer = this.#mixer;
         if (!mixer) return null;
@@ -786,28 +902,29 @@ export class MixerEngine {
         return loudnessOf(master ? heard : tapped, PROJECT_RATE);
       },
       reset: () => {
-        const voice = master ? null : this.#voices.get(target);
-        if (!this.#mixer || (voice && this.#tapped !== this.#heardSlot(voice))) return;
+        const tapped = master ? null : this.#tapOf(target);
+        if (!this.#mixer || (tapped && this.#tapped !== tapped.key)) return;
         this.#send([record(RECORD.METER, master ? METER.MASTER : METER.VOICE)]);
       }
     };
   }
 
   /**
-   * What a clip's dynamics take away (ADR 024), read at display rate: the most gain each slot
-   * removed since the last read, dB (0 or below; 0 for a slot that is off). The mixer taps one
-   * clip at a time, for this, the spectrum and the clip's loudness alike.
-   * @param {string} clipId
+   * What a clip's or a bus's dynamics take away (ADR 024), read at display rate: the most gain
+   * each kind removed since the last read, dB (0 or below; 0 for one that is off or absent), and
+   * Master's limiter's too for Master. The mixer taps one clip or bus at a time, for this, the
+   * spectrum and the loudness alike.
+   * @param {string} target - a clip's id, a bus's, or 'master'
    * @returns {ReductionTap}
    */
-  #reduction(clipId) {
+  #reduction(target) {
     let since = 0;
     return {
       read: () => {
-        const voice = this.#voices.get(clipId);
-        if (!voice) return null;
-        if (!this.#tapHeard(voice)) {
-          // What was written before is another voice's
+        const tapped = this.#tapOf(target);
+        if (!tapped) return null;
+        if (!this.#tapNow(tapped)) {
+          // What was written before is another one's
           since = this.#mixer?.link.reductions(Infinity).next ?? 0;
           return null;
         }
@@ -815,10 +932,50 @@ export class MixerEngine {
         if (!mixer) return null;
         const { most, next } = mixer.link.reductions(since);
         since = next;
-        const [gate, compressor, deesser] = most.map(value => (value ? -value : 0));
-        return { gate, compressor, deesser };
+        const [gate, compressor, deesser, limiter] = most.map(value => (value ? -value : 0));
+        return target === MASTER
+          ? { gate, compressor, deesser, limiter }
+          : { gate, compressor, deesser };
       }
     };
+  }
+
+  /**
+   * What the mixer taps for a clip (its voice that is heard: a compared clip's Before is its
+   * twin) or a bus; null for neither
+   * @param {string} target
+   * @returns {{ key: string, slot: number, bus: boolean } | null}
+   */
+  #tapOf(target) {
+    const bus = this.#buses.get(target);
+    if (bus) return { key: `b${bus.slot}`, slot: bus.slot, bus: true };
+    const voice = this.#voices.get(target);
+    if (!voice) return null;
+    const slot = this.#heardSlot(voice);
+    return { key: `v${slot}`, slot, bus: false };
+  }
+
+  /**
+   * Tap it: true when it already was, false when it is tapped from now
+   * @param {{ key: string, slot: number, bus: boolean }} tapped
+   */
+  #tapNow({ key, slot, bus }) {
+    if (this.#tapped === key) return true;
+    this.#tapped = key;
+    this.#send([tapRecord(slot, bus)]);
+    return false;
+  }
+
+  /**
+   * Each bus's levels after its fader since the last read (ADR 028), by its id: the largest
+   * peak of each channel and the largest block RMS, linear. Reading takes them: one reader.
+   * @returns {Record<string, { peakLeft: number, peakRight: number, rms: number }>}
+   */
+  levels() {
+    const mixer = this.#mixer;
+    if (!mixer) return {};
+    const all = mixer.link.levels();
+    return Object.fromEntries([...this.#buses].map(([id, { slot }]) => [id, all[slot]]));
   }
 
   /** Which clips' audio is ready, read-only */
@@ -845,18 +1002,6 @@ export class MixerEngine {
     return compare?.voice === voice && compare.hearing === 'before'
       ? compare.twin.slot
       : voice.slot;
-  }
-
-  /**
-   * Tap the clip's voice that is heard: true when it already was, false when it is tapped from now
-   * @param {Voice} voice
-   */
-  #tapHeard(voice) {
-    const slot = this.#heardSlot(voice);
-    if (this.#tapped === slot) return true;
-    this.#tapped = slot;
-    this.#send([record(RECORD.TAP, slot)]);
-    return false;
   }
 
   /**
@@ -895,9 +1040,15 @@ export class MixerEngine {
 
   /** @param {Voice} twin */
   #dropTwin(twin) {
-    if (this.#tapped === twin.slot) this.#tapped = null;
+    if (this.#tapped === `v${twin.slot}`) this.#tapped = null;
     const sequence = this.#send([record(RECORD.VOICE_REMOVE, twin.slot)]);
-    this.#leaving.push({ sequence, at: 0, slots: [twin.slot], source: null, lanes: lanesOf(twin) });
+    this.#leaving.push({
+      sequence,
+      at: 0,
+      slots: [twin.slot],
+      source: null,
+      blocks: lanesOf(twin)
+    });
     if (twin.file) this.#release(twin.file.id, sequence);
     twin.file = null;
   }
@@ -1105,7 +1256,10 @@ export class MixerEngine {
       sentSolo: null,
       sentDynamics: NO_DYNAMICS(),
       sentLanes: {},
-      lanes: null
+      lanes: null,
+      route: null,
+      sentSends: null,
+      sendSlots: new Map()
     };
     this.#voices.set(id, voice);
     this.#load(voice);
@@ -1152,12 +1306,159 @@ export class MixerEngine {
     voice.sentEq = eq;
     voice.sentSolo = voice.solo;
     DYNAMICS_SLOTS.forEach(slot => (voice.sentDynamics[slot] = insertOf(clip, slot)));
-    return all.filter(item => {
-      if (item.type === RECORD.VOICE_EQ || item.type === RECORD.VOICE_BAND) return changedEq;
-      if (item.type === RECORD.VOICE_LISTEN) return changedSolo;
-      if (DYNAMICS_TYPES.has(item.type)) return changedSlots.has(item.type);
-      return true;
-    });
+    return [
+      ...all.filter(item => {
+        if (item.type === RECORD.VOICE_EQ || item.type === RECORD.VOICE_BAND) return changedEq;
+        if (item.type === RECORD.VOICE_LISTEN) return changedSolo;
+        if (DYNAMICS_TYPES.has(item.type)) return changedSlots.has(item.type);
+        return true;
+      }),
+      ...this.#routeRecords(voice, clip)
+    ];
+  }
+
+  /**
+   * Where a voice goes (ADR 028), when that changed: its bus, and its sends
+   * @param {Voice} voice
+   * @param {import('../../../project/mix').ClipMix} clip
+   */
+  #routeRecords(voice, clip) {
+    /** @type {import('./module').MixerRecord[]} */
+    const records = [];
+    const output = this.#busSlot(clip.output ?? MASTER);
+    if (voice.route !== output) {
+      records.push(voiceRouteRecord(voice.slot, output));
+      voice.route = output;
+    }
+    const sends = clip.sends ?? [];
+    if (voice.sentSends !== sends) {
+      records.push(
+        ...sendRecords(
+          voice.sendSlots,
+          sends,
+          (send, values) => voiceSendRecord(voice.slot, send, values),
+          id => this.#busSlot(id)
+        )
+      );
+      voice.sentSends = sends;
+    }
+    return records;
+  }
+
+  /** A bus's slot in the mixer: Master's for one it does not know @param {string} id */
+  #busSlot(id) {
+    return this.#buses.get(id)?.slot ?? 0;
+  }
+
+  /**
+   * Follow the mix's buses (ADR 028): new ones placed, changed ones updated, gone ones faded out
+   * (their slots free once the mixer has let them go)
+   * @param {Mix} mix
+   */
+  #setBuses(mix) {
+    const buses = mix.buses ?? {};
+    const order = mix.busOrder ?? Object.keys(buses);
+    /** @type {import('./module').MixerRecord[]} */
+    const records = [];
+    for (const [id, state] of this.#buses) {
+      if (buses[id] || id === MASTER) continue;
+      this.#buses.delete(id);
+      records.push(busRemoveRecord(state.slot));
+      this.#busesGone.push(state.slot);
+      if (this.#tapped === `b${state.slot}`) this.#tapped = null;
+    }
+    for (const id of Object.keys(buses)) {
+      if (this.#buses.has(id)) continue;
+      const slot = id === MASTER ? 0 : this.#freeBusSlots.pop();
+      if (slot === undefined) throw new Error('The mixer has no bus left');
+      this.#buses.set(id, {
+        slot,
+        sent: null,
+        rank: -1,
+        sentInserts: null,
+        inserts: new Map(),
+        sends: new Map()
+      });
+    }
+    for (const [id, bus] of Object.entries(buses)) {
+      const rank = id === MASTER ? MAX_BUSES : order.indexOf(id);
+      records.push(...this.#busRecords(/** @type {BusState} */ (this.#buses.get(id)), bus, rank));
+    }
+    if (records.length) this.#send(records);
+  }
+
+  /**
+   * A bus's records, those that changed: its place, its fader, its effects, its sends
+   * @param {BusState} state
+   * @param {import('../../../project/mix').BusMix} bus
+   * @param {number} rank
+   */
+  #busRecords(state, bus, rank) {
+    const was = state.sent;
+    /** @type {import('./module').MixerRecord[]} */
+    const records = [];
+    if (!was || was.output !== bus.output || was.heard !== bus.heard || state.rank !== rank) {
+      const output = bus.output === null ? null : this.#busSlot(bus.output);
+      records.push(busPlaceRecord(state.slot, { output, rank, heard: bus.heard }));
+    }
+    if (!was || was.gain !== bus.gain || was.pan !== bus.pan || was.muted !== bus.muted) {
+      records.push(busMixRecord(state.slot, bus));
+    }
+    if (state.sentInserts !== bus.inserts) {
+      const chain = this.#writeChain(state, bus.inserts);
+      if (chain) records.push(busChainRecord(state.slot, chain));
+    }
+    if (!was || was.sends !== bus.sends) {
+      records.push(
+        ...sendRecords(
+          state.sends,
+          bus.sends,
+          (send, values) => busSendRecord(state.slot, send, values),
+          id => this.#busSlot(id)
+        )
+      );
+    }
+    state.sent = bus;
+    state.rank = rank;
+    return records;
+  }
+
+  /**
+   * A bus's effects written into the mixer's memory, each on a slot it keeps while it stays (a
+   * new one on a slot none had last time, when there is one); freed once the mixer has read
+   * them. None before the mixer starts: #start sends them.
+   * @param {BusState} state
+   * @param {import('../../../project/mix').BusMix['inserts']} inserts
+   * @returns {{ address: number, doubles: number } | null}
+   */
+  #writeChain(state, inserts) {
+    const mixer = this.#mixer;
+    if (!mixer || this.#outgrown) return null;
+    const ids = new Set(inserts.map(insert => insert.id));
+    const before = new Set(state.inserts.values());
+    for (const id of state.inserts.keys()) if (!ids.has(id)) state.inserts.delete(id);
+    const used = new Set(state.inserts.values());
+    const slots = Array.from({ length: MAX_BUS_INSERTS }, (_, i) => i);
+    for (const { id } of inserts) {
+      if (state.inserts.has(id)) continue;
+      const slot =
+        slots.find(each => !used.has(each) && !before.has(each)) ??
+        slots.find(each => !used.has(each)) ??
+        0;
+      state.inserts.set(id, slot);
+      used.add(slot);
+    }
+    const data = chainData(inserts, id => /** @type {number} */ (state.inserts.get(id)));
+    const address = mixer.heap.alloc(data.byteLength);
+    if (address === null) {
+      this.#outgrown = true;
+      if (!this.#playing) this.#rebuild();
+      return null;
+    }
+    new Float64Array(mixer.memory.buffer, address, data.length).set(data);
+    this.#blocksGone.push(address);
+    state.sentInserts = inserts;
+    return { address, doubles: data.length };
   }
 
   /**
@@ -1180,7 +1481,7 @@ export class MixerEngine {
       return null;
     }
     if (count) new Float64Array(mixer.memory.buffer, address, data.length).set(data);
-    if (voice.lanes !== null) this.#lanesGone.push(voice.lanes);
+    if (voice.lanes !== null) this.#blocksGone.push(voice.lanes);
     voice.lanes = count ? address : null;
     voice.sentLanes = automation;
     return { address, count };
@@ -1379,7 +1680,7 @@ export class MixerEngine {
       at: 0,
       slots: [voice.slot],
       source: null,
-      lanes: lanesOf(voice)
+      blocks: lanesOf(voice)
     });
     if (voice.file) this.#release(voice.file.id, sequence);
     const { [id]: _gone, ...clips } = this.#status.clips;
@@ -1441,15 +1742,17 @@ export class MixerEngine {
       return 0;
     }
     this.#lastSequence = this.#mixer.link.send(records);
-    if (this.#lanesGone.length) {
+    if (this.#blocksGone.length || this.#busesGone.length) {
       this.#leaving.push({
         sequence: this.#lastSequence,
-        at: 0,
+        at: this.#busesGone.length ? performance.now() + BUS_GONE_AFTER : 0,
         slots: [],
         source: null,
-        lanes: this.#lanesGone
+        blocks: this.#blocksGone,
+        buses: this.#busesGone
       });
-      this.#lanesGone = [];
+      this.#blocksGone = [];
+      this.#busesGone = [];
     }
     this.#startPolling();
     return this.#lastSequence;
@@ -1523,7 +1826,9 @@ export class MixerEngine {
     const early = this.#early;
     this.#early = [];
     early.forEach(group => this.#send(group));
-    // The lanes of the voices placed before the mixer had a memory to write them in
+    // The buses' effects and the voices' lanes, placed before the mixer had a memory to write
+    // them in
+    if (this.#mix) this.#setBuses(this.#mix);
     this.#voices.forEach(voice =>
       (voice.twin ? [voice, voice.twin] : [voice]).forEach(each => {
         const lanes = this.#writeLanes(each);
@@ -1575,7 +1880,8 @@ export class MixerEngine {
     this.#audition = null;
     this.#tapped = null;
     this.#leaving = this.#leaving.filter(({ source }) => source);
-    this.#lanesGone = [];
+    this.#blocksGone = [];
+    this.#busesGone = [];
     const playing = [...this.#voices.values()].flatMap(voice =>
       voice.twin ? [voice, voice.twin] : [voice]
     );
@@ -1588,6 +1894,17 @@ export class MixerEngine {
       voice.sentDynamics = NO_DYNAMICS();
       voice.sentLanes = {};
       voice.lanes = null;
+      voice.route = null;
+      voice.sentSends = null;
+      voice.sendSlots.clear();
+    });
+    // The new mixer has Master alone: every bus is placed again
+    this.#buses.forEach(state => {
+      state.sent = null;
+      state.rank = -1;
+      state.sentInserts = null;
+      state.inserts.clear();
+      state.sends.clear();
     });
     this.#starting = this.#start(
       Math.ceil(count * this.#rings.samples * 4 * 1.5) + FIRST_MEMORY / 4,
@@ -1620,25 +1937,31 @@ export class MixerEngine {
     if (!mixer) return;
     const status = mixer.link.status();
     const now = performance.now();
-    this.#leaving = this.#leaving.filter(({ sequence, at, slots, source, lanes = [] }) => {
-      if (status.applied < sequence || now < at) return true;
-      slots.forEach(slot => this.#freeSlots.push(slot));
-      lanes.forEach(address => mixer.heap.free(address));
-      const gone = source ? this.#sources.get(source) : null;
-      // Unless a voice took the file again meanwhile
-      if (source && gone && gone.refs <= 0) {
-        this.#sources.delete(source);
-        this.#freeSources.push(gone.index);
-        this.#reader?.postMessage({ type: 'forget', index: gone.index });
-        this.#send([sourceInfoRecord(gone.index, 0, 0)]);
+    this.#leaving = this.#leaving.filter(
+      ({ sequence, at, slots, source, blocks = [], buses = [] }) => {
+        if (status.applied < sequence || now < at) return true;
+        slots.forEach(slot => this.#freeSlots.push(slot));
+        blocks.forEach(address => mixer.heap.free(address));
+        buses.forEach(slot => this.#freeBusSlots.push(slot));
+        const gone = source ? this.#sources.get(source) : null;
+        // Unless a voice took the file again meanwhile
+        if (source && gone && gone.refs <= 0) {
+          this.#sources.delete(source);
+          this.#freeSources.push(gone.index);
+          this.#reader?.postMessage({ type: 'forget', index: gone.index });
+          this.#send([sourceInfoRecord(gone.index, 0, 0)]);
+        }
+        return false;
       }
-      return false;
-    });
+    );
     if (status.ringsWanted > 0) this.#addRings(status.ringsWanted);
     if (this.#audition && status.audition === AUDITION.ENDED) {
       const { onEnded } = this.#audition;
       this.#audition = null;
       onEnded?.();
+    }
+    if (status.latency !== (this.#status.latency ?? 0)) {
+      this.#setStatus({ ...this.#status, latency: status.latency });
     }
     const { silenced, starved } = this.#status.playback;
     if (status.silenced !== (silenced ?? 0) || status.underruns !== (starved ?? 0)) {

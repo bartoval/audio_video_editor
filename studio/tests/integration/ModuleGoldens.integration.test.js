@@ -81,6 +81,27 @@ describe('Module loudness', () => {
     );
   });
 
+  it("renders the module's fixture through its buses to the bytes Node and the native build do", async () => {
+    const instance = await fixtures();
+    const hash = async (from, seconds) => {
+      const pointer = instance.exports.fx_render_routed(from, seconds) >>> 0;
+      const rendered = new Uint8Array(
+        instance.memory.buffer,
+        pointer,
+        instance.exports.fx_frames() * 8
+      );
+      const digest = await crypto.subtle.digest('SHA-256', rendered.slice());
+      return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join(
+        ''
+      );
+    };
+    const hashes = { 'routed 0-8 s': await hash(0, 8), 'routed 1.5-5.5 s': await hash(1.5, 4) };
+
+    await expect(JSON.stringify(hashes, null, 2) + '\n').toMatchFileSnapshot(
+      '../../dsp/tests/__snapshots__/fixture-routed.json'
+    );
+  });
+
   it("meters the module's fixture as Node and the native build do", async () => {
     const instance = await fixtures();
     instance.exports.fx_render(0, 8);

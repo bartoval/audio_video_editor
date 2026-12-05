@@ -66,14 +66,16 @@ export { MASTER };
  * @property {'master' | 'bus' | 'return'} kind
  * @property {number} gain - linear
  * @property {number} pan
- * @property {boolean} muted - its own mute, or muted by a solo elsewhere
+ * @property {boolean} muted - its own mute: silent at its output and post-fader sends; its
+ *   pre-fader sends still play
  * @property {Array<{ id: string, type: string, params: Record<string, any> }>} inserts - its
  *   effects in order, each with its switch in `params.on`
  * @property {Array<{ to: string, gain: number, pre: boolean }>} sends - dB
  * @property {string | null} output - null: the speakers
- * @property {boolean} fed - a clip that plays reaches it, by routes no mute cuts
- * @property {boolean} heard - what it plays can reach the speakers; a bus neither fed nor heard
- *   can be skipped
+ * @property {boolean} fed - a clip that plays reaches it, by routes no mute or solo cuts
+ * @property {boolean} heard - false when a solo leaves it out (it sends nothing anywhere, its
+ *   pre-fader sends included) or when nothing it plays can reach the speakers: either way it can
+ *   be skipped, as can a bus nothing feeds
  */
 
 /**
@@ -270,13 +272,18 @@ export function mix(project, { solo } = {}) {
   const list = busesOf(project);
   const byId = new Map(list.map(bus => [bus.id, bus]));
   const busOrder = processingOrder(list);
-  const muted = (/** @type {import('./buses').Bus} */ bus) =>
-    bus.muted || Boolean(solos && !solos.buses.has(bus.id));
-  /** Where a bus's signal goes on: all its routes, or only its pre-fader sends while muted */
+  const soloedOut = (/** @type {import('./buses').Bus} */ bus) =>
+    Boolean(solos && !solos.buses.has(bus.id));
+  /**
+   * Where a bus's signal goes on: all its routes; only its pre-fader sends while muted; none
+   * while a solo leaves it out
+   */
   const routes = (/** @type {import('./buses').Bus} */ bus) =>
-    muted(bus)
-      ? bus.sends.filter(send => send.pre).map(send => send.to)
-      : [...(bus.output === null ? [] : [bus.output]), ...bus.sends.map(send => send.to)];
+    soloedOut(bus)
+      ? []
+      : bus.muted
+        ? bus.sends.filter(send => send.pre).map(send => send.to)
+        : [...(bus.output === null ? [] : [bus.output]), ...bus.sends.map(send => send.to)];
 
   // Fed: from the clips that play, through the buses in their order
   const fed = new Set(
@@ -293,7 +300,7 @@ export function mix(project, { solo } = {}) {
   const heard = new Set();
   for (const id of [...busOrder].reverse()) {
     const bus = /** @type {import('./buses').Bus} */ (byId.get(id));
-    const toSpeakers = bus.output === null && !muted(bus);
+    const toSpeakers = bus.output === null && !bus.muted && !soloedOut(bus);
     if (toSpeakers || routes(bus).some(to => heard.has(to))) heard.add(id);
   }
 
@@ -301,7 +308,7 @@ export function mix(project, { solo } = {}) {
   const buses = {};
   for (const bus of list) {
     buses[bus.id] = busMix(bus, {
-      muted: muted(bus),
+      muted: bus.muted,
       fed: fed.has(bus.id),
       heard: heard.has(bus.id)
     });
